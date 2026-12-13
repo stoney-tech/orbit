@@ -16,6 +16,7 @@ jobs:
           persist-credentials: false
       - name: Verify versioned public assets
         run: |
-          sdkmanager 'build-tools;36.0.0'
           tools="$ANDROID_HOME/build-tools/36.0.0"
+          test -x "$tools/aapt2"
+          test -x "$tools/apksigner"
           python3 scripts/verify-public-releases.py --aapt2 "$tools/aapt2" --apksigner "$tools/apksigner"

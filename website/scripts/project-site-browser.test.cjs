@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {app, BrowserWindow, session} = require('electron');
 const releaseManifest = require('../lib/project/release-manifest.json');
+const projectConfig = require('../lib/project/project-config.json');
 
 const base = new URL(process.env.ORBIT_PROJECT_PREVIEW || 'http://127.0.0.1:5187');
 assert.equal(base.hostname,'127.0.0.1');
@@ -187,9 +188,18 @@ async function run() {
     await capture('attributions-desktop');
     await go('/downloads');
     await capture('downloads-desktop');
+    const expectedSource = projectConfig.repository ? `https://github.com/${projectConfig.repository}` : '/about#source';
+    const sourceLinks = await js('[...document.querySelectorAll(".project-download-intro-actions a")].map(link=>link.getAttribute("href"))');
+    assert.ok(sourceLinks.includes(expectedSource), 'Downloads links to the configured official source');
     await debug.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     assert.equal(await js('getComputedStyle(document.documentElement).scrollBehavior'),'auto');
     await debug.sendCommand('Emulation.setEmulatedMedia',{features:[]});
+    if (projectConfig.repository) {
+      await go('/licenses');
+      const licenseLinks = await js('[...document.querySelectorAll(".project-page-section a")].map(link=>link.href)');
+      assert.ok(licenseLinks.includes(`${expectedSource}/blob/HEAD/${projectConfig.licenseFile}`), 'Public license link');
+      assert.ok(licenseLinks.includes(`${expectedSource}/blob/HEAD/${projectConfig.noticeFile}`), 'Public notice link');
+    }
     await go('/plugins');
     await capture('plugins-desktop');
     console.log('PASS public pages, canonical URLs, plugin SDK, sitemap, robots, and installable app entry');

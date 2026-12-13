@@ -47,8 +47,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
-      - name: Install the compile platform
-        run: sdkmanager 'platforms;android-37'
+      - name: Verify the runner’s Android compile platform
+        run: |
+          if ! test -r "$ANDROID_HOME/platforms/android-37.0/android.jar"; then
+            echo "::error::Android SDK platform android-37.0 is missing from the Ubuntu 24.04 runner."
+            exit 1
+          fi
       - name: Install the shared asset generator dependencies
         run: npm run install:ci
         working-directory: website

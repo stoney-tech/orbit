@@ -31,7 +31,7 @@ export const repository = repositoryURL && slug ? {
   notice: repositoryFile(config.noticeFile),
   contributing: repositoryFile(config.contributingFile),
   security: repositoryFile(config.securityFile),
-  sdk: repositoryFile('docs/orbit-plugin-sdk.md'),
+  sdk: repositoryFile('website/docs/orbit-plugin-sdk.md'),
 } : null;
 
 export const sourceHref = repository?.url ?? '/about#source';

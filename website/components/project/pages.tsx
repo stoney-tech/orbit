@@ -33,9 +33,8 @@ export function About() {
     </section>
     <section className="project-page-section" id="source"><h2>{repository ? 'Source code and GitHub' : 'Source release status'}</h2>
       <div className="project-notice">
-        {repository ? <><p>Orbit’s official repository hosts the source, releases, and issue tracker.</p>
+        {repository ? <><p>Orbit’s official repository hosts the source code and issue tracker. See Downloads for current installer availability.</p>
           <div className="project-actions"><ProjectLink href={repository.url} className="project-button project-button-outline"><GithubIcon/>View on GitHub</ProjectLink>
-            <ProjectLink href={repository.releases} className="project-text-link">Releases</ProjectLink>
             <ProjectLink href={repository.issues} className="project-text-link">Issues</ProjectLink>
             {repository.discussions && <ProjectLink href={repository.discussions} className="project-text-link">Discussions</ProjectLink>}
           </div></> : <><h3>Open-source release in preparation</h3><p>The official source repository and license will be linked here when they are published.</p></>}
@@ -104,7 +103,7 @@ export function Roadmap() {
 
 export function Docs() {
   const readme = repositoryFile('README.md');
-  const streamGuide = repositoryFile('docs/orbit-stream.md');
+  const catalogueGuide = repositoryFile('website/docs/browser-media-providers.md');
   return <>
     <PageIntro title="Documentation" description="Get started, set up your library, and connect the services you use."/>
     <div className="project-doc-layout">
@@ -114,7 +113,7 @@ export function Docs() {
         <h2>{guide.title}</h2><p>{guide.copy}</p>
         {guide.id === 'getting-started' && <ProjectLink href="/app" className="project-text-link">Launch the web player</ProjectLink>}
         {guide.id === 'installation' && <ProjectLink href="/downloads" className="project-text-link">Find a release</ProjectLink>}
-        {guide.id === 'troubleshooting' && streamGuide && <ProjectLink href={streamGuide} className="project-text-link">Stream setup guide</ProjectLink>}
+        {guide.id === 'troubleshooting' && catalogueGuide && <ProjectLink href={catalogueGuide} className="project-text-link">Custom catalogue guide</ProjectLink>}
         {guide.id === 'building' && readme && <ProjectLink href={readme} className="project-text-link">Repository README</ProjectLink>}
       </section>)}
       <section><h2>Plugin development</h2><p>Read the version 1 contract, inspect the example, and use the validation workflow.</p>
@@ -131,7 +130,7 @@ export function Licenses() {
   return <>
     <PageIntro title="Open-source licenses" description="Orbit’s project license status and the license texts for components used on this website."/>
     <section className="project-page-section project-prose"><h2>Orbit</h2>
-      {projectLicense ? <p>Orbit is distributed under {projectLicense}. See the project’s published license and notices for details.</p>
+      {projectLicense ? <p>Original Orbit code is available under {projectLicense}. Third-party code and artwork retain their own terms.</p>
         : <p>Orbit’s project license and distribution notices will be published with the public source release.</p>}
       <div className="project-actions">
         {repository?.license && <ProjectLink href={repository.license} className="project-text-link">LICENSE</ProjectLink>}
@@ -173,7 +172,7 @@ export function Privacy() {
     <PageIntro title="Privacy Policy" description="How Orbit handles data when you browse, play media, or choose to connect a service."/>
     <div className="project-prose project-policy">
       <p className="project-notice">Draft policy. Hosting and distribution details are subject to release review.</p>
-      <section><h2>Project website</h2><p>The project pages work without signing in. The website and its hosting provider process standard request information to serve pages and keep the service running. The project pages use locally stored Orbit appearance preferences. The Downloads page requests public release metadata from GitHub after a repository is configured.</p></section>
+      <section><h2>Project website</h2><p>The project pages work without signing in. The website and its hosting provider process standard request information to serve pages and keep the service running. The project pages use locally stored Orbit appearance preferences. Downloads shows release information stored with the site. Following a repository link opens GitHub.</p></section>
       <section><h2>Files and preferences</h2><p>Orbit can store library references, artwork caches, interface choices, playlists, and playback progress on your device or in browser storage. If you select a file or grant folder access, Orbit can read the requested media and write to a destination you authorize. Web offline playback and saved downloads use storage available to the browser.</p></section>
       <section><h2>Accounts, uploads, and sync</h2><p>Optional hosted account features can store profile and library details, watchlists, and synced preferences. Uploaded media and artwork are private by default. The signed-in owner can choose to share eligible items. Authorized paired devices can request media or library records through the configured connection, and owners can revoke device access.</p></section>
       <section><h2>Providers and credentials</h2><p>When you configure a provider, Orbit uses the corresponding credentials and sends the searches, identifiers, and media requests needed for that action. Requests may go directly to the selected provider or through an Orbit service or paired relay appropriate for that platform. Provider policies apply to their processing.</p>
