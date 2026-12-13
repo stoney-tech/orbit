@@ -55,6 +55,9 @@ function publishableFixture() {
 test('validate the shipped three-platform manifest and keep private archives unlinked', () => {
   const data = parseReleaseManifest(input, config.repository?.slug ?? null);
   assert.deepEqual(Object.keys(data), ['android','fire-tv','linux']);
+  assert.ok(data.android.recommended?.publication);
+  assert.ok(data['fire-tv'].experimental?.publication);
+  assert.ok(data.linux.experimental?.publication);
   for (const row of input.releases) {
     if (row.publication === null) {
       assert.equal(Object.hasOwn(row, 'downloadUrl'), false);

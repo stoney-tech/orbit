@@ -1,8 +1,8 @@
 export const platforms = [
   {name:'Web', icon:'globe', status:'Available', detail:'Music, Stream, and visualizers in supported browsers.', href:'/app'},
-  {name:'Linux', icon:'monitor', status:'Beta testing', detail:'x86-64 builds tested with MPV playback, plugins, and Live TV. Installer verification is pending.'},
+  {name:'Linux', icon:'monitor', status:'Experimental', detail:'Ubuntu 26.04 AMD64 installer with sandboxed launch and local MPV playback tested in a virtual desktop.', href:'/downloads#linux'},
   {name:'Android', icon:'phone', status:'Beta', detail:'ARM64 and x86-64 beta builds for Android 14 or newer. Includes the separate Drive interface.'},
-  {name:'Fire TV', icon:'tv', status:'Preview', detail:'ARMv7 previews for supported Fire OS 8 devices.'},
+  {name:'Fire TV', icon:'tv', status:'Experimental', detail:'Preview 51 for supported ARMv7 Fire OS 8 test devices.', href:'/downloads#fire-tv'},
   {name:'iOS & iPadOS', icon:'tablet', status:'Experimental', detail:'Browser access and optional playback through the paired-computer relay.'},
   {name:'Windows', icon:'windows', status:'In development', detail:'Desktop release packaging and validation.'},
   {name:'Raspberry Pi', icon:'board', status:'Planned', detail:'A dedicated Linux ARM release and hardware playback testing.'},

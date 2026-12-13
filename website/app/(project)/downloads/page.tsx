@@ -38,6 +38,7 @@ function Package({release, label}: {release: Release; label: string}) {
         <dt>Size</dt><dd>{(release.bytes / 1024 ** 2).toFixed(1)} MiB · {formatBytes.format(release.bytes)} bytes</dd>
         <dt>Application ID</dt><dd>{release.applicationId}</dd>
         {release.versionCode !== null && <><dt>Version code</dt><dd>{release.versionCode}</dd></>}
+        {release.debianVersion && <><dt>Debian package version</dt><dd>{release.debianVersion}</dd></>}
         <dt>SHA-256</dt><dd><code>{release.sha256}</code></dd>
         {release.signerSha256 && <><dt>Signing certificate SHA-256</dt><dd><code>{release.signerSha256}</code></dd></>}
       </dl>

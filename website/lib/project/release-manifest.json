@@ -5,46 +5,25 @@
       "recommended": "android-1.9.18-beta.18",
       "experimental": null,
       "previous": [],
-      "availabilityNote": "The verified tablet beta is being prepared for public distribution."
+      "availabilityNote": "Android Beta 18 is available."
     },
     "fire-tv": {
-      "recommended": "fire-tv-1.9.17-preview.46",
-      "experimental": "fire-tv-1.9.17-preview.50",
-      "previous": [],
-      "availabilityNote": "Fire TV packages are pending distribution review."
+      "recommended": null,
+      "experimental": "fire-tv-1.9.17-firetv-preview.51",
+      "previous": [
+        "fire-tv-1.9.17-preview.46",
+        "fire-tv-1.9.17-preview.50"
+      ],
+      "availabilityNote": "Preview 51 is available for testing."
     },
     "linux": {
       "recommended": null,
-      "experimental": null,
+      "experimental": "linux-1.5.3-beta.1.stability.3",
       "previous": [],
-      "availabilityNote": "A complete Linux installer needs verification through the normal installation and launch process before it can be offered."
+      "availabilityNote": "The Ubuntu installer is available for testing."
     }
   },
   "releases": [
-    {
-      "id": "android-1.9.18-beta.18",
-      "platform": "android",
-      "channel": "beta",
-      "version": "1.9.18-beta.18",
-      "versionCode": 45,
-      "applicationId": "com.example.orbittv.beta",
-      "architectures": ["arm64-v8a", "x86_64"],
-      "minimumOs": "Android 14 (API 34)",
-      "assetFilename": "Orbit-Android-1.9.18-beta.18.apk",
-      "bytes": 148152061,
-      "sha256": "da23c4185c0a951ccb0f4adb41f482f9f41677c70ac60739a7632ef5f7ec5b60",
-      "signerSha256": "efc3cae625e1fb51129783bb7959d0310220e3f6f872a289df2341ffac783ee7",
-      "source": {
-        "commit": null,
-        "tag": null,
-        "provenance": "H39 Android source manifest",
-        "evidenceSha256": "2273a5c0c2902513273c22d3ecc328d54b2fe94a11aa48861c8808ab4f25f736"
-      },
-      "verification": "The signed APK was verified on an ARM64 Android tablet, including its library and native playback flows.",
-      "knownIssues": ["Device testing was scoped to the tested tablet. Check compatibility before installing on other devices."],
-      "installation": "Use the APK on a supported Android device. An in-place update needs the same package and signing certificate.",
-      "publication": null
-    },
     {
       "id": "fire-tv-1.9.17-preview.46",
       "platform": "fire-tv",
@@ -52,7 +31,9 @@
       "version": "1.9.17-firetv-preview.46",
       "versionCode": 27,
       "applicationId": "com.example.orbittv.firetv",
-      "architectures": ["armeabi-v7a"],
+      "architectures": [
+        "armeabi-v7a"
+      ],
       "minimumOs": "Fire OS 8 (API 30)",
       "assetFilename": "Orbit-Fire-TV-Preview.46.apk",
       "bytes": 86110610,
@@ -65,7 +46,9 @@
         "evidenceSha256": "b660f4f17748b23940671fec5a89cc517fe8fd5d078b2b74c29f9c4045bd50e0"
       },
       "verification": "The regular app was tested on a Fire TV Stick 4K Plus. The installed digest matched this archive.",
-      "knownIssues": ["Preview verification covers the tested Stick and measured journeys."],
+      "knownIssues": [
+        "Preview verification covers the tested Stick and measured journeys."
+      ],
       "installation": "Use the regular APK on a supported Fire OS 8 ARMv7 device. Keep a verified same-signer recovery archive for an in-place rollback.",
       "publication": null
     },
@@ -76,7 +59,9 @@
       "version": "1.9.17-firetv-preview.50",
       "versionCode": 27,
       "applicationId": "com.example.orbittv.firetv",
-      "architectures": ["armeabi-v7a"],
+      "architectures": [
+        "armeabi-v7a"
+      ],
       "minimumOs": "Fire OS 8 (API 30)",
       "assetFilename": "Orbit-Fire-TV-Preview.50.apk",
       "bytes": 89103292,
@@ -89,9 +74,128 @@
         "evidenceSha256": "a3856feb0485db2876d8449561a14f7732210247f25eafea32a1f8c8b3dce8bb"
       },
       "verification": "Appearance and playback checks used the separate x86 emulator build. Physical Fire TV verification of the regular ARMv7 package is pending.",
-      "knownIssues": ["The older cold Stream Library menu-focus issue remains open.", "The newer smooth Oscilloscope presentation is pending."],
+      "knownIssues": [
+        "The older cold Stream Library menu-focus issue remains open.",
+        "The newer smooth Oscilloscope presentation is pending."
+      ],
       "installation": "Use the regular APK only on a compatible Fire OS 8 ARMv7 device. Retain the prior verified regular app for recovery.",
       "publication": null
+    },
+    {
+      "id": "android-1.9.18-beta.18",
+      "platform": "android",
+      "version": "1.9.18-beta.18",
+      "versionCode": 45,
+      "applicationId": "com.example.orbittv.beta",
+      "architectures": [
+        "arm64-v8a",
+        "x86_64"
+      ],
+      "minimumOs": "Android 14 (API 34)",
+      "assetFilename": "Orbit-Android-1.9.18-beta.18.apk",
+      "sha256": "da23c4185c0a951ccb0f4adb41f482f9f41677c70ac60739a7632ef5f7ec5b60",
+      "bytes": 148152061,
+      "signerSha256": "efc3cae625e1fb51129783bb7959d0310220e3f6f872a289df2341ffac783ee7",
+      "source": {
+        "commit": "6f4057ccb576c7e2801a9b133f50202577c93ead",
+        "tag": "android-1.9.18-beta.18",
+        "provenance": "Verified Android Beta 18 application source with the matching downloader and mpv source companions.",
+        "evidenceSha256": "21698df5a6f3659a4fdb047a02ef6260ae7a8990ad6e8f4bb78eb98e99483163"
+      },
+      "publication": {
+        "date": "2026-12-12",
+        "downloadUrl": "https://github.com/stoney-tech/orbit/releases/download/android-1.9.18-beta.18/Orbit-Android-1.9.18-beta.18.apk",
+        "notesUrl": "https://github.com/stoney-tech/orbit/releases/tag/android-1.9.18-beta.18",
+        "checksumsUrl": "https://github.com/stoney-tech/orbit/releases/download/android-1.9.18-beta.18/SHA256SUMS",
+        "readback": {
+          "verifiedAt": "2026-12-13T05:02:26Z",
+          "bytes": 148152061,
+          "sha256": "da23c4185c0a951ccb0f4adb41f482f9f41677c70ac60739a7632ef5f7ec5b60"
+        }
+      },
+      "channel": "beta",
+      "verification": "The original signed Beta 18 passed tablet testing and a clean Android 14 emulator launch.",
+      "installation": "Use the Android package installer. Back up app data before an in-place update.",
+      "knownIssues": [
+        "Other devices and user-configured services depend on compatibility and availability."
+      ]
+    },
+    {
+      "id": "fire-tv-1.9.17-firetv-preview.51",
+      "platform": "fire-tv",
+      "version": "1.9.17-firetv-preview.51",
+      "versionCode": 28,
+      "applicationId": "com.example.orbittv.firetv",
+      "architectures": [
+        "armeabi-v7a"
+      ],
+      "minimumOs": "Fire OS 8 (API 30)",
+      "assetFilename": "Orbit-Fire-TV-Preview.51.apk",
+      "sha256": "5a7a0946eff9e8d32e2761836dc43e1d3a1ebf3e2682478df20e3e271562c420",
+      "bytes": 72432603,
+      "signerSha256": "3f2754852808a080e5ff88ad4c04717c86e377567c036e3a641cd453285b8c57",
+      "source": {
+        "commit": "17294b35b7bbc1c8f6eacffa631f74ddbb70fa6f",
+        "tag": "fire-tv-1.9.17-preview.51",
+        "provenance": "Exact Fire TV Preview 51 release source and matched ARMv7 native components.",
+        "evidenceSha256": "74c0061f711063047a8c539754a70907fbcfd14be6ffa87d34708acb9db39c2e"
+      },
+      "publication": {
+        "date": "2026-12-12",
+        "downloadUrl": "https://github.com/stoney-tech/orbit/releases/download/fire-tv-1.9.17-preview.51/Orbit-Fire-TV-Preview.51.apk",
+        "notesUrl": "https://github.com/stoney-tech/orbit/releases/tag/fire-tv-1.9.17-preview.51",
+        "checksumsUrl": "https://github.com/stoney-tech/orbit/releases/download/fire-tv-1.9.17-preview.51/SHA256SUMS",
+        "readback": {
+          "verifiedAt": "2026-12-13T05:02:00Z",
+          "bytes": 72432603,
+          "sha256": "5a7a0946eff9e8d32e2761836dc43e1d3a1ebf3e2682478df20e3e271562c420"
+        }
+      },
+      "channel": "experimental",
+      "verification": "The regular signed Fire TV APK passed package and source review, release lint and two automated suites.",
+      "installation": "Use a separate compatible Fire TV test device for the first install. Keep your current installation and recovery package.",
+      "knownIssues": [
+        "Physical Fire OS playback, remote testing and data-preserving upgrade or downgrade for this build are unverified."
+      ]
+    },
+    {
+      "id": "linux-1.5.3-beta.1.stability.3",
+      "platform": "linux",
+      "version": "1.5.3-beta.1.stability.3",
+      "versionCode": null,
+      "applicationId": "orbit-media-linux",
+      "architectures": [
+        "x86_64"
+      ],
+      "minimumOs": "Ubuntu 26.04 LTS",
+      "assetFilename": "Orbit-Linux-1.5.3-beta.1.stability.3-2-ubuntu-26.04-amd64.deb",
+      "sha256": "4cd6e4978dd9e61db94bcad55e14e3cdbc19c932ae1e7cb9dd3e0681b5a2d4c2",
+      "bytes": 109670670,
+      "signerSha256": null,
+      "source": {
+        "commit": "a2b51bb47ecf63ec83ca4567afd68431a7d52128",
+        "tag": "linux-1.5.3-beta.1.stability.3-2",
+        "provenance": "Verified app reconstruction, reproducible Ubuntu packager and pinned Linux runtime source.",
+        "evidenceSha256": "da4680855b568acebc576bc09f3639333508f04a97e7a16b7c43e36c7a57af4a"
+      },
+      "publication": {
+        "date": "2026-12-12",
+        "downloadUrl": "https://github.com/stoney-tech/orbit/releases/download/linux-1.5.3-beta.1.stability.3-2/Orbit-Linux-1.5.3-beta.1.stability.3-2-ubuntu-26.04-amd64.deb",
+        "notesUrl": "https://github.com/stoney-tech/orbit/releases/tag/linux-1.5.3-beta.1.stability.3-2",
+        "checksumsUrl": "https://github.com/stoney-tech/orbit/releases/download/linux-1.5.3-beta.1.stability.3-2/SHA256SUMS",
+        "readback": {
+          "verifiedAt": "2026-12-13T05:02:15Z",
+          "bytes": 109670670,
+          "sha256": "4cd6e4978dd9e61db94bcad55e14e3cdbc19c932ae1e7cb9dd3e0681b5a2d4c2"
+        }
+      },
+      "debianVersion": "1.5.3~beta.1.stability.3-2",
+      "channel": "experimental",
+      "verification": "Two Ubuntu 26.04.1 AMD64 guest passes verified normal sandboxed launch, local video, shutdown and profile retention.",
+      "installation": "Install the .deb with APT on Ubuntu 26.04 AMD64. See the release notes for commands.",
+      "knownIssues": [
+        "Testing used virtual X11. Physical hardware, room audio, Wayland and live services remain unverified."
+      ]
     }
   ]
 }

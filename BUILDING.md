@@ -4,7 +4,7 @@
 | --- | --- |
 | `website` | Existing public site, browser media app and desktop/shared helpers. This includes the mobile build's shared Xbox and provider source paths. |
 | `android` | Android Beta 18 source and Gradle wrapper. |
-| `fire-tv` | Fire TV Preview 50 source and Gradle wrapper. This is still the H61 Scope, including the earlier particles. |
+| `fire-tv` | Fire TV Preview 51 source and Gradle wrapper. |
 | `linux-overlay` | The maintained desktop overlay modules and tests. |
 | `linux-release` | The editable renderer, base application source, overlay and packaging inputs that rebuild the Ubuntu installer. |
 
@@ -51,7 +51,7 @@ python3 scripts/stage-android-native.py /path/to/upstream-2026-09-17.apk fire-tv
 
 `android` also has the original `:app:assemblePublicBeta` production configuration. Official APKs are signed locally with the recorded compatible release certificate. An ordinary local development APK has a different signing context and must be tested in a separate profile or device.
 
-The existing Fire TV target creates a debuggable private preview. Public Fire TV packaging requires a qualified release variant, explicit signing verification and the complete downloader/runtime notices. Keep that packaging change separate from the player and its buffering presentation.
+For the regular signed Fire TV release variant, follow [the Fire TV release build instructions](BUILD-FIRE-TV-RELEASE.md). Build `:app:assembleFireTvRelease` and use the matched native and downloader inputs. Review the exact build's qualification before upgrading an existing device.
 
 The Fire TV source build uses the existing procedural background fallback for raster artwork held out of this source snapshot.
 
