@@ -1,0 +1,13 @@
+Orbit Fire TV software notices
+
+Original Orbit application code is licensed under GPL-3.0-only. Bundled materials retain their respective third-party licenses, copyright notices and other terms. Orbit application source: https://github.com/stoney-tech/orbit
+
+Playback uses AndroidX Media3 1.8.0 and mpv. Artwork is loaded by Glide 4.11.0. AndroidX uses Apache License 2.0. The Glide license and notices are included here.
+
+The mpv-android 2026-09-17 native playback libraries include mpv and FFmpeg. See assets/mpv/ for the bundled license texts and exact source revisions. The Android C++ shared runtime remains subject to its upstream notices.
+
+The Android downloader wrapper is youtubedl-android 0.18.1. Its native dependencies include Python, QuickJS, FFmpeg and FFprobe. The wrapper source is at https://github.com/yausername/youtubedl-android/tree/0.18.1. See the corresponding-source materials accompanying any distribution of this APK for the embedded native components.
+
+The pinned zipapp uses yt-dlp 2026.11.23 with yt-dlp-ejs 0.8.0. The wrapper also includes yt-dlp 2025.11.12 with yt-dlp-ejs 0.3.1. The yt-dlp Unlicense and both EJS release license texts are included here. Source: https://github.com/yt-dlp/yt-dlp/releases and https://github.com/yt-dlp/ejs/releases
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Media services retain their terms, trademarks and copyrights.

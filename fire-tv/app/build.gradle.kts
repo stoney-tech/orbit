@@ -1,3 +1,4 @@
+import com.android.build.api.variant.BuildConfigField
 import org.gradle.process.ExecOperations
 import javax.inject.Inject
 
@@ -84,6 +85,7 @@ android {
             buildConfigField("boolean", "PUBLIC_BETA", "true")
         }
     }
+    sourceSets.maybeCreate("fireTvRelease").manifest.srcFile("src/publicBeta/AndroidManifest.xml")
     lint {
         // This module uses Glide image targets, and its own media-session notification is exempt.
         disable += "NotificationPermission"
@@ -99,7 +101,15 @@ android {
 }
 
 androidComponents.beforeVariants(androidComponents.selector().withFlavor("screen" to "fireTv")) { variant ->
-    if (variant.buildType != "debug") variant.enable = false
+    if (variant.buildType !in setOf("debug", "release")) variant.enable = false
+}
+
+androidComponents.onVariants(androidComponents.selector().withFlavor("screen" to "fireTv").withBuildType("release")) { variant ->
+    variant.buildConfigFields?.put("PUBLIC_BETA", BuildConfigField("boolean", "true", "Show third-party license notices."))
+    for (output in variant.outputs) {
+        output.versionCode.set(28)
+        output.versionName.set("1.9.17-firetv-preview.51")
+    }
 }
 
 androidComponents.onVariants { variant ->
