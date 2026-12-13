@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /opt/orbit-media/orbit-media-linux --ozone-platform=x11 "$@"

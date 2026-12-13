@@ -1,0 +1,2 @@
+# Preserve source bytes for the historical compiler and ASAR replay.
+* -text

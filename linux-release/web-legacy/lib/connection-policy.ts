@@ -1,0 +1,6 @@
+export type ConnectionMethod='auto'|'direct'|'peer';
+export type ConnectionPreferences={method:ConnectionMethod;address:string;port:string;hostId:string;autoConnect:boolean};
+export const defaults:ConnectionPreferences={method:'auto',address:'',port:'',hostId:'',autoConnect:false};
+export function serverAddress(address:string,port=''){const url=new URL(address);if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw Error('Use a server URL without credentials, query strings or fragments.');if(port){if(!/^\d+$/.test(port)||Number(port)<1||Number(port)>65535)throw Error('Choose a port between 1 and 65535.');url.port=port;}return url.href.replace(/\/$/,'');}
+export function secureServer(address:string){const url=new URL(address);if(url.protocol!=='https:')throw Error('Direct streaming and pairing require HTTPS. The saved HTTP web interface can still be opened separately.');return url;}
+export async function chooseConnection(method:ConnectionMethod,direct:()=>Promise<void>,peer:()=>Promise<void>,fallback:(message:string)=>void=()=>{}){if(method==='peer'){await peer();return 'peer';}try{await direct();return 'direct';}catch(e){if(method==='direct')throw e;fallback((e as Error).message);await peer();return 'peer';}}

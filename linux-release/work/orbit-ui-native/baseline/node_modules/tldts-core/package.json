@@ -1,0 +1,38 @@
+{
+  "name": "tldts-core",
+  "version": "7.5.5",
+  "description": "tldts core primitives (internal module)",
+  "author": {
+    "name": "Rémi Berson"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/remusao/tldts#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/remusao/tldts.git"
+  },
+  "main": "dist/cjs/index.js",
+  "module": "dist/es6/index.js",
+  "types": "dist/types/index.d.ts",
+  "files": [
+    "dist",
+    "src",
+    "index.ts"
+  ],
+  "devDependencies": {
+    "@rollup/plugin-node-resolve": "^16.0.3",
+    "@types/chai": "^5.2.3",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^26.6.2",
+    "c8": "^12.0.0",
+    "chai": "^6.2.2",
+    "mocha": "^12.0.2",
+    "rimraf": "^6.1.2",
+    "rollup": "^4.63.4",
+    "rollup-plugin-sourcemaps2": "^0.5.8",
+    "typescript": "^6.0.3"
+  }
+}

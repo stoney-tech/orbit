@@ -1,0 +1,416 @@
+body[data-platform=linux] .orbit-desktop-shell {
+ min-height:100dvh;
+ --orbit-ambient-opacity:.45;
+ --orbit-shell-tint:var(--orbit-live-accent,var(--liquid-primary,#92b0ff));
+}
+body[data-platform=linux] .orbit-shell-backdrop {
+ --orbit-shell-tint:var(--orbit-backdrop-accent,var(--orbit-live-accent,var(--liquid-primary,#92b0ff)));
+ position:fixed;
+ inset:0;
+ z-index:-1;
+ pointer-events:none;
+ overflow:hidden;
+ background:var(--liquid-background,#101010);
+}
+.orbit-shell-backdrop-orbit {
+ position:absolute;
+ inset:-10%;
+ display:block;
+ opacity:var(--orbit-ambient-opacity);
+ transform:translate(var(--orbit-drift-x,0px),var(--orbit-drift-y,0px));
+ transition:opacity 200ms ease,transform 200ms ease-out;
+}
+.orbit-shell-backdrop-motion {
+ --orbit-quality-scale:1;
+ --orbit-energy:0;
+ --orbit-native-stroke:color-mix(in srgb,var(--orbit-shell-tint) calc(var(--orbit-ambient-glow,.65) * 16%),transparent);
+ --orbit-native-wash:radial-gradient(ellipse at 76% 24%,color-mix(in srgb,var(--orbit-shell-tint) calc(var(--orbit-quality-scale) * (var(--orbit-ambient-glow,.65) * 40% + var(--orbit-energy) * 12%)),transparent),transparent 43%);
+ position:absolute;
+ inset:0;
+ animation:orbit-native-ambient 28s ease-in-out infinite alternate;
+ background:var(--orbit-native-wash);
+}
+.orbit-shell-backdrop-motion::after {
+ position:absolute;
+ inset:0;
+ content:"";
+ background-image:var(--orbit-native-pattern,none);
+ background-size:var(--orbit-native-pattern-size,auto);
+ mask-image:radial-gradient(ellipse at 72% 38%,#000,transparent 70%);
+}
+.orbit-shell-backdrop[data-preset=orbit] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:repeating-radial-gradient(ellipse at 72% 34%,transparent 0 54px,var(--orbit-native-stroke) 55px,transparent 57px 68px);
+}
+.orbit-shell-backdrop[data-preset=snow] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:radial-gradient(circle,var(--orbit-native-stroke) 0 1px,transparent 2px);
+ --orbit-native-pattern-size:38px 47px;
+}
+.orbit-shell-backdrop[data-preset=waves] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:repeating-radial-gradient(ellipse at 72% 120%,transparent 0 25px,var(--orbit-native-stroke) 26px,transparent 28px 36px);
+}
+.orbit-shell-backdrop[data-preset=stars] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:radial-gradient(circle,var(--orbit-native-stroke) 0 1px,transparent 2px);
+ --orbit-native-pattern-size:72px 53px;
+}
+.orbit-shell-backdrop[data-preset=aurora] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:linear-gradient(152deg,transparent 15%,var(--orbit-native-stroke) 29%,transparent 43%,var(--orbit-native-stroke) 62%,transparent 79%);
+}
+.orbit-shell-backdrop[data-preset=grid] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:linear-gradient(var(--orbit-native-stroke) 1px,transparent 1px),linear-gradient(90deg,var(--orbit-native-stroke) 1px,transparent 1px);
+ --orbit-native-pattern-size:52px 52px;
+}
+.orbit-shell-backdrop[data-preset=hexagons] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:conic-gradient(from 30deg at 52% 51%,transparent 0 15deg,var(--orbit-native-stroke) 15deg 17deg,transparent 17deg 105deg,var(--orbit-native-stroke) 105deg 107deg,transparent 107deg 195deg,var(--orbit-native-stroke) 195deg 197deg,transparent 197deg 285deg,var(--orbit-native-stroke) 285deg 287deg,transparent 287deg);
+ --orbit-native-pattern-size:88px 76px;
+}
+.orbit-shell-backdrop[data-preset=ribbons] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:repeating-radial-gradient(ellipse at 13% 86%,transparent 0 46px,var(--orbit-native-stroke) 48px,transparent 51px 66px);
+}
+.orbit-shell-backdrop[data-preset=nebula] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:radial-gradient(ellipse at 20% 54%,var(--orbit-native-stroke),transparent 28%),radial-gradient(ellipse at 69% 58%,var(--orbit-native-stroke),transparent 40%);
+}
+.orbit-shell-backdrop[data-preset=prism] .orbit-shell-backdrop-motion {
+ --orbit-native-pattern:repeating-conic-gradient(from 23deg at 66% 36%,transparent 0 21deg,var(--orbit-native-stroke) 22deg 26deg,transparent 30deg 45deg);
+}
+.orbit-shell-backdrop[data-quality=efficient] .orbit-shell-backdrop-motion { --orbit-quality-scale:.72; }
+.orbit-shell-backdrop[data-quality=efficient] .orbit-shell-backdrop-motion::after { mask-image:none;opacity:.64; }
+.orbit-shell-backdrop[data-quality=enhanced] .orbit-shell-backdrop-motion {
+ background:var(--orbit-native-wash),
+  radial-gradient(ellipse at 20% 72%,color-mix(in srgb,var(--liquid-background2,#1d2638) 82%,transparent),transparent 55%);
+}
+.orbit-shell-backdrop[data-preset=none] .orbit-shell-backdrop-orbit { opacity:0; }
+html[data-orbit-background-reactive=true] .orbit-shell-backdrop-motion {
+ --orbit-energy:clamp(0,var(--orbit-audio-energy,0),1);
+}
+@keyframes orbit-native-ambient {
+ from { transform:translate(-1.2%,-.8%); }
+ to { transform:translate(1.4%,1.2%); }
+}
+body[data-platform=linux]:not(:has(dialog[open]))
+ .orbit-desktop-shell[data-orbit-screen=music]:has(.music-desktop:not([hidden]) .orbit-blueprint-home):not(:has(.now-playing:popover-open)) {
+ --orbit-ambient-opacity:.74;
+}
+body[data-platform=linux] .orbit-desktop-shell[data-orbit-screen=settings],
+body[data-platform=linux]:has(dialog[open]) .orbit-desktop-shell,
+body[data-platform=linux] .orbit-desktop-shell:has(.orbit-stream-shell:not([hidden]) .center-details) {
+ --orbit-ambient-opacity:.3;
+}
+body[data-platform=linux] .orbit-desktop-shell:has(.now-playing:not(.visualizing):popover-open) {
+ --orbit-ambient-opacity:.4;
+}
+body[data-platform=linux] .orbit-desktop-shell:has(.now-playing.visualizing:popover-open) {
+ --orbit-ambient-opacity:.31;
+}
+.orbit-shell-backdrop:not([data-motion=on]) .orbit-shell-backdrop-motion,
+.orbit-desktop-shell:has(.embedded-mpv-player,.orbit-stream-shell:not([hidden]) .center-video) .orbit-shell-backdrop-motion {
+ animation-play-state:paused;
+}
+.orbit-desktop-shell:has(.embedded-mpv-player,.orbit-stream-shell:not([hidden]) .center-video) .orbit-shell-backdrop {
+ visibility:hidden;
+}
+body[data-platform=linux] .orbit-desktop-shell .center-video { background:#000; }
+body[data-platform=linux] .orbit-desktop-shell .music-desktop > .orbit-theme,
+body[data-platform=linux] .orbit-desktop-shell .music-desktop:not([hidden]) .app-shell,
+body[data-platform=linux] .orbit-desktop-shell .orbit-stream-shell > :is(.center-catalog,.center-details),
+body[data-platform=linux] .orbit-desktop-shell .orbit-shell-settings {
+ background:transparent!important;
+}
+.orbit-stream-shell .orbit-catalogue-rail-placeholder { min-block-size:calc(clamp(132px,14.8vw,240px) * 1.5 + 92px); }
+.orbit-stream-shell .orbit-catalogue-rail-wrap { display:contents; }
+body[data-platform=linux] .orbit-desktop-shell :is(.orbit-stream-switch,.orbit-blueprint-links) button {
+ transition:background-color 160ms ease,color 160ms ease;
+}
+@media (prefers-reduced-motion:reduce) {
+ body[data-platform=linux] .orbit-desktop-shell :is(.orbit-stream-switch,.orbit-blueprint-links) button { transition:none; }
+}
+body[data-platform=linux] .orbit-desktop-shell .music-desktop .music-dashboard>.topbar {
+ background:color-mix(in srgb,var(--liquid-background,#111318) 74%,transparent);
+}
+body[data-platform=linux] .orbit-desktop-shell .music-desktop .app-shell>.sidebar {
+ background:color-mix(in srgb,var(--liquid-background,#111318) 82%,#0007);
+}
+body[data-platform=linux] .orbit-desktop-shell .center-details::before { content:none; }
+body[data-platform=linux] .orbit-desktop-shell .center-details .catalog-detail-copy {
+ background:color-mix(in srgb,var(--liquid-panel,#191919) 75%,transparent);
+ border-color:var(--glass-border,#ffffff20);
+ box-shadow:none;
+}
+body[data-platform=linux] .orbit-desktop-shell:has(.now-playing:popover-open)
+ .music-desktop .app-shell > :is(.sidebar,.music-dashboard,.music-drawer,.player-bar) { visibility:hidden; }
+body[data-platform=linux] .music-desktop:has(.now-playing:popover-open) .orbit-blueprint-hero canvas { display:none; }
+body[data-platform=linux] .orbit-desktop-shell .music-desktop .now-playing:popover-open {
+ visibility:visible;
+ background:color-mix(in srgb,var(--liquid-background,#101010) 42%,transparent)!important;
+}
+body[data-platform=linux] .orbit-desktop-shell .music-desktop .now-playing.visualizing:popover-open {
+ background:color-mix(in srgb,var(--liquid-background,#101010) 83%,transparent)!important;
+}
+body[data-platform=linux] .orbit-desktop-shell .music-desktop .now-playing:popover-open::backdrop {
+ background:transparent;
+}
+html body[data-platform=linux] .orbit-desktop-shell .center-catalog .catalog-header {
+ padding-block-start:12px;
+ background:color-mix(in srgb,var(--liquid-background,#101010) 84%,#0007);
+ border-inline-end:1px solid #ffffff16;
+ overflow-y:auto;
+ overscroll-behavior:contain;
+}
+html body[data-platform=linux] .orbit-desktop-shell .center-catalog .catalog-header button {
+ background:transparent!important;
+ border:1px solid transparent!important;
+ border-radius:8px!important;
+ box-shadow:none!important;
+}
+html body[data-platform=linux] .orbit-desktop-shell .center-catalog .catalog-header button:is(:hover,:focus-visible,[aria-current=page]) {
+ background:color-mix(in srgb,var(--orbit-shell-tint) 12%,#ffffff08)!important;
+ border-color:color-mix(in srgb,var(--orbit-shell-tint) 26%,transparent)!important;
+}
+.orbit-desktop-shell .catalog-empty > button + button { margin-inline-start:8px; }
+.orbit-stream-mode-link { flex:none; }
+body[data-platform=linux] .orbit-desktop-shell {
+ --catalog-rail-width:clamp(150px,15.8vw,240px);
+ --catalog-rail-gap:clamp(18px,2.3vw,35px);
+}
+html body[data-platform=linux] .orbit-desktop-shell .orbit-stream-shell .catalog-header {
+ gap:9px;padding:16px clamp(10px,1.25vw,20px) 20px;
+ background:color-mix(in srgb,var(--liquid-background,#101010) 91%,var(--orbit-shell-tint) 2%);
+ border-inline-end-color:color-mix(in srgb,var(--liquid-text,#f5f5f5) 17%,transparent);
+}
+html body[data-platform=linux] .orbit-stream-shell .catalog-header :is(.orbit-stream-brand,.center-tabs button,.orbit-stream-mode-link) {
+ display:flex;flex-direction:row;align-items:center;justify-content:flex-start!important;gap:clamp(9px,1.2vw,17px);
+ text-align:start;padding:8px 11px;font-size:clamp(14px,1.15vw,17px);
+}
+html body[data-platform=linux] .orbit-stream-shell .catalog-header .orbit-stream-brand {
+ min-height:78px;flex:none;margin-bottom:1px;
+ font-size:clamp(15px,1.45vw,23px);font-weight:600;letter-spacing:.24em;
+}
+.orbit-stream-brand .orbit-blueprint-orb { flex:none;width:clamp(32px,3.8vw,54px);height:auto; }
+.orbit-stream-switch {
+ display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:2px;margin-bottom:14px;
+ border:1px solid color-mix(in srgb,var(--liquid-text,#f5f5f5) 17%,transparent);border-radius:18px;
+}
+html body[data-platform=linux] .orbit-stream-shell .catalog-header .orbit-stream-switch button {
+ min-height:40px;border-radius:15px!important;padding-inline:3px;font-size:clamp(14px,1.05vw,16px);
+}
+html body[data-platform=linux] .orbit-stream-shell .catalog-header .orbit-stream-switch [aria-current=true] {
+ background:color-mix(in srgb,var(--orbit-shell-tint) 56%,#edf1f1)!important;
+ color:#091314!important;-webkit-text-fill-color:#091314!important;font-weight:690;
+}
+html body[data-platform=linux] .orbit-stream-shell .catalog-header .center-tabs button[aria-current=page] {
+ position:relative;background:color-mix(in srgb,var(--orbit-shell-tint) 16%,transparent)!important;
+ color:color-mix(in srgb,var(--orbit-shell-tint) 66%,#eef6f6)!important;
+}
+.orbit-stream-shell .catalog-header .center-tabs button[aria-current=page]::before {
+ position:absolute;inset-block:3px;inset-inline-start:-7px;width:4px;border-radius:5px;content:"";
+ background:color-mix(in srgb,var(--orbit-shell-tint) 70%,#edf1f1);
+}
+html body[data-platform=linux] .orbit-stream-shell .catalog-header .orbit-stream-mode-link {
+ margin-block-start:auto;border-block-start:1px solid color-mix(in srgb,var(--liquid-text,#f5f5f5) 17%,transparent)!important;
+ border-radius:0!important;padding-block-start:14px;
+}
+html body[data-platform=linux] .orbit-stream-shell .center-catalog>.catalog-search-control { width:100%;padding:0;margin:0 0 14px; }
+html body[data-platform=linux] .orbit-stream-shell .center-catalog>.catalog-search-control .catalog-search-button {
+ display:flex;flex-direction:row;justify-content:flex-start!important;align-items:center;gap:16px;text-align:start;
+ width:100%;min-height:46px;margin:0;padding:8px 17px;
+ border:1px solid color-mix(in srgb,var(--liquid-text,#f5f5f5) 21%,transparent)!important;border-radius:24px!important;
+ background:#ffffff05!important;box-shadow:none!important;font-size:clamp(14px,1.15vw,17px);
+}
+.orbit-stream-shell .center-row h2 { font-size:clamp(20px,1.9vw,28px);font-weight:650;letter-spacing:-.025em; }
+html body[data-platform=linux] .orbit-stream-shell .center-catalog .center-strip {
+ grid-auto-columns:clamp(132px,14.8vw,240px);gap:clamp(12px,1.05vw,18px);
+}
+html body[data-platform=linux] .orbit-stream-shell .center-catalog .center-strip:has(.orbit-stream-resume) {
+ grid-auto-columns:clamp(225px,26vw,420px);
+}
+html body[data-platform=linux] .orbit-stream-shell .orbit-stream-resume .catalog-poster-image { aspect-ratio:16/9; }
+.orbit-stream-shell .orbit-stream-resume .catalog-card-progress { accent-color:var(--orbit-live-accent,var(--liquid-progress,var(--accent))); }
+html body[data-platform=linux] .orbit-stream-shell .center-catalog .center-poster strong { min-height:0; }
+@media (min-width:1180px) {
+ body[data-platform=linux][data-orbit-interface-mode=tv] .orbit-stream-shell .center-catalog:has(.catalog-search-screen) {
+  padding:14px clamp(30px,4vw,76px) 40px;
+ }
+ html body[data-platform=linux][data-orbit-interface-mode=tv] .orbit-stream-shell .center-catalog:has(.catalog-search-screen) .catalog-header {
+  position:relative;inset:auto;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;
+  width:100%;overflow:visible;border:0;border-block-end:1px solid #ffffff25;padding:0 0 12px;margin-block-end:18px;
+ }
+ html body[data-platform=linux][data-orbit-interface-mode=tv] .orbit-stream-shell .center-catalog:has(.catalog-search-screen) .catalog-header
+ :is(.orbit-stream-brand,.orbit-stream-switch,.orbit-stream-mode-link) { width:auto;margin:0;min-height:44px; }
+ html body[data-platform=linux][data-orbit-interface-mode=tv] .orbit-stream-shell .center-catalog:has(.catalog-search-screen) .catalog-header .center-tabs { display:none; }
+ html body[data-platform=linux][data-orbit-interface-mode=tv] .orbit-stream-shell .center-catalog:has(.catalog-search-screen) .catalog-header .orbit-stream-mode-link {
+  margin-inline-start:auto;border:0!important;padding:8px 12px;
+ }
+ html body[data-platform=linux][data-orbit-interface-mode=tv] .orbit-stream-shell .catalog-search-screen {
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,3vw,58px);padding-inline:0;
+ }
+ html body[data-platform=linux][data-orbit-interface-mode=tv] .orbit-stream-shell .catalog-search-entry {
+  padding-inline-end:clamp(20px,2.2vw,38px);border-inline-end:1px solid #ffffff28;
+ }
+ html body[data-platform=linux][data-orbit-interface-mode=tv] .orbit-stream-shell .catalog-search-keyboard:not([hidden]) {
+  grid-template-columns:repeat(7,minmax(0,1fr));
+ }
+}
+body[data-platform=linux] .orbit-desktop-shell[data-orbit-screen=settings] {display:block;}
+body[data-platform=linux] .native-root .orbit-shell-settings {
+ --settings-rule:color-mix(in srgb,var(--liquid-border,#aeb9cd) 16%,transparent);
+ --settings-accent:var(--orbit-live-accent,var(--accent,#92b0ff));
+ display:grid;
+ grid-template-columns:clamp(176px,18vw,248px) minmax(0,1fr);
+ width:100%;
+ max-width:none;
+ margin:0;
+ padding:0;
+ box-sizing:border-box;
+ min-height:100dvh;
+ color:var(--liquid-text,#f2f4f8);
+}
+.orbit-settings-sidebar {
+ position:sticky;
+ top:0;
+ align-self:start;
+ max-height:100dvh;
+ min-height:100dvh;
+ overflow:auto;
+ box-sizing:border-box;
+ padding:22px 12px;
+ border-inline-end:1px solid var(--settings-rule);
+ background:color-mix(in srgb,var(--liquid-background,#101219) 88%,transparent);
+}
+.orbit-settings-brand {
+ display:flex;align-items:center;gap:12px;padding:0 10px 16px;
+ font-size:18px;font-weight:650;letter-spacing:.24em;text-transform:uppercase;
+}
+.orbit-settings-brand .orbit-blueprint-orb {width:36px;height:36px;object-fit:contain;}
+.orbit-shell-settings-header {margin:0 0 12px;padding-inline:4px;}
+body[data-platform=linux] .orbit-shell-settings-header .orbit-home-button {
+ position:relative;inset:auto;min-height:38px;background:transparent;box-shadow:none;
+}
+body[data-platform=linux] .orbit-settings-sidebar .settings-tabs {
+ display:grid;gap:3px;padding:0;margin:0;border:0;box-shadow:none;background:none;
+}
+body[data-platform=linux] .orbit-settings-sidebar .settings-tabs button {
+ position:relative;text-align:start;white-space:nowrap;min-height:42px;
+ margin:0;padding:8px 13px;border:0;border-radius:8px;background:transparent;
+ color:var(--liquid-text,#f2f4f8);box-shadow:none;font-weight:500;
+}
+body[data-platform=linux] .orbit-settings-sidebar .settings-tabs button:hover {
+ background:color-mix(in srgb,var(--settings-accent) 9%,transparent);
+}
+body[data-platform=linux] .orbit-settings-sidebar .settings-tabs button[aria-pressed=true] {
+ background:color-mix(in srgb,var(--settings-accent) 17%,transparent);
+ color:var(--liquid-text,#f2f4f8);
+}
+.orbit-settings-sidebar .settings-tabs button[aria-pressed=true]::before {
+ content:'';position:absolute;inset:6px auto 6px 0;width:3px;border-radius:3px;background:var(--settings-accent);
+}
+.orbit-shell-settings :is(button,select,input):focus-visible {outline:2px solid var(--settings-accent);outline-offset:2px;}
+.orbit-settings-content {min-width:0;padding:clamp(18px,3vw,42px);}
+body[data-platform=linux] .orbit-settings-content h1 {
+ margin:0 0 10px;font-size:clamp(25px,3vw,42px);font-weight:650;line-height:1.14;
+}
+.orbit-settings-layout {max-width:1360px;}
+.orbit-settings-controls {min-width:0;max-width:1080px;display:flow-root;}
+body[data-platform=linux] .orbit-settings-controls .launch-setting {
+ display:grid;gap:9px;min-width:0;
+ margin:0;padding:16px 0;
+ border:0;border-bottom:1px solid var(--settings-rule);border-radius:0;
+ background:none!important;box-shadow:none;backdrop-filter:none;
+}
+body[data-platform=linux] .orbit-settings-controls .launch-setting[hidden] {display:none;}
+.orbit-settings-controls .launch-setting :is(h2,h3,p,figure) {margin:0;}
+.orbit-settings-controls .launch-setting h2 {font-size:19px;line-height:1.25;}
+.orbit-settings-controls .launch-setting h3 {font-size:15px;}
+.orbit-settings-controls .launch-setting fieldset {margin:6px 0;padding:10px 0;border:0;border-top:1px solid var(--settings-rule);}
+.orbit-settings-controls .launch-setting legend {font-weight:600;padding-inline:0 8px;}
+.orbit-settings-controls .launch-setting p:empty {display:none;}
+.orbit-settings-controls .launch-setting p {line-height:1.45;overflow-wrap:anywhere;}
+.orbit-settings-controls :is(label,form,fieldset) {min-width:0;}
+body[data-platform=linux] .orbit-settings-controls .launch-setting label {
+ margin:0;gap:7px;line-height:1.35;
+}
+.orbit-settings-controls .launch-setting label:has(>input[type=checkbox]):not(:has(>input:not([type=checkbox]))) {
+ display:flex;align-items:center;flex-direction:row-reverse;justify-content:space-between;min-height:38px;
+}
+.orbit-settings-controls input[type=checkbox] {flex:none;accent-color:var(--settings-accent);}
+.orbit-settings-controls .launch-setting label > input[type=checkbox] {
+ appearance:none;position:relative;width:36px;height:20px;padding:0;margin:0;
+ border:1px solid color-mix(in srgb,var(--liquid-text,#fff) 33%,transparent);
+ border-radius:999px;background:color-mix(in srgb,var(--liquid-text,#fff) 10%,transparent);
+}
+.orbit-settings-controls .launch-setting label > input[type=checkbox]::before {
+ content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#e4e8ef;
+}
+.orbit-settings-controls .launch-setting label > input[type=checkbox]:checked {background:var(--settings-accent);border-color:var(--settings-accent);}
+.orbit-settings-controls .launch-setting label > input[type=checkbox]:checked::before {left:18px;background:#111820;}
+body[data-platform=linux] .orbit-settings-controls .launch-setting input[type=range] {
+ min-height:22px;height:22px;padding:0;accent-color:var(--settings-accent);
+}
+.orbit-settings-controls :is(select,input,textarea) {max-width:100%;box-sizing:border-box;}
+body[data-platform=linux] .orbit-settings-controls .launch-setting :is(select,input:not([type]),input[type=password],input[type=url],input[type=text],input[type=number]) {
+ min-height:38px;padding-block:6px;border-radius:8px;
+}
+body[data-platform=linux] .orbit-settings-controls .launch-setting button:not(.icon-button) {
+ min-height:36px;padding:6px 11px;justify-self:start;border-radius:8px;
+}
+.orbit-settings-controls .launch-setting form {display:grid;gap:9px;}
+.orbit-settings-controls .orbit-visualizer-controls {gap:10px;}
+.orbit-settings-preview {display:grid;align-content:start;gap:12px;min-width:0;}
+.orbit-settings-preview h2 {margin:16px 0 0;font-size:20px;}
+.orbit-settings-preview :is(.orbit-blueprint-orb,canvas) {width:100%;max-width:450px;justify-self:center;}
+@media (min-width:1080px) {
+ .orbit-shell-settings[data-section=appearance] .orbit-settings-layout {
+  display:grid;grid-template-columns:minmax(0,1.08fr) minmax(280px,1fr);gap:28px;
+ }
+ .orbit-settings-preview {border-inline-start:1px solid var(--settings-rule);padding-inline-start:24px;}
+ .orbit-shell-settings:is([data-section=providers],[data-section=connections]) .orbit-settings-controls {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;align-items:start;
+ }
+}
+@media (max-width:730px) {
+ body[data-platform=linux] .native-root .orbit-shell-settings {display:block;}
+ .orbit-settings-sidebar {
+  position:static;min-height:0;padding:10px 16px;display:grid;grid-template-columns:1fr auto;
+  align-items:center;border-inline-end:0;border-bottom:1px solid var(--settings-rule);
+ }
+ .orbit-settings-brand,.orbit-shell-settings-header {padding:0;margin:0;}
+ body[data-platform=linux] .orbit-settings-sidebar .settings-tabs {
+  grid-column:1/-1;display:flex;overflow-x:auto;padding-block:5px;scroll-padding-inline:6px;
+ }
+ .orbit-settings-sidebar .settings-tabs button {flex:none;}
+ .orbit-settings-content {padding:16px;}
+}
+@media (prefers-reduced-motion:reduce) {
+ .orbit-shell-backdrop-orbit { transition:none;transform:none; }
+ .orbit-shell-backdrop .orbit-shell-backdrop-motion { animation-play-state:paused; }
+}
+.orbit-theme-options,.orbit-theme-swatches {display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.orbit-theme-options button {flex:1;min-width:80px;}
+.orbit-theme-swatches button {display:inline-flex;align-items:center;gap:6px;}
+.orbit-theme-swatches button span {width:12px;height:12px;border-radius:50%;}
+body[data-platform=linux] .orbit-theme :is(.orbit-theme-options,.orbit-theme-swatches) button[aria-pressed=true] {
+ background:color-mix(in srgb,var(--settings-accent,var(--accent)) 20%,transparent);
+ color:var(--liquid-text,#f2f4f8);border-color:var(--settings-accent,var(--accent));
+}
+.orbit-theme-custom {display:flex;align-items:center;}
+.orbit-theme-custom input[type=color] {width:34px;height:32px;padding:3px;}
+body[data-platform=linux] .orbit-settings-sidebar .settings-tabs button {font-size:14px;}
+.orbit-settings-controls .launch-setting .orbit-theme-custom {flex-direction:row;align-items:center;gap:6px;}
+@media (min-width:1080px) {
+ .orbit-settings-controls .simple-appearance label:has(>select) {
+  display:grid;grid-template-columns:minmax(120px,.9fr) minmax(0,1.6fr);align-items:center;
+ }
+ .orbit-settings-preview {position:sticky;top:20px;align-self:start;}
+}
+.orbit-settings-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+@media (min-width:1080px) {
+ .orbit-shell-settings[data-section=connections] .orbit-settings-controls {
+  display:block;max-width:720px;
+ }
+}
+
+.orbit-native-player-more {position:relative;}
+.orbit-native-player-more summary {cursor:pointer;padding:9px;}
+.orbit-native-player-more>div {
+ position:absolute;z-index:4;inset:auto 0 100% auto;min-width:154px;
+ display:grid;gap:4px;padding:7px;background:var(--liquid-panel,#191c25);
+ border:1px solid var(--glass-border,#ffffff20);border-radius:12px;
+}

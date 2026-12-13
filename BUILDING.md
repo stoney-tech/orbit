@@ -5,7 +5,8 @@
 | `website` | Existing public site, browser media app and desktop/shared helpers. This includes the mobile build's shared Xbox and provider source paths. |
 | `android` | Android Beta 18 source and Gradle wrapper. |
 | `fire-tv` | Fire TV Preview 50 source and Gradle wrapper. This is still the H61 Scope, including the earlier particles. |
-| `linux-overlay` | The maintained desktop overlay modules and tests. The base Electron app needs separate source and build provenance. |
+| `linux-overlay` | The maintained desktop overlay modules and tests. |
+| `linux-release` | The editable renderer, base application source, overlay and packaging inputs that rebuild the Ubuntu installer. |
 
 ## Website
 
@@ -62,6 +63,4 @@ Run the standalone overlay tests from this root.
 node --test linux-overlay/tests/audio-policy.test.cjs linux-overlay/tests/catalogue-spelling.test.cjs
 ```
 
-The existing `build-overlay.cjs` takes the checkpoint parent, output ASAR path, TypeScript module path and Electron ASAR module path. It also requires the matched unpacked assets and baseline renderer code. The original private packaging layout supplies the existing visualizer generator and desktop download helper. Some tests consequently require their exact base package or an isolated desktop with native media. See [release preparation](RELEASE.md) for the portable packaging gate.
-
-Linux distribution needs a complete Electron runtime and normal sandboxed launcher validated against a clean profile. Preserve the verified host security context for current local installations.
+For the Ubuntu 26.04 AMD64 release, [rebuild the app components](linux-release/source-records/BUILD-APP.md) using the matching npm source companion. The build verifies the original renderer, the Linux overlay and the complete application archive. Then [build the Ubuntu package](linux-release/packaging/ubuntu/README.md) from those components and the pinned Electron release. The [third-party source inventory](linux-release/THIRD_PARTY_SOURCES.md) lists the dependency sources, checksums and notices.

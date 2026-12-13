@@ -1,0 +1,15 @@
+{
+  "name": "orbit-media-linux",
+  "productName": "Orbit Media",
+  "version": "1.5.3-beta.1",
+  "description": "Your media, anywhere you want.",
+  "main": "personal-main.cjs",
+  "private": true,
+  "author": {
+    "name": "Orbit Media",
+    "email": "build@orbit.invalid"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "2.20.3"
+  }
+}

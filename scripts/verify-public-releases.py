@@ -74,6 +74,20 @@ def verify_apk(path, release, aapt2, apksigner):
         raise ValueError("APK signer does not match")
 
 
+def verify_deb(path, release):
+    architectures = {"x86_64": "amd64", "aarch64": "arm64"}
+    platform_abis = release["architectures"]
+    if len(platform_abis) != 1 or platform_abis[0] not in architectures or not release.get("debianVersion"):
+        raise ValueError("missing Debian package version or architecture")
+    result = subprocess.run(["dpkg-deb", "--field", str(path), "Package", "Version", "Architecture"],
+                            check=True, capture_output=True, text=True, timeout=30)
+    expected = {f"Package: {release['applicationId']}", f"Version: {release['debianVersion']}",
+                f"Architecture: {architectures[platform_abis[0]]}"}
+    fields = result.stdout.splitlines()
+    if len(fields) != len(expected) or set(fields) != expected:
+        raise ValueError("Debian package ID, version or architecture does not match")
+
+
 def verify_release(repository, release, args):
     publication = release["publication"]
     tag = release["source"]["tag"]
@@ -124,8 +138,12 @@ def verify_release(repository, release, args):
             raise ValueError("complete download size or SHA-256 does not match")
         if release["platform"] in {"android", "fire-tv"}:
             verify_apk(package, release, args.aapt2, args.apksigner)
-    suffix = (" · Linux install checks separate" if release["platform"] == "linux"
-              else " · APK identity and signer verified")
+            suffix = " · APK identity and signer verified"
+        elif release["platform"] == "linux" and package.suffix.lower() == ".deb":
+            verify_deb(package, release)
+            suffix = " · Debian package identity verified"
+        else:
+            suffix = " · Linux install checks separate"
     print(f"{release['id']}: {size} bytes · {digest.hexdigest()} · {content_type}{suffix}")
 
 

@@ -136,3 +136,23 @@ test('reject a QA APK, a lab ABI or a standalone Linux overlay', () => {
   manifest.releases.push(row);
   assert.throws(()=>parseReleaseManifest(manifest,null),/regular application package/);
 });
+
+test('Linux Debian records carry their immutable package-manager version', () => {
+  const manifest = heldFixture();
+  const row = manifest.releases.pop();
+  manifest.platforms['fire-tv'].experimental = null;
+  manifest.platforms.linux.experimental = 'linux-1.5.3-beta.1.stability.3';
+  Object.assign(row,{id:manifest.platforms.linux.experimental, platform:'linux', channel:'experimental',
+    version:'1.5.3-beta.1.stability.3', versionCode:null, signerSha256:null, applicationId:'orbit-media-linux',
+    architectures:['x86_64'], assetFilename:'Orbit-Linux-1.5.3-beta.1.stability.3-ubuntu-26.04-amd64.deb',
+    minimumOs:'Ubuntu 26.04 LTS', debianVersion:'1.5.3~beta.1.stability.3-1'});
+  row.source.tag = null;
+  manifest.releases.push(row);
+  const approved = parseReleaseManifest(manifest,null).linux.experimental;
+  assert.equal(approved.debianVersion,'1.5.3~beta.1.stability.3-1');
+  row.architectures.push('aarch64');
+  assert.throws(()=>parseReleaseManifest(manifest,null),/exact Debian package version and architecture/);
+  row.architectures.pop();
+  delete row.debianVersion;
+  assert.throws(()=>parseReleaseManifest(manifest,null),/Debian package version/);
+});

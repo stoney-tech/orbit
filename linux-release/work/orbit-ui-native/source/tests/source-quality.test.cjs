@@ -1,0 +1,200 @@
+const assert=require('node:assert/strict');
+const {EventEmitter}=require('node:events');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const {test}=require('node:test');
+
+const root=path.resolve(process.env.ORBIT_QUALITY_ASAR_FILES??path.join(__dirname,'..'));
+const createPlayer=require(path.join(root,'torrent-player.cjs'));
+const {createQualitySession}=require(path.join(root,'source-quality.cjs'));
+const {readQualityFiles,resolveOwnedTitle,torBoxPlaybackMatch}=require(path.join(root,'connector-video.cjs'));
+const openSettings=require(path.join(root,'mpv-settings.cjs'));
+const token='orbit-test-fixture-key';
+const subject={title:'Fixture Show',year:2026,imdbId:'tt0123456',season:1,episode:2};
+const tag=(id,quality,options={})=>({id,quality,hash:id.toString(16).padStart(40,'0'),
+ episode:2,fileEpisode:2,...options});
+const filename=(episode,quality)=>['Fixture Show S01E0'+episode,quality].filter(Boolean).join('.')+'.mkv';
+const row=(id,...names)=>({id,name:subject.title,download_finished:true,download_present:true,
+ files:names.map((name,index)=>({id:index,name}))});
+const inputCases=[
+ {label:'account SD, later playable 1080p',releases:[tag(201,'1080p')],expect:201,posts:[201]},
+ {label:'account SD, later playable 1080p and 4K',releases:[tag(201,'1080p'),tag(202,'2160p')],expect:202,posts:[202]},
+ {label:'4K fails validation, 1080p plays',releases:[tag(201,'1080p'),tag(202,'2160p',{fail:true})],expect:201,posts:[202,201]},
+ {label:'known SD remains when the higher file is wrong',releases:[tag(202,'2160p',{fileEpisode:3})],expect:44,posts:[202]},
+ {label:'SD-only',releases:[],expect:44,posts:[]},
+ {label:'exclude a higher wrong-episode cache entry',releases:[tag(202,'2160p',{episode:3,fileEpisode:3})],expect:44,posts:[]},
+ {label:'strict 1080p maximum persists',maximum:1080,releases:[tag(201,'1080p'),tag(202,'2160p')],expect:201,posts:[201]},
+ {label:'disabled external source',external:false,releases:[tag(202,'2160p')],expect:44,posts:[]},
+ {label:'unknown basename stays unknown under an SD-looking path',accountName:'Season 1.SD/'+filename(2),releases:[],expect:44,posts:[],unknown:true},
+ {label:'pack quality comes from the selected episode file',releases:[tag(202,'1080p',{pack:true})],expect:202,posts:[202]},
+ {label:'cached Orion 4K with zero seeds beats seeded 1080p',orion:true,
+  releases:[tag(201,'1080p',{seeders:200}),tag(202,'2160p',{seeders:0})],expect:202,posts:[202]},
+ {label:'cached Orion 4K with unknown seeds beats seeded 1080p',orion:true,
+  releases:[tag(201,'1080p',{seeders:200}),tag(202,'2160p')],expect:202,posts:[202]},
+];
+
+for(const scenario of inputCases)test(scenario.label,async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'orbit-quality-fixture-'));
+ const app=new EventEmitter();
+ app.getPath=()=>directory;
+ t.after(async()=>{app.emit('before-quit');await fs.rm(directory,{recursive:true,force:true});});
+ const trace=path.join(directory,'requests.jsonl');
+ const log=event=>fs.appendFile(trace,JSON.stringify(event)+'\n');
+ const history=async()=> (await fs.readFile(trace,'utf8')).trim().split('\n').map(JSON.parse);
+ const script=path.join(directory,'fixture_resolver.py');
+ await fs.writeFile(script,`
+import json
+def event(*values):
+    with open(${JSON.stringify(trace)}, 'a') as stream:
+        stream.write(json.dumps(values) + '\\n')
+class Cache:
+    def __init__(self, path):
+        pass
+class OrionError(Exception):
+    pass
+def torbox_candidates(request, cache):
+    event('account-search')
+    return []
+def orion_candidates(request, cache):
+    if not request.get('orionCredentials',{}).get('token'):
+        return []
+    event('external')
+    return releases('Orion')
+def candidates(request, cache):
+    if not request.get('indexer'):
+        return []
+    event('external')
+    return releases('Custom source')
+def releases(source):
+    return [('urn:btih:' + r['hash'], {'title':r['listing'], **({'seeders':r['seeders']} if 'seeders' in r else {})}, source)
+            for r in entries]
+entries = json.loads(${JSON.stringify(JSON.stringify(scenario.releases.map(release=>({...release,
+ listing:release.pack?'Fixture Show S01.2160p':filename(release.episode,release.quality).slice(0,-4),
+ listedFile:filename(release.episode,release.quality)}))))})
+`);
+ await fs.writeFile(path.join(directory,'norbits_torbox.py'),`
+import importlib.util, json
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('fixture_resolver', Path(__file__).with_name('fixture_resolver.py'))
+fixture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixture)
+def api(token, endpoint, *, query=None, body=None, content_type=None):
+    if endpoint == 'checkcached':
+        assert query == {'format': 'list', 'list_files': 'true'}
+        hashes = json.loads(body)['hashes']
+        fixture.event('cache', len(hashes))
+        return [{'hash': r['hash'], 'files': [{'name': r['listedFile']}, {'name': 'Fixture Show S01E03.2160p.mkv'}]}
+                for r in fixture.entries if r['hash'] in hashes]
+    assert endpoint == 'createtorrent' and body['add_only_if_cached'] == 'true'
+    found = next(r for r in fixture.entries if body['magnet'].endswith(r['hash']))
+    fixture.event('associate', found['id'])
+    return {'torrent_id': found['id']}
+def multipart(values):
+    return values, 'fixture'
+`);
+ openSettings(directory).set({sourceQualityMaximum:scenario.maximum??0});
+ const settings=openSettings(directory);
+ assert.equal(settings.get().sourceQualityMaximum,scenario.maximum??0);
+ async function api(address,options){
+  assert.equal(options.headers.Authorization,'Bearer '+token);
+  const id=Number(address.searchParams.get('id'));
+  if(id){
+   await log(['files',id]);
+   const release=scenario.releases.find(item=>item.id===id);
+   assert.ok(release);
+   return Response.json({success:true,data:row(id,filename(release.fileEpisode,release.quality))});
+  }
+  return Response.json({success:true,data:address.pathname.includes('/torrents/')?
+   [row(44,scenario.accountName??filename(2,'SD'))]:[]});
+ }
+ const events=[];
+ let playback;
+ const player=createPlayer({app,scriptPath:script,torbox:{get:async()=>token},
+  customSource:{get:async()=>scenario.external===false||scenario.orion?null:{url:'https://fixture.invalid/api'}},
+  orion:{get:async()=>scenario.orion?{token:'fixture-orion-token'}:{}},
+  win:{isDestroyed:()=>false,webContents:{send:(_channel,event)=>events.push(event)}},
+  quality:{
+   maximum:()=>settings.get().sourceQualityMaximum,
+   owned:async(lookup,key,signal)=>{
+    await log(['library']);
+    return resolveOwnedTitle(lookup,key,api,signal,{quality:true});
+   },
+   files:(id,lookup,key,signal)=>readQualityFiles(id,lookup,key,api,signal),
+   sign:async reference=>{
+    await log(['sign',reference.torrentId,reference.fileId]);
+    if(scenario.releases.some(entry=>entry.id===reference.torrentId&&entry.fail))throw Error('Fixture file unavailable');
+    return 'https://fixture.invalid/video/'+reference.torrentId+'/'+reference.fileId;
+   },
+   match:torBoxPlaybackMatch,
+  },
+  mpv:{play:async options=>{playback=options;return {id:'player'};},
+   command:()=>{playback.onExit({reason:'quit',started:true,code:0});return true;}},
+ });
+ const result=await player.play(subject);
+ assert.equal(playback.url,'https://fixture.invalid/video/'+scenario.expect+'/0');
+ if(scenario.orion)assert.equal(events.filter(event=>event.stage==='orion-query-window').length,1);
+ assert.equal(playback.playbackRelease,'torrent:'+scenario.expect+':0');
+ assert.equal(events.find(event=>event.stage==='selected').resolution,scenario.unknown?null:
+  scenario.releases.find(entry=>entry.id===scenario.expect)?.quality??'SD');
+ const before=await history();
+ assert.deepEqual(before.slice(0,2),[['library'],['account-search']]);
+ assert.equal(before.filter(item=>item[0]==='external').length,scenario.external===false?0:1);
+ assert.ok(before.filter(item=>item[0]==='cache').length<=1);
+ assert.deepEqual(before.filter(item=>item[0]==='associate').map(item=>item[1]),scenario.posts);
+ assert.equal(playback.sources.some(item=>item.id==='torrent:44:0'),true);
+ assert.deepEqual(await history(),before,'saved alternatives did not issue any requests');
+ if(scenario.expect===202&&!scenario.releases[0].pack){
+  const manual=await playback.resolveSource('torrent:44:0');
+  assert.equal(manual.url,'https://fixture.invalid/video/44/0');
+  assert.equal((await history()).filter(item=>item[0]==='external').length,1);
+ }
+ console.log(scenario.label,playback.playbackRelease,before);
+ assert.equal(player.command(result.id,'stop'),true);
+});
+
+test('bounded discovery distinguishes empty, unavailable, unconfigured, and cache misses',async()=>{
+ const cases=[
+  [{candidates:[]},/No matching releases were found/],
+  [{candidates:[],incomplete:true},/Couldn’t complete the search/],
+  [{candidates:[],unconfigured:true},/No external source is configured/],
+  [{candidates:[],cacheMiss:true},/No matching cached TorBox release/],
+ ];
+ for(const [result,message] of cases){
+  let queries=0;
+  const session=createQualitySession({lookup:subject,maximum:0,signal:new AbortController().signal,
+   owned:async()=>[],discover:async()=>{queries++;return result;},stage:()=>{}});
+  await assert.rejects(session.next(),message);
+  assert.equal(await session.choose('not-a-saved-option'),null);
+  assert.equal(queries,1);
+ }
+});
+
+test('an exhausted media link budget emits a verification limit without retrying links',async()=>{
+ const tried=[],stages=[];
+ const session=createQualitySession({lookup:subject,maximum:0,signal:new AbortController().signal,
+  owned:async()=>Array.from({length:9},(_,i)=>({reference:{kind:'torrent',torrentId:i+1,fileId:0},quality:'1080p',confidence:3})),
+  discover:async()=>({candidates:[]}),stage:({stage})=>stages.push(stage),
+  sign:async reference=>{tried.push(reference.torrentId);throw Error('fixture link expired');}});
+ await assert.rejects(session.next(),/No matching cached TorBox release/);
+ assert.deepEqual(tried,[1,2,3,4,5,6,7,8]);
+ assert.ok(stages.includes('verification-limit'));
+});
+
+test('a partial account scan reports its limit and retains a ready SD file',async()=>{
+ const signal=new AbortController().signal;
+ const mock=async address=>{
+  if(address.pathname.includes('/usenet/'))return Response.json({success:false},{status:503});
+  const files=address.pathname.includes('/torrents/')?[row(44,filename(2,'SD'))]:[];
+  return Response.json({success:true,data:files});
+ };
+ const owned=await resolveOwnedTitle(subject,token,mock,signal,{quality:true});
+ assert.equal(owned.incomplete,true);
+ assert.equal(owned.length,1);
+ const stages=[];
+ const session=createQualitySession({lookup:subject,maximum:0,signal,
+  owned:async()=>owned,discover:async()=>({candidates:[]}),stage:event=>stages.push(event),
+  sign:async reference=>'https://fixture.invalid/video/'+reference.torrentId+'/'+reference.fileId});
+ assert.equal((await session.next()).id,'torrent:44:0');
+ assert.ok(stages.some(event=>event.stage==='search-incomplete'&&event.source==='TorBox library'));
+});

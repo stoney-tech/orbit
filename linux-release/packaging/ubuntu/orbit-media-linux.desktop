@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Orbit Media
+Comment=Organize and play personal media
+Exec=/usr/bin/orbit-media-linux
+Icon=orbit-media-linux
+Terminal=false
+Categories=AudioVideo;Player;
+StartupNotify=true
+StartupWMClass=orbit-media

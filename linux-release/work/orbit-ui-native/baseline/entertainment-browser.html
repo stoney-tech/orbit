@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<title>Orbit Browser</title><style>
+body{margin:0;background:#111722;color:#f1f5fd;font:15px system-ui}form{height:54px;display:flex;align-items:center;gap:.45rem;padding:0 .65rem}button,input{font:inherit;border:1px solid #536074;border-radius:8px;background:#202c3c;color:inherit;padding:.48rem}.address{flex:1;min-width:6rem}output{font-size:.85rem;min-width:8rem}
+html.playback body{background:transparent}html.playback form{height:44px;padding:0}
+html.playback form>:not([data-action="close"]){display:none}
+html.playback [data-action="close"]{width:40px;height:40px;padding:0;border:0;border-radius:50%;background:transparent}
+button img{width:26px;height:26px;display:block;object-fit:contain}
+html.playback button img{width:40px;height:40px;border-radius:50%}
+</style></head><body><form><button type="button" data-action="back" aria-label="Back" title="Back"><img src="icon.png" alt=""></button><button type="button" data-action="forward">Forward</button><button type="button" data-action="reload">Reload</button><input class="address" type="url" required aria-label="Website address"><button>Go</button><output>Loading filters…</output><button type="button" data-action="close" aria-label="Return to Orbit" title="Return to Orbit"><img src="icon.png" alt=""></button></form><script src="./entertainment-browser-toolbar.js"></script></body></html>

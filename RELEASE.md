@@ -23,7 +23,7 @@ Use `--prerelease` for experimental, preview and beta builds. As a separate chec
 
 After publication, an unauthenticated reviewer downloads each full app and its checksum file from the exact versioned URL. Record size, SHA-256, package ID, signer and architecture. Update the reviewed `website/lib/project/release-manifest.json` only after that readback. Confirm its selected roles and website display. The website only displays links for verified released assets. It keeps working historical and recovery references unless the compatible replacement is verified.
 
-The manual Public release readback workflow repeats the versioned public download and APK identity checks against the manifest, using no signing or publishing credentials. Run the same check locally with `python3 scripts/verify-public-releases.py` and Android Build Tools on the path. A manifest with no published assets has no readback results. Linux sandboxed install and launch, effective notices, and release-specific corresponding source still need the independent review.
+The manual Public release readback workflow checks versioned downloads against the manifest. It verifies APK identity and signing certificates with Android Build Tools and Debian package identity with `dpkg-deb`. Run it locally with `python3 scripts/verify-public-releases.py`. The readback uses no signing or publishing credentials. Verify normal Linux installation, sandboxed launch and matching source before publishing.
 
 ## Repository configuration
 

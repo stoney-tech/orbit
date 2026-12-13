@@ -1,0 +1,25 @@
+body[data-platform=linux] .native-root .center-details .catalog-seasons-panel {
+ position:relative;
+ inset:auto;
+ z-index:auto;
+ margin:1.25rem var(--detail-page-pad, 1rem);
+ padding:clamp(.75rem,2vw,1.25rem);
+ max-height:none;
+ overflow:visible;
+ border-radius:18px;
+ background:var(--liquid-panel, #202535);
+ color:var(--liquid-text, #f2f4f8);
+}
+.center-details .catalog-seasons-panel .episode-list-header { flex-wrap:wrap; }
+.center-details .catalog-seasons-panel :is(button,select):focus-visible {
+ outline:2px solid var(--liquid-text, #f2f4f8);
+ outline-offset:2px;
+}
+.center-details .catalog-seasons-panel .episode-card[aria-current=true] {
+ outline:1px solid color-mix(in srgb,
+  var(--orbit-live-accent, var(--liquid-primary, #92b0ff)) 66%, var(--liquid-text, #f2f4f8));
+}
+@media (max-width:560px) {
+ .center-details .catalog-seasons-panel .episode-card { grid-template-columns:2ch minmax(0,1fr); }
+ .center-details .catalog-seasons-panel .episode-card .episode-still { display:none; }
+}

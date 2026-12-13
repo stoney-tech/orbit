@@ -1,0 +1,296 @@
+[
+  {
+    "package": "@ghostery/adblocker",
+    "version": "2.20.3",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@ghostery/adblocker/-/adblocker-2.20.3.tgz",
+    "package_sha256": "57e306272e34651eb0e8c46c2e6924a94bf909e06766f0d68f44d8969218c164",
+    "package_integrity_sha512": "sha512-Wxv+RiqfD+xYVij9gkudU6nDb+eqbfu2roDZa0rtqVw2qIm0ICxEnkrsgUyfZw7+L+3PfI2PszHZQeoCkR1CuA==",
+    "matched": 269,
+    "mismatches": [
+      "node_modules/@ghostery/adblocker/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@ghostery/adblocker/LICENSE"
+    ],
+    "repo": "ghostery/adblocker",
+    "source_directory": "packages/adblocker",
+    "source_revision": "6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_url": "https://codeload.github.com/ghostery/adblocker/tar.gz/6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_filename": "ghostery_adblocker-6f0610bf5eec1f31c4975ce0e707cdf47023e5b5.tar.gz",
+    "source_archive_sha256": "36a614c6577a8c1f89379ef950fb324567b590884f27c2a0a1965da1e1e316d3"
+  },
+  {
+    "package": "@ghostery/adblocker-content",
+    "version": "2.20.3",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@ghostery/adblocker-content/-/adblocker-content-2.20.3.tgz",
+    "package_sha256": "67d16ca74fe27a379ae3a553386fcc142e0ad44870d4a54920ec33b9ddfc0449",
+    "package_integrity_sha512": "sha512-tuV4T5wPbfVdcY6dnM1dfaXSazpStx7ZI54bd2l9r93yPZfZoVsHR1Uxf/A8ETBMXJPQ92JMDQzmV8hOgpyq+w==",
+    "matched": 11,
+    "mismatches": [
+      "node_modules/@ghostery/adblocker-content/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@ghostery/adblocker-content/LICENSE"
+    ],
+    "repo": "ghostery/adblocker",
+    "source_directory": "packages/adblocker-content",
+    "source_revision": "6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_url": "https://codeload.github.com/ghostery/adblocker/tar.gz/6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_filename": "ghostery_adblocker-6f0610bf5eec1f31c4975ce0e707cdf47023e5b5.tar.gz",
+    "source_archive_sha256": "36a614c6577a8c1f89379ef950fb324567b590884f27c2a0a1965da1e1e316d3"
+  },
+  {
+    "package": "@ghostery/adblocker-electron",
+    "version": "2.20.3",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@ghostery/adblocker-electron/-/adblocker-electron-2.20.3.tgz",
+    "package_sha256": "232b44f4002a3e47934d88bd7cc92830e486c00c9a82cfbd78a4b75d48c067b9",
+    "package_integrity_sha512": "sha512-M89xEUh6PrSRZ0YURA7Ra6Wz9JrrNZJIQcrfmB3NfpdJn1qve3GylcHstc52iqJgyqvO0xkD03BctyMdTRWS7A==",
+    "matched": 17,
+    "mismatches": [
+      "node_modules/@ghostery/adblocker-electron/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@ghostery/adblocker-electron/LICENSE"
+    ],
+    "repo": "ghostery/adblocker",
+    "source_directory": "packages/adblocker-electron",
+    "source_revision": "6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_url": "https://codeload.github.com/ghostery/adblocker/tar.gz/6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_filename": "ghostery_adblocker-6f0610bf5eec1f31c4975ce0e707cdf47023e5b5.tar.gz",
+    "source_archive_sha256": "36a614c6577a8c1f89379ef950fb324567b590884f27c2a0a1965da1e1e316d3"
+  },
+  {
+    "package": "@ghostery/adblocker-electron-preload",
+    "version": "2.20.3",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@ghostery/adblocker-electron-preload/-/adblocker-electron-preload-2.20.3.tgz",
+    "package_sha256": "0ab2dbdd1fe147a74f958d6855d59f8fdbfdf11001dfe1ad1ae36cb55e7d2ff6",
+    "package_integrity_sha512": "sha512-374UtV7B9XuN6x8zhJf0OqFQ/JYJAZeLFusQ8danvkgf7fz6YkBWMhr3gfxODFCRXGc99eYhboh5QIyvPIgnfA==",
+    "matched": 8,
+    "mismatches": [
+      "node_modules/@ghostery/adblocker-electron-preload/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@ghostery/adblocker-electron-preload/LICENSE"
+    ],
+    "repo": "ghostery/adblocker",
+    "source_directory": "packages/adblocker-electron-preload",
+    "source_revision": "6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_url": "https://codeload.github.com/ghostery/adblocker/tar.gz/6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_filename": "ghostery_adblocker-6f0610bf5eec1f31c4975ce0e707cdf47023e5b5.tar.gz",
+    "source_archive_sha256": "36a614c6577a8c1f89379ef950fb324567b590884f27c2a0a1965da1e1e316d3"
+  },
+  {
+    "package": "@ghostery/adblocker-extended-selectors",
+    "version": "2.20.3",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@ghostery/adblocker-extended-selectors/-/adblocker-extended-selectors-2.20.3.tgz",
+    "package_sha256": "03a3ff4d7801961ddd4e3c5fe843710be15de3a960748b1f4241ed68791bfa7b",
+    "package_integrity_sha512": "sha512-cwloe8GXCoiLor685fOCsx3PyDFvsVnYdCO/MMAyZ4Dr5q8cgSHijqqYSU2fWgoWfz1Fhfepj7mGbQnrvUR37w==",
+    "matched": 35,
+    "mismatches": [
+      "node_modules/@ghostery/adblocker-extended-selectors/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@ghostery/adblocker-extended-selectors/LICENSE"
+    ],
+    "repo": "ghostery/adblocker",
+    "source_directory": "packages/adblocker-extended-selectors",
+    "source_revision": "6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_url": "https://codeload.github.com/ghostery/adblocker/tar.gz/6f0610bf5eec1f31c4975ce0e707cdf47023e5b5",
+    "source_filename": "ghostery_adblocker-6f0610bf5eec1f31c4975ce0e707cdf47023e5b5.tar.gz",
+    "source_archive_sha256": "36a614c6577a8c1f89379ef950fb324567b590884f27c2a0a1965da1e1e316d3"
+  },
+  {
+    "package": "@ghostery/url-parser",
+    "version": "1.3.1",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@ghostery/url-parser/-/url-parser-1.3.1.tgz",
+    "package_sha256": "8339e1e103dda54b700eaf3d46bdfc27507274fd733ff95f5ec69e2b9a817692",
+    "package_integrity_sha512": "sha512-QKqGi+7aDQ4RcyHyCwgEk6B9vWnsBP4Q7htaN0zPJV3ATqTKEQDtSTb9c/AN586oJUDs24YXKcwFYwNweY/YjQ==",
+    "matched": 37,
+    "mismatches": [
+      "node_modules/@ghostery/url-parser/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@ghostery/url-parser/LICENSE"
+    ],
+    "repo": "ghostery/url-parser",
+    "source_directory": ".",
+    "source_revision": "d866962e2d65f03fc461425801b603d905cb4bbc",
+    "source_url": "https://codeload.github.com/ghostery/url-parser/tar.gz/d866962e2d65f03fc461425801b603d905cb4bbc",
+    "source_filename": "ghostery_url-parser-d866962e2d65f03fc461425801b603d905cb4bbc.tar.gz",
+    "source_archive_sha256": "cd6734ecad22ab6e226325c7e2321bd6bf5b70d65c09ee47def50c9e4e80cfc1"
+  },
+  {
+    "package": "@remusao/guess-url-type",
+    "version": "2.1.0",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@remusao/guess-url-type/-/guess-url-type-2.1.0.tgz",
+    "package_sha256": "94655fc424caf3c9839de0371feeaf63e766fbdf0624d22633d5b6e6d992f15f",
+    "package_integrity_sha512": "sha512-zI3dlTUxpjvx2GCxp9nLOSK5yEIqDCpxlAVGwb2Y49RKkS72oeNaxxo+VWS5+XQ5+Mf8Zfp9ZXIlk+G5eoEN8A==",
+    "matched": 51,
+    "mismatches": [
+      "node_modules/@remusao/guess-url-type/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@remusao/guess-url-type/LICENSE"
+    ],
+    "repo": "remusao/mono",
+    "source_directory": "packages/guess-url-type",
+    "source_revision": "27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_url": "https://codeload.github.com/remusao/mono/tar.gz/27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_filename": "remusao_mono-27c72bf6f12f8e500b19509eef5eb14445e6e2d5.tar.gz",
+    "source_archive_sha256": "f27b86211ecb77df7b32a6d2a0cb8b2337747fd7444eac7bcfff96958b0d6931"
+  },
+  {
+    "package": "@remusao/small",
+    "version": "2.1.0",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@remusao/small/-/small-2.1.0.tgz",
+    "package_sha256": "d2544f26eb00098b67337e3726432dbd1b898759b8085450599c1e075a709c24",
+    "package_integrity_sha512": "sha512-Y1kyjZp7JU7dXdyOdxHVNfoTr1XLZJTyQP36/esZUU/WRWq9XY0PV2HsE3CsIHuaTf4pvgWv2pvzvnZ//UHIJQ==",
+    "matched": 117,
+    "mismatches": [
+      "node_modules/@remusao/small/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@remusao/small/LICENSE"
+    ],
+    "repo": "remusao/mono",
+    "source_directory": "packages/small",
+    "source_revision": "27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_url": "https://codeload.github.com/remusao/mono/tar.gz/27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_filename": "remusao_mono-27c72bf6f12f8e500b19509eef5eb14445e6e2d5.tar.gz",
+    "source_archive_sha256": "f27b86211ecb77df7b32a6d2a0cb8b2337747fd7444eac7bcfff96958b0d6931"
+  },
+  {
+    "package": "@remusao/smaz",
+    "version": "2.2.0",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@remusao/smaz/-/smaz-2.2.0.tgz",
+    "package_sha256": "ee6c799209395756cec1a55f5eaacd80ad7e597db90efe70c95ca9e39e92ed48",
+    "package_integrity_sha512": "sha512-eSd3Qs0ELP/e7tU1SI5RWXcCn9KjDgvBY+KtWbL4i2QvvHhJOfdIt4v0AA3S5BbLWAr5dCEC7C4LUfogDm6q/Q==",
+    "matched": 9,
+    "mismatches": [
+      "node_modules/@remusao/smaz/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@remusao/smaz/LICENSE"
+    ],
+    "repo": "remusao/mono",
+    "source_directory": "packages/smaz",
+    "source_revision": "27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_url": "https://codeload.github.com/remusao/mono/tar.gz/27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_filename": "remusao_mono-27c72bf6f12f8e500b19509eef5eb14445e6e2d5.tar.gz",
+    "source_archive_sha256": "f27b86211ecb77df7b32a6d2a0cb8b2337747fd7444eac7bcfff96958b0d6931"
+  },
+  {
+    "package": "@remusao/smaz-compress",
+    "version": "2.2.0",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@remusao/smaz-compress/-/smaz-compress-2.2.0.tgz",
+    "package_sha256": "daae6a23c723f27869420248437003b3f2e7e2260c50d189a70a8bb559d3d097",
+    "package_integrity_sha512": "sha512-TXpTPgILRUYOt2rEe0+9PC12xULPvBqeMpmipzB9A7oM4fa9Ztvy9lLYzPTd7tiQEeoNa1pmxihpKfJtsxnM/w==",
+    "matched": 9,
+    "mismatches": [
+      "node_modules/@remusao/smaz-compress/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@remusao/smaz-compress/LICENSE"
+    ],
+    "repo": "remusao/mono",
+    "source_directory": "packages/smaz-compress",
+    "source_revision": "27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_url": "https://codeload.github.com/remusao/mono/tar.gz/27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_filename": "remusao_mono-27c72bf6f12f8e500b19509eef5eb14445e6e2d5.tar.gz",
+    "source_archive_sha256": "f27b86211ecb77df7b32a6d2a0cb8b2337747fd7444eac7bcfff96958b0d6931"
+  },
+  {
+    "package": "@remusao/smaz-decompress",
+    "version": "2.2.0",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@remusao/smaz-decompress/-/smaz-decompress-2.2.0.tgz",
+    "package_sha256": "2597a1e626169f8968e0aa7db7911a60dabc01c760416aab9024a1d9ce8456c4",
+    "package_integrity_sha512": "sha512-ERAPwxPaA0/yg4hkNU7T2S+lnp9jj1sApcQMtOyROvOQyo+Zuh6Hn/oRcXr8mmjlYzyRaC7E6r3mT1nrdHR6pg==",
+    "matched": 9,
+    "mismatches": [
+      "node_modules/@remusao/smaz-decompress/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@remusao/smaz-decompress/LICENSE"
+    ],
+    "repo": "remusao/mono",
+    "source_directory": "packages/smaz-decompress",
+    "source_revision": "27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_url": "https://codeload.github.com/remusao/mono/tar.gz/27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_filename": "remusao_mono-27c72bf6f12f8e500b19509eef5eb14445e6e2d5.tar.gz",
+    "source_archive_sha256": "f27b86211ecb77df7b32a6d2a0cb8b2337747fd7444eac7bcfff96958b0d6931"
+  },
+  {
+    "package": "@remusao/trie",
+    "version": "2.1.0",
+    "license": "MPL-2.0",
+    "package_url": "https://registry.npmjs.org/@remusao/trie/-/trie-2.1.0.tgz",
+    "package_sha256": "134777e3b753fe313020d94ee2228df8a417970522ed507d55ca3e11e989b327",
+    "package_integrity_sha512": "sha512-Er3Q8q0/2OcCJPQYJOPLmCuqO0wu7cav3SPtpjlxSbjFi1x+A1pZkkLD6c9q2rGEkGW/tkrRzfrhNMt8VQjzXg==",
+    "matched": 9,
+    "mismatches": [
+      "node_modules/@remusao/trie/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/@remusao/trie/LICENSE"
+    ],
+    "repo": "remusao/mono",
+    "source_directory": "packages/trie",
+    "source_revision": "27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_url": "https://codeload.github.com/remusao/mono/tar.gz/27c72bf6f12f8e500b19509eef5eb14445e6e2d5",
+    "source_filename": "remusao_mono-27c72bf6f12f8e500b19509eef5eb14445e6e2d5.tar.gz",
+    "source_archive_sha256": "f27b86211ecb77df7b32a6d2a0cb8b2337747fd7444eac7bcfff96958b0d6931"
+  },
+  {
+    "package": "tldts-core",
+    "version": "7.5.5",
+    "license": "MIT",
+    "package_url": "https://registry.npmjs.org/tldts-core/-/tldts-core-7.5.5.tgz",
+    "package_sha256": "a093f22eb5c40fe8c36bf69daa317cbb7ed149d12cde5c8e4898589059600fe2",
+    "package_integrity_sha512": "sha512-rEJz/8cJFY/bdF354gl14yxavbrIbvM+FcbkYVQ6CSCMQTJdUFUIm39TTWSiGPvcpQh7/F6qHrD3SkwwdgtDCw==",
+    "matched": 68,
+    "mismatches": [
+      "node_modules/tldts-core/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/tldts-core/LICENSE"
+    ],
+    "repo": "remusao/tldts",
+    "source_directory": ".",
+    "source_revision": "30f32825e9b587489b21e0ac70370c59ee3f6412",
+    "source_url": "https://codeload.github.com/remusao/tldts/tar.gz/30f32825e9b587489b21e0ac70370c59ee3f6412",
+    "source_filename": "remusao_tldts-30f32825e9b587489b21e0ac70370c59ee3f6412.tar.gz",
+    "source_archive_sha256": "e915e3d72fd9a5290595599eacd9a9bbc4691ffa52c886c0384b4bb7834ae17d"
+  },
+  {
+    "package": "tldts-experimental",
+    "version": "7.5.5",
+    "license": "MIT",
+    "package_url": "https://registry.npmjs.org/tldts-experimental/-/tldts-experimental-7.5.5.tgz",
+    "package_sha256": "56c7da609333e0b73665aa2592f4f4351e240cbc7919fde249e6092138c46153",
+    "package_integrity_sha512": "sha512-n1mXkPYHnwJbV4RndlDu8H0H2tYDQynuKgKdx4fkeYlQJrGk4V7sJO7CY2B+j5b+niay9fC9iYkt9sDTng6+wA==",
+    "matched": 24,
+    "mismatches": [
+      "node_modules/tldts-experimental/package.json"
+    ],
+    "notices_in_package": [
+      "node_modules/tldts-experimental/LICENSE"
+    ],
+    "repo": "remusao/tldts",
+    "source_directory": ".",
+    "source_revision": "30f32825e9b587489b21e0ac70370c59ee3f6412",
+    "source_url": "https://codeload.github.com/remusao/tldts/tar.gz/30f32825e9b587489b21e0ac70370c59ee3f6412",
+    "source_filename": "remusao_tldts-30f32825e9b587489b21e0ac70370c59ee3f6412.tar.gz",
+    "source_archive_sha256": "e915e3d72fd9a5290595599eacd9a9bbc4691ffa52c886c0384b4bb7834ae17d"
+  }
+]
