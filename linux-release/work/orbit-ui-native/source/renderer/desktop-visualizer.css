@@ -1,0 +1,177 @@
+html body[data-platform=linux] .native-root .music-desktop .now-playing.orbit-visualizer-immersive[popover]:popover-open {
+ position:fixed;
+ inset:0;
+ width:100%;
+ height:100%;
+ max-width:none;
+ max-height:none;
+ min-width:0;
+ min-height:0;
+ display:block;
+ margin:0;
+ padding:0!important;
+ overflow:hidden;
+ background:#080b11!important;
+}
+.now-playing.orbit-visualizer-immersive::after {content:none;}
+.now-playing.orbit-visualizer-immersive > :is(.now-header,.now-content) {display:none!important;}
+.now-playing.orbit-visualizer-immersive > .orbit-visualizer {
+ position:absolute;
+ inset:0;
+ width:100%;
+ height:100%;
+ max-width:none;
+ max-height:none;
+}
+.orbit-desktop-shell:has(.music-desktop:not([hidden]) .orbit-visualizer-immersive:popover-open) .orbit-shell-backdrop {visibility:hidden;}
+.orbit-desktop-shell:has(.music-desktop:not([hidden]) .orbit-visualizer-immersive:popover-open) .orbit-shell-backdrop-motion {animation-play-state:paused;}
+.orbit-visualizer-overlay {
+ --viz-edge:clamp(18px,1.8vw,52px);
+ --viz-accent:var(--orbit-live-accent,var(--accent,#b5cee9));
+ position:absolute;
+ z-index:3;
+ inset:0;
+ box-sizing:border-box;
+ display:grid;
+ grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+ align-items:end;
+ gap:clamp(10px,2vw,30px);
+ padding:var(--viz-edge);
+ pointer-events:none;
+ outline:none;
+ color:#f5f6f8;
+}
+.orbit-visualizer-overlay::before {
+ content:'';
+ position:absolute;
+ z-index:-1;
+ inset:auto 0 0;
+ height:min(35vh,330px);
+ background:linear-gradient(0deg,rgb(5 8 13 / var(--orbit-viz-opacity,.58)),transparent);
+ opacity:1;
+ transition:opacity 190ms ease;
+}
+.orbit-visualizer-overlay[data-info=false][data-controls=false]::before {opacity:0;}
+.orbit-viz-region {opacity:1;transition:opacity 190ms ease;}
+.orbit-visualizer-overlay[data-info=false] .orbit-viz-info,
+.orbit-visualizer-overlay[data-controls=false] :is(.orbit-viz-switch,.orbit-viz-back,.orbit-viz-transport,.orbit-viz-side) {opacity:0;}
+.orbit-viz-switch {position:absolute;inset:0;pointer-events:none;}
+.orbit-viz-back {position:absolute;inset:var(--viz-edge) auto auto var(--viz-edge);}
+.orbit-viz-info {grid-column:1;min-width:0;}
+.orbit-viz-transport {grid-column:2;display:flex;gap:clamp(4px,.6vw,12px);align-items:center;}
+.orbit-viz-side {grid-column:3;display:flex;gap:clamp(4px,.55vw,12px);align-items:center;justify-content:flex-end;min-width:0;}
+.orbit-viz-track {
+ display:flex;
+ gap:clamp(12px,1vw,24px);
+ align-items:center;
+ min-width:0;
+ animation:orbit-viz-track-in 200ms ease-out both;
+}
+@keyframes orbit-viz-track-in {from{opacity:.2}to{opacity:1}}
+.orbit-viz-cover {
+ inline-size:clamp(54px,calc(var(--orbit-viz-art,120) * min(1.6px,.0521vw)),190px);
+ aspect-ratio:1;
+ overflow:hidden;
+ flex:none;
+ border-radius:clamp(7px,.52vw,14px);
+ background:#16212a;
+}
+.orbit-viz-cover .art {width:100%!important;height:100%!important;border:0;box-shadow:none;border-radius:inherit;}
+.orbit-viz-cover img {width:100%;height:100%;object-fit:cover;}
+.orbit-viz-copy {display:grid;gap:5px;min-width:0;flex:1;}
+.orbit-viz-copy strong,.orbit-viz-copy span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.orbit-viz-copy strong {font-size:clamp(16px,1.25vw,34px);font-weight:620;color:#f5f6f8;}
+.orbit-viz-copy span {font-size:clamp(13px,.92vw,24px);color:#c4cad2;}
+.orbit-viz-copy progress {
+ width:min(100%,280px);
+ height:3px;
+ appearance:none;
+ border:0;
+ border-radius:2px;
+ overflow:hidden;
+ background:#ffffff2a;
+ margin-top:5px;
+}
+.orbit-viz-copy progress::-webkit-progress-bar {background:#ffffff2a;}
+.orbit-viz-copy progress::-webkit-progress-value {background:var(--viz-accent);}
+.orbit-visualizer-overlay[data-controls=true] :is(button,input) {pointer-events:auto;}
+html body[data-platform=linux] .now-playing .orbit-visualizer-overlay .orbit-visualizer-button {
+ display:grid;
+ place-items:center;
+ flex:none;
+ inline-size:clamp(36px,2.75vw,66px);
+ block-size:clamp(36px,2.75vw,66px);
+ padding:0;
+ color:#f5f6f8!important;
+ background:transparent!important;
+ border:0!important;
+ box-shadow:none!important;
+ border-radius:9px;
+}
+html body[data-platform=linux] .now-playing .orbit-visualizer-overlay .orbit-visualizer-button[data-viz-play] {
+ background:rgb(238 243 248 / .13)!important;
+ border-radius:50%;
+}
+.orbit-visualizer-overlay button:disabled {opacity:.36;}
+html body[data-platform=linux] .now-playing .orbit-visualizer-overlay .orbit-visualizer-button:not(:disabled):hover {
+ background:rgb(230 245 252 / .13)!important;
+}
+.orbit-visualizer-overlay :is(button,input):focus-visible {outline:2px solid var(--viz-accent);outline-offset:2px;}
+.orbit-visualizer-overlay svg {width:clamp(18px,1.15vw,28px);height:auto;}
+.orbit-viz-volume {display:flex;min-width:0;align-items:center;position:relative;}
+.orbit-viz-volume input {
+ inline-size:clamp(60px,7.5vw,175px);
+ max-width:11vw;
+ margin-inline:3px 8px;
+ accent-color:var(--viz-accent);
+}
+.orbit-viz-volume-value {
+ position:absolute;
+ inset:auto 0 calc(100% + 7px) auto;
+ font-size:14px;
+ font-variant-numeric:tabular-nums;
+ color:#fff;
+ background:#131921;
+ border-radius:6px;
+ padding:4px 7px;
+}
+html body[data-platform=linux] .music-desktop :is(.app-shell,.now-playing .orbit-visualizer-overlay) .orbit-music-visualize {
+ position:fixed;
+ inset:12px clamp(24px,3vw,48px) auto auto;
+ z-index:31;
+ display:grid;
+ place-items:center;
+ inline-size:44px;
+ block-size:44px;
+ padding:0;
+ border-radius:10px;
+ color:var(--orbit-live-accent,var(--accent,#b5cee9))!important;
+ background:color-mix(in srgb,currentColor 10%,transparent)!important;
+ border:1px solid color-mix(in srgb,currentColor 24%,transparent)!important;
+ pointer-events:auto;
+}
+.orbit-music-visualize svg {width:20px;height:20px;}
+.orbit-music-visualize:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
+.orbit-visualizer-overlay[data-controls=false] .orbit-music-visualize {pointer-events:none!important;}
+.orbit-fullscreen-visualizer-settings {display:grid;gap:13px;}
+.orbit-visualizer-check-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 22px;}
+.orbit-fullscreen-visualizer-settings .orbit-visualizer-check {display:flex;gap:9px;align-items:center;}
+.orbit-fullscreen-visualizer-settings .orbit-visualizer-setting-dial {display:grid;gap:6px;}
+.orbit-visualizer-setting-dial span {display:flex;justify-content:space-between;gap:10px;}
+.orbit-visualizer-setting-dial input {width:100%;}
+.orbit-fullscreen-visualizer-settings > button {justify-self:start;}
+html[data-motion=false] .orbit-visualizer-overlay :is(.orbit-viz-region,.orbit-viz-track),
+html[data-motion=false] .orbit-visualizer-overlay::before,
+.orbit-visualizer-overlay[data-motion=off] :is(.orbit-viz-region,.orbit-viz-track),
+.orbit-visualizer-overlay[data-motion=off]::before {animation:none!important;transition:none!important;}
+@media (prefers-reduced-motion:reduce) {
+ .orbit-visualizer-overlay :is(.orbit-viz-region,.orbit-viz-track),
+ .orbit-visualizer-overlay::before {animation:none!important;transition:none!important;}
+}
+@media (max-width:700px) {
+ .orbit-visualizer-overlay {grid-template-columns:minmax(0,1fr) auto;row-gap:9px;}
+ .orbit-viz-info {grid-column:1/-1;grid-row:1;}
+ .orbit-viz-transport {grid-column:1;grid-row:2;justify-self:end;}
+ .orbit-viz-side {grid-column:2;grid-row:2;}
+ .orbit-visualizer-check-grid {grid-template-columns:1fr;}
+}

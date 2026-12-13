@@ -1,0 +1,2290 @@
+{
+  "whitelist": {
+    "web-legacy/app/account.tsx": {
+      "sha256": "8bad492852129aff28009b7e8cfb5ac805ef7ce511ebf197bfc00f27d01d8834",
+      "size": 9042,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/action-menu.tsx": {
+      "sha256": "608054b9e1b0a8e874af4abc89a4994248698200118701807fdf2b5a8b4a364e",
+      "size": 2226,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/album-groups.ts": {
+      "sha256": "df50c63c9bb284c2d23c00028c41384d8b2fd26bcbdd551dbc4fd8dd73db9013",
+      "size": 1735,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/appearance.ts": {
+      "sha256": "7b415d8b42fb6be999ab67d958528f793c9a2a1e8985aa125082c89367e2ef56",
+      "size": 1082,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/apple-music/page.tsx": {
+      "sha256": "47ce896be751c0f2c455126f2a5523832b64b04863724f8afbe6d13b245f5f9c",
+      "size": 143,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/apple-music/player.tsx": {
+      "sha256": "9dd3edccd17fc4acd72b2c9f6de75b43aed620a533d3383135b4434e160e217a",
+      "size": 6025,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/art.tsx": {
+      "sha256": "89627d08f11cb5697b9a063c758d01f5e4f55b8129e7ceea1d3b97b02b9ecd5e",
+      "size": 1235,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/audio-bands.ts": {
+      "sha256": "d0a0ce2b1ffe09cbdd9966de91eaad038741923f15cdff7517520a74d82b8d2c",
+      "size": 575,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/audio-theme.css": {
+      "sha256": "eefe4b83669626d669b3a5475d4e832978292b4719b8b0328d6d088d728d56e5",
+      "size": 4368,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/chatgpt-auth.ts": {
+      "sha256": "4265a2e7c2dcb3a6f4b7026f762bf5b6e4caec76cc13c0a45987ee9a9f2e42cc",
+      "size": 2550,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/community-browser.tsx": {
+      "sha256": "1b9541ce729b1ee5a92090eecbfa9ae4fc3ee3fe572e2d312145ae6f58bfeb71",
+      "size": 6864,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/community.css": {
+      "sha256": "eafe8e69df7ec81e8e83aaab5550c298ca190dadfef5b793d71049ae0f75ff64",
+      "size": 26290,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/connect/connection.css": {
+      "sha256": "587dfec5410e5faaf7cee23331196d2edbee5e28c119cd091108f4404346e399",
+      "size": 8365,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/connect/connection.tsx": {
+      "sha256": "adb9cb3d5ddd44e7ffa1436ddc1b5d9854ac9be80ca7ebaf7cfe6f1e3d15c1c7",
+      "size": 39001,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/connect/page.tsx": {
+      "sha256": "2df8233c0369298471f8bfd76b706e0e98172d7e01e45fd8b1b5f54051f91a1c",
+      "size": 159,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/connect/settings.tsx": {
+      "sha256": "44ed405ef14e3203eedd673ecf7199027550abc1af8383a92a3ebf2cdf1e10e9",
+      "size": 2920,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/download-queue.ts": {
+      "sha256": "c49cca8956d8753e892f81468d0de2e27a1a78fd124236dfb6006dab69472b46",
+      "size": 3977,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/file-settings.tsx": {
+      "sha256": "61253c899b962bd99c49b2572a8f7a2e89058f19dcb406609752e88a5c472ff7",
+      "size": 270,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/glass/advanced-editor.tsx": {
+      "sha256": "614d1149eac427bd2aa1eb63b696d857aae9d828f94a4ce868f5229597ddc4c7",
+      "size": 10156,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/glass/artist-themes.tsx": {
+      "sha256": "19a669cf60659a7e912cf49ccd9d860683adbda0f466eed4d7eaf4b5f86a5f8a",
+      "size": 4315,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/glass/artwork-theme.tsx": {
+      "sha256": "317893d3948d1984450e13b945b553415cd655f4f0be3e6ef20f185c8e20c639",
+      "size": 2066,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/glass/components.tsx": {
+      "sha256": "2ccda3e366060a691b2bb2419bcaed52556c17a16611f8f6465ea8e9997ce453",
+      "size": 1677,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/glass/editor.tsx": {
+      "sha256": "09239f507a9eae562dce7c137ef33e8cee0d45d425ce8ad6ce1981e03b3b9103",
+      "size": 2845,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/glass/glass.css": {
+      "sha256": "1645f10653924c649b0e765eb67c30965e7462598dc7edab748f7e61dccd6457",
+      "size": 21184,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/glass/runtime.tsx": {
+      "sha256": "a9264b1ef99b986e8707f4e8c35a47bd3e411a43a3c4b0fcdab81fcb4d45b817",
+      "size": 426,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/glass/theme.ts": {
+      "sha256": "dece0dcf08b087798d821dea0d47ff8ddcb1df0c979ba2ba36644abd5709f498",
+      "size": 7850,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/glass-surfaces.css": {
+      "sha256": "9793ca708b5a80bf738cd02840f7c07bd4669c0b2bbb4001378a594059b44adf",
+      "size": 10231,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/globals.css": {
+      "sha256": "738799e22d741fe59420ca6a2e38f8f088c5d72fdea31133f9dbb9ec72b34693",
+      "size": 22508,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/launcher-background.tsx": {
+      "sha256": "b811405a25f2f60460f8414164333ee9e7f19010e966fe99f14d2c9146d80fa4",
+      "size": 5424,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/launcher.css": {
+      "sha256": "374c32296a78ceaf7be15b2c94d73cddfaf2164fd2323dd0e0cea0bbc14de84f",
+      "size": 11733,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/launcher.tsx": {
+      "sha256": "d1461f1230241a125f84a6417041ca4cb5b56a2826f23b3635016ad3b767509a",
+      "size": 4245,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/layout.tsx": {
+      "sha256": "12e72ea33f69e9c824c995fda9b621a7d057805afef98776a86e9b5f000ca56f",
+      "size": 1124,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/local-media.ts": {
+      "sha256": "5294b8d7800462d21adcc456d6d7cf359a56fa3225c53e3920048b56b41c85c4",
+      "size": 1630,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/media-library.tsx": {
+      "sha256": "e2801d77b78ab296c5040ed26f949839ea85f408b35beaba09eba94272326132",
+      "size": 7918,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/media-session.ts": {
+      "sha256": "40cee895fd8bfaa8830a95c17cbd046590f43a0e90d73ed910cd5615762d7a1b",
+      "size": 4973,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/music-visuals.ts": {
+      "sha256": "b048589b74ad427b5ae963c683acfdc3986da899b5ede22a49294eb612449f84",
+      "size": 4829,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/orbit-logo.tsx": {
+      "sha256": "ea479343f9eaf73530c1aba604bebe766b4567e22c6f66d879311cb07c9c9756",
+      "size": 4473,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/orbit.css": {
+      "sha256": "09ef23dbe53150e8a06030dc14578af46aad4e1ad1cd69d7940278017e79a8ba",
+      "size": 25064,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/page.tsx": {
+      "sha256": "4d71753f5f62e2c18113e5ba76a0788a69ec9ac3514dff3ad8bd07bf66c06194",
+      "size": 221,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/password-reset.tsx": {
+      "sha256": "2c3a2d6a9f7b7cf957f41e3628cd8c7b9265f91836493e2918cee9b43d110909",
+      "size": 2339,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/playback-order.ts": {
+      "sha256": "1373dff24a9ead1f2bc1e914e8e6130dd6c75a7f526479c284dfe56ea495e1ee",
+      "size": 1899,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/player.tsx": {
+      "sha256": "91b4a1b270d59720dc70ed5b744ef3e161375819a6e016b5a55dfd0f306589d1",
+      "size": 51306,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/provider-search.tsx": {
+      "sha256": "da62721d8f9af91790e8be5bccfdcc3d85b0d605b09e6a0a8f1dd1518ada82a7",
+      "size": 5528,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/refinements.css": {
+      "sha256": "d268e8e0a8b23f1a6b3c5a6317937929ea060e3cea58d1b80c2210c0c857cf69",
+      "size": 7369,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/settings/connections/page.tsx": {
+      "sha256": "77fc2c087285f5416e0099d2e4a1b05ec102b7cb05381b5e6cf7d29c6521fa57",
+      "size": 195,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/stream/page.tsx": {
+      "sha256": "632f6bcd25789daa0615706717eff59b3686b3b725a07922dc2eb183e08c7671",
+      "size": 266,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/stream/stream.css": {
+      "sha256": "84b6eedc52aa532ec05041e106c094699713b43cb5d5237f992912a4c6653505",
+      "size": 1265,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/stream/web-stream.tsx": {
+      "sha256": "9b6f14b92c623bd2721bae7133f1273f316853da618a4c88f663dcd0ebbc1f41",
+      "size": 9447,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/upload-library.tsx": {
+      "sha256": "e97bf7efc92001bce4835cf62a56ef2c06f4ffcc6e43b2ba8462a59b196aa4d9",
+      "size": 2942,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/uploader.tsx": {
+      "sha256": "3ae42697793b3a1a6af254d511b3d3e19086ed34071d51fc37127a8228acbf7f",
+      "size": 13965,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/uploads.css": {
+      "sha256": "109e04b9f032e278bd145d48253201ea9a2f80fc534a3e12dc7fb2520c124af7",
+      "size": 6260,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/user-settings.tsx": {
+      "sha256": "1d7d5311a4f12f57230d9cb6febb19b85890fb2a28af3bc96a8003220dfc7db0",
+      "size": 3169,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/app/visualizer.tsx": {
+      "sha256": "4b7e8f18f6cc32344d4ef4051e22f24cfdbc07b5fd5b41ab6742ca6f849fb8c8",
+      "size": 11513,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/connector-error.tsx": {
+      "sha256": "2d0d04559952ce9c9a327cca499f4b99f35d885cccfce375230e116695d3f155",
+      "size": 1082,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/accordion.tsx": {
+      "sha256": "a4f153089ba886dfcf73fac26b5c01ca933fa12fbe88df6fb723912bfffdfbb0",
+      "size": 2048,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/alert-dialog.tsx": {
+      "sha256": "9a8d950f2b9b4352d5ebb762fb44d5c28c2d353aa29712071973656a8736e311",
+      "size": 5439,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/alert.tsx": {
+      "sha256": "2cc59b5f7bda91c1670884b1bf46bfc8a2a6f226cef184f5762acc037188885b",
+      "size": 1614,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/aspect-ratio.tsx": {
+      "sha256": "b1c157886236782cb92d8fbcd4749532aaf6d8aabefd6e157ca40358f902f407",
+      "size": 274,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/attachment.tsx": {
+      "sha256": "ae8a25dd1a896d3964e3ef54d97e51221b418cde287dfd794428b89951c5c790",
+      "size": 6002,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/avatar.tsx": {
+      "sha256": "58a846bf1617b94b9681921db9b8461d0145f311424663d11678a06b6153cb34",
+      "size": 2916,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/badge.tsx": {
+      "sha256": "46a0de5224f6a5d5d63d45246534288518dce888f031064bff925bbc7fe6ad97",
+      "size": 1776,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/breadcrumb.tsx": {
+      "sha256": "d4c0831bba2212e778248f54a6ace6ef378df8bba4616d1abf27787a31eabae5",
+      "size": 2350,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/bubble.tsx": {
+      "sha256": "870cc0c5cfc8a515053f7e41e706a6bd017a909b45f1305fd3b164a52cc4483b",
+      "size": 4699,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/button-group.tsx": {
+      "sha256": "784c89d8ee683e1bc972ae69e6ea8225a7f63abe22aa1b5fc3423ae8a2a399c0",
+      "size": 2202,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/button.tsx": {
+      "sha256": "cc36af0f8b5019c33cc039fbf03bb952a513072b15b55b53c592b78af3e5f4c4",
+      "size": 2392,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/calendar.tsx": {
+      "sha256": "3855fbe0d3f8ad3a4b93071f98b76a9f6782d46ec8b05f5d2ddbee1e4e39bc84",
+      "size": 7832,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/card.tsx": {
+      "sha256": "c48dd3b96be90a7066f1aebf294f0af9d00ebcdc367d5d4aca55429ade570c1c",
+      "size": 1987,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/carousel.tsx": {
+      "sha256": "b7ea0dda3903d972c186f739e23da61f547bc83b5a0bf13b16856577846d5fc3",
+      "size": 5556,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/chart.tsx": {
+      "sha256": "45aa5ea4a386f4fb5b8869ff4bab3a08cf89255190ee322043baf84c3e950b6a",
+      "size": 10614,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/checkbox.tsx": {
+      "sha256": "b23ab9d4deeedf2ac8f512c368361ede681aa383437ef48563a6f9b7dbe95f27",
+      "size": 1214,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/collapsible.tsx": {
+      "sha256": "c6598e5584f4258b5d9fefadbc5ad6a66888ad58729f4b634a0bb2d9c513188b",
+      "size": 795,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/combobox.tsx": {
+      "sha256": "2d68e78b2dc7e38a085f222dede60a80b4f8229a6e91732c484605e204d46735",
+      "size": 9158,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/command.tsx": {
+      "sha256": "361193df1e3d64a9e9b5048f045264782fcb387aab3f00f2b805fdcbf538b16a",
+      "size": 4818,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/context-menu.tsx": {
+      "sha256": "2cf1fcf59df0649a3e2a126d1df2f639145f6b6bf5689ee54af1f40ab1245017",
+      "size": 8268,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/dialog.tsx": {
+      "sha256": "dce39c6adc47d997bd2567f8b7a72f466b0134715105cd42f9194007b8ecdb14",
+      "size": 4303,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/direction.tsx": {
+      "sha256": "84ae2ad658207f0e0f367978e5508cd8027cd00c29c41d3d13db21a708c3d1e6",
+      "size": 506,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/drawer.tsx": {
+      "sha256": "cb6eaf58eb0757ca91af284e5d925b89a42ad7eb19cb3f44c575a3487aa9350f",
+      "size": 4255,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/dropdown-menu.tsx": {
+      "sha256": "98f0dcdae38225b73734aceeb9213dd751fea2c72ea520df31003cd133deac8a",
+      "size": 8418,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/empty.tsx": {
+      "sha256": "ae95bdcf367a076ae02e7925f14522a148798f72d9651749c6d55497dba584c0",
+      "size": 2396,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/field.tsx": {
+      "sha256": "ba67d76f017ac059fc86cf8c344e0b2991c4322d3619e125498c19b87f6eefbd",
+      "size": 6159,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/form.tsx": {
+      "sha256": "315b46bb75ab7d1c6061b5d750aa4bedf6e7a455e15e2d7f9182f053d5972b1e",
+      "size": 3757,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/hover-card.tsx": {
+      "sha256": "f5d8df42c59370ec14d61bcc54f7d68e9bb7dfa0d6a872b2f7cffc2aafbf23b8",
+      "size": 1526,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/input-group.tsx": {
+      "sha256": "6afbd58fea4c438e6252dc4568bddc122e84ababead4ad5cee50ace01100c9a0",
+      "size": 5065,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/input-otp.tsx": {
+      "sha256": "161946daa89f0eda2575b9271c0494e35807c4ffb55598a49f67160c17fec299",
+      "size": 2254,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/input.tsx": {
+      "sha256": "8c4612a7c41319ac5049daa3b34b080f9784b6245c17780eb87c127e58e473db",
+      "size": 962,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/item.tsx": {
+      "sha256": "6e2144d6d87142dbbe56d568810bf546318c8aa661447ebb0d76ebbf382cb45f",
+      "size": 4486,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/kbd.tsx": {
+      "sha256": "6088c3a5432338b1719c17e9b5d0e1fa74fd1f66060f248fc88909d33a82cd13",
+      "size": 862,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/label.tsx": {
+      "sha256": "a476e41f08b9de5bd447de66a33d8bc2ad18f2fa6b96c064778bab4b6f439f4c",
+      "size": 606,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/marker.tsx": {
+      "sha256": "3d798763f094b2bb5e7ade2d5cd1b9bab498bc8ca7fd4cfaf4e5835bdedc34a0",
+      "size": 1864,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/menubar.tsx": {
+      "sha256": "9243af8afcea03703398ccd1c2a8c0a87ad6cbaf2bd272fb609f5b79fe46aebb",
+      "size": 8389,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/message-scroller.tsx": {
+      "sha256": "bb7660a248e4e9589c3816c7c1c199ea1381a70d2c8476ae895b567a7a4d86cf",
+      "size": 3992,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/message.tsx": {
+      "sha256": "9d2952bf3b641081f09aa2739535e6bbd1be0a4946789752a2c20d8aaef43185",
+      "size": 2232,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/native-select.tsx": {
+      "sha256": "007516b111fca8c98a6c40c94ab91bb68cc5b52afce1ed1f5e510c3d86e7347c",
+      "size": 1995,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/navigation-menu.tsx": {
+      "sha256": "889d358a77de88e9cb6f39ea4895ea4c76eaf01d731b74e44f1c41e97a78a044",
+      "size": 6658,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/pagination.tsx": {
+      "sha256": "374ad135c3d4ff3ec080a0009cd9745cdd0e12faa89d2b0e86074f11e5127fd1",
+      "size": 2717,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/popover.tsx": {
+      "sha256": "31c350309ff5d3034e6ecf1b0eda75ba8855bdbf987fc7ad6d71f0ef07c5a447",
+      "size": 2357,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/progress.tsx": {
+      "sha256": "c8c26e8f5f041c3cdf4915347dc1d9c022f9448f149990fadcaf303e952fa57d",
+      "size": 755,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/radio-group.tsx": {
+      "sha256": "fe5ce39636d0818c2bf9c4eebddff893d1225fa2c81b5fa4bb8cbb39a8c913ce",
+      "size": 1460,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/resizable.tsx": {
+      "sha256": "bc63958467aa00557c551bb0d96a5ae4c965c1e1ba2380e595949d933b132f7c",
+      "size": 1815,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/scroll-area.tsx": {
+      "sha256": "8bd9d986b2844c9a87de825c6de4787b6739b36c3dc9a05ccf3eb107160e4043",
+      "size": 1639,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/select.tsx": {
+      "sha256": "0b796a108a4eb5ba52d9ad938b7aea36dc56ae66c703a6d0a23dbc24f96daff3",
+      "size": 6353,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/separator.tsx": {
+      "sha256": "6da346505c8629a4668420d2a5ca48891383bbe0b0ceb14163537c671879427e",
+      "size": 694,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/sheet.tsx": {
+      "sha256": "63863cf2df8f8973e52b3459ac9bdbf81be1262dbc70eb53d5271ffb03488e16",
+      "size": 4188,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/sidebar.tsx": {
+      "sha256": "4a8d73e7730a2b1fcecfca31299ed26db65c2307b84197a59c6ec7c01c7ad28e",
+      "size": 21526,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/skeleton.tsx": {
+      "sha256": "ba48dd5be5a6a1378bd4e011028654b5bf419f1e7d20ee4b9f8330c1264e7239",
+      "size": 276,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/slider.tsx": {
+      "sha256": "0e37484f4b416e79ac18c655cac961aefacf6e67085cfc2b320ea8af545635a3",
+      "size": 1991,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/sonner.tsx": {
+      "sha256": "13ccc9b0fe4248e622f83a1d3b2f0566b72b5e04162d7d0c8db8945ecc71b55f",
+      "size": 1034,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/spinner.tsx": {
+      "sha256": "3e6e6e8d37fb4069f8e43e55318f8db06fbc36e6c8be0096da3c9337c1c798b9",
+      "size": 331,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/switch.tsx": {
+      "sha256": "386d4d4deb39f34126f9700fe9bf5393d238485dd94018bba9d154dda84c62ae",
+      "size": 1408,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/table.tsx": {
+      "sha256": "20e5a7f224959c6b75802995706a97e9da171f693d4b6b1b436388fcd9df96f3",
+      "size": 2478,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/tabs.tsx": {
+      "sha256": "865d0194331b9b2be36723fa79d3575dc83078b4cb941cafee87cb72fc2cff46",
+      "size": 3782,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/textarea.tsx": {
+      "sha256": "253cdeb487c73beaaccdf47fc163e36e7d5b7ae6ddf09a4f64998a109a112979",
+      "size": 759,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/toggle-group.tsx": {
+      "sha256": "69f643e889e933f05c1439084480d8646f66a161c7d1cf0730ee926382ade35e",
+      "size": 2308,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/toggle.tsx": {
+      "sha256": "ba4d0b0a2b2fee75dc36dfc19e32082e721024b919050c97fd5dc70faa924e16",
+      "size": 1565,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components/ui/tooltip.tsx": {
+      "sha256": "a0784eb77831a799fad7991df4f1b666f876201565a80175e1aa68733574a2e4",
+      "size": 1830,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/components.json": {
+      "sha256": "31f4ca67a4a62572571003d3d5aac85ee6fbfca67a192924bac6b168d95e98fd",
+      "size": 420,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/adapters/account.tsx": {
+      "sha256": "794efda95289b664c99542c4f4d4913a02f1a4dbcd38a08f60878a2390c05566",
+      "size": 1057,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/adapters/empty-art.ts": {
+      "sha256": "450f0af4f4c1ecc4c7180f2e364c8a59bfed69dd350fb6b47bce8641c2a37786",
+      "size": 19,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/adapters/importer.tsx": {
+      "sha256": "ad655a82d26e58c5127ed90239c64605815200061aabe6bf046d9281b747c94d",
+      "size": 1068,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/adapters/queue.ts": {
+      "sha256": "88d18cc1e148f569a1d7041822ec1d814ff16d012aeeade31747a3efcd67fa1d",
+      "size": 87,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/adapters/search.tsx": {
+      "sha256": "9b35df91e4a3decb845b5a4e4e270e49510a8d5e23055eada6ddf09af853ce7d",
+      "size": 4882,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/appearance-settings.tsx": {
+      "sha256": "3db3831acc57fb1883d14745d290b72d7f932a7e6a06defe51816fe292178c7b",
+      "size": 74,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/assets/tmdb-logo.svg": {
+      "sha256": "8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c",
+      "size": 2065,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/audio-engine.ts": {
+      "sha256": "5b99e17369f43c6f3f917038db5ff47f598701e066367f7d73cf6c626ac5d3a2",
+      "size": 2302,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/audio-settings.tsx": {
+      "sha256": "e1c5d26eaf4b108c361440fbdab8ea0c3bf7d0d68d45646f2f9ca257135f424c",
+      "size": 2280,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/bridge.ts": {
+      "sha256": "39ffb6398b7fbbbf599b9eafb99804627bc0262c377b55ac548b8cef41fd9d26",
+      "size": 1721,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/catalog-links.tsx": {
+      "sha256": "dd4a61a5de96fb29c3cdb60d364c3f714905b72d5abcc623d5072af6bda2c758",
+      "size": 3469,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/catalog-model.ts": {
+      "sha256": "9b082e59520595ae1a220a3668900ff4dd444d67594b2c22a976fa08c5bda409",
+      "size": 3015,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/catalog-strip.tsx": {
+      "sha256": "9fc0001d3f8f096fd9b61e5321a98707232915c44784f3fa3df678a99a429aae",
+      "size": 2666,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/continue-watching.ts": {
+      "sha256": "adc1dee1b35b0e00d0a7c7e065f054684d3fb3d1270ed8fbb73d5fad7926f980",
+      "size": 2322,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/controller-map.ts": {
+      "sha256": "e9765637be118bcbe3cc0b28af56364b7d58c9429cb9192aba8e7164b3e9eced",
+      "size": 772,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/controller-settings.tsx": {
+      "sha256": "2cd952faadca794c3837dbc9872e7807498bb52e8c5299ecd41a359d81ee481a",
+      "size": 2710,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/controller.tsx": {
+      "sha256": "a85f07f9e232d7d3188841f632bba2e03d2c487c51f680b5b8c5567e70f4405f",
+      "size": 11322,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/custom-source-settings.tsx": {
+      "sha256": "098b2d778145d3127ed50a02a5363ea497e82c8598da4dc40b53e58c97e9cdaa",
+      "size": 1671,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/entertainment.css": {
+      "sha256": "baac30429db56e0fc2dd8df8e3fc37c250ec132c8353df4d102cf4a09f421797",
+      "size": 21591,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/entertainment.tsx": {
+      "sha256": "645f4a6d6f4f2b83307cd3b13437b943788118c27f14ebec29d94f5076753532",
+      "size": 61782,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/entry.tsx": {
+      "sha256": "09b85851db35e8def61c9fc2432783083da05f1a917823efe41055d6b5a7a7c9",
+      "size": 1871,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/episode-autoplay.ts": {
+      "sha256": "6c7e7a590095db344f26ed30e05fc126252319b23cda765903838d03f3718e3a",
+      "size": 1128,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/index.html": {
+      "sha256": "191aca471be5f4615b064a125f6e7b4a8f74c7a84a025869d2e2fb8afdd9c7be",
+      "size": 607,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/metadata-editor.tsx": {
+      "sha256": "83f83160554972c0b8b9dc59251fd6df11b077dd1fcf6ff18fdb2125aacca71d",
+      "size": 2351,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/metadata-providers.tsx": {
+      "sha256": "4113cdaad4535201b26fad4f30a3472820a2dbda2408842d77dfccfc15f5de95",
+      "size": 2213,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/orion-settings.tsx": {
+      "sha256": "58b38be31164f3faaa3e4713e52b9ecc2337ce061367c9a105d983d64fc2a844",
+      "size": 2285,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/settings.tsx": {
+      "sha256": "619ac10927f935fb36091e2050e8f6cf4e922de2763578625c53a6791a5c84d5",
+      "size": 9311,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/shell.tsx": {
+      "sha256": "6061fc9669397c9f12cfeb3a2e3c96865fb3236cc50a5a088327cd59011b5075",
+      "size": 6216,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/storage-settings.tsx": {
+      "sha256": "55ae6ee481271abfe1cb9894199fb17609885249e7611de210ff81cf3d41df78",
+      "size": 1172,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/torbox-settings.tsx": {
+      "sha256": "6c74e62a4725a44210b6298e9e21fc23996b4b84f55f7ac889e4a83bd2346ea5",
+      "size": 1372,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/unified-glass.css": {
+      "sha256": "9bf367a443839032045f243db5d20768eb7d41e5451cd941a8edbacb0a56aa5b",
+      "size": 37803,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/user-sites.tsx": {
+      "sha256": "78f76a3679c92ec75b00499275734449f71d5f413cd647b1f1e3f9bb21e69c3f",
+      "size": 7228,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/videos.tsx": {
+      "sha256": "328c94aa3ee181596b5d82978e988f4c16e8a44a592117323aa5cb5428839f2c",
+      "size": 4207,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/visual-settings.tsx": {
+      "sha256": "a60ba15c085ca58fec510b6e6489a195482e9deec57bd74df90a42ccc8fb7261",
+      "size": 1581,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/desktop/vite.config.mjs": {
+      "sha256": "007f7ff3ff948b8864aa71efbe75a3ed9a5c3eaae26b42c82bbfed629709fd0e",
+      "size": 904,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/hooks/use-mobile.ts": {
+      "sha256": "41dbdf010e7888a9735c7b0ae07e565766807c5b493cfa74d26573852b944622",
+      "size": 493,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/accounts.ts": {
+      "sha256": "b448a3fc0b586ca9c29af3fa38c98c785ef5ce66236dbdf80f23651344702a1e",
+      "size": 3236,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/apple-token.ts": {
+      "sha256": "13e5ea3b107cc1b954abb4f99d1fb0a6d098027e065597db50ac631b4fb000f2",
+      "size": 1284,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/audio-stream.ts": {
+      "sha256": "7c3867334beb36388596f18d0997efac18cd34b25758c61faf2fd95d7d90ffd7",
+      "size": 3415,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/connection-policy.ts": {
+      "sha256": "bf107942c8377a7bc9f9643b58e78f346102307a17324fb4cfc52f9826226d93",
+      "size": 1276,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/connector-context.ts": {
+      "sha256": "bbddff68689cb0f6926fecd4b8b96f12f2054277c296e97b0df07d4ad5ece24e",
+      "size": 612,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/connector-contract.mts": {
+      "sha256": "e1a7b24a8793af34b595690d9b1300c897c7321c14f215cedf58ad95799d7c3e",
+      "size": 5362,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/connector-errors.mts": {
+      "sha256": "a22edf13d6873ae832c4a2a0d579fc666c73ec996ef0722d39172649d38f0871",
+      "size": 2717,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/connector-preview.d.ts": {
+      "sha256": "abd69a94f7f61f1359063bb557574faae35e8ff5a028cc4c04b9ee248ef52642",
+      "size": 433,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/connectors.ts": {
+      "sha256": "1c93d747e384c8e17e3e3dd5361b24412babf5eba2a11d2ae7a75f4e0924112c",
+      "size": 416,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/direct-orbit.ts": {
+      "sha256": "5e358530a83c99fdee01cb8432a21b87b8205c61ac68444ffc330a468aa72050",
+      "size": 5778,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/download-owner.ts": {
+      "sha256": "70a1e70b2dc902ca4cf2198e9433debc4fc53f34e2730d4fb308d2d5e3c0bb30",
+      "size": 703,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/library-access.ts": {
+      "sha256": "56268181e463f5e16495acd8a1f1832d4d5c6d081b4902da14fe7403286fb385",
+      "size": 405,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/library.ts": {
+      "sha256": "e0692fa90f590f0834e9c43d7e2aae3a7ff5abbea0cae688eaced3616a25ae7e",
+      "size": 3111,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/music-input.ts": {
+      "sha256": "1ddb2f980dfbc192d99913a52bf9ee4c32bf6ab21e4a8f063389c02cbf8a6c6e",
+      "size": 1098,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/offline-store.ts": {
+      "sha256": "d975d8dd4a0cfffc96d2e763eb2d45d497238a1335c2d3403cebc988991a71ed",
+      "size": 1859,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/peer-device.ts": {
+      "sha256": "cc881cccc611dd5fa2c61a971481d5591e42303b589e76fbed1664332cc00f0f",
+      "size": 929,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/peer-download.ts": {
+      "sha256": "a49b94b71e72e869217887a3f85c046f918c913c5f3c3e771c9e11cd03502e42",
+      "size": 3048,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/peer-ice.ts": {
+      "sha256": "c83340e167bb26790db5d124149a361f70c2df011b8418ae2135571249316fbf",
+      "size": 989,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/peer-rpc.ts": {
+      "sha256": "8b296f4fbce4b307cad420011952158af433b25c0474b825c1d42e56e3f97100",
+      "size": 1661,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/peer-rtc.ts": {
+      "sha256": "6cf7b3360347459cda800cf8da96263e0c1c88f691b6e93c4aa191d3a32db23d",
+      "size": 1754,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/peer-zip.ts": {
+      "sha256": "f4f8a7a8247fab61ebc0f263f17a176699d35a9e4ab1ca035f6659cd06a827de",
+      "size": 2044,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/provider-search.ts": {
+      "sha256": "294c76bb9e2dc3087a195ab9d1e83292c09b676f8444f843494f65c95936f06d",
+      "size": 4186,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/stream-torbox.ts": {
+      "sha256": "29dec1e459fc858a98ccd90db472dc8ce75c0bb442c1f7035b6f759043b72d0c",
+      "size": 5200,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/user-management.ts": {
+      "sha256": "803fe60b1431fbe96e28eba3649b89d78954b7cbe602e08b14c54f8dca5c7b97",
+      "size": 1412,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/utils.ts": {
+      "sha256": "53f3d3d070f0a9082934da25b875f9499855c2b0693868dd28be8c23d8730f68",
+      "size": 177,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/lib/youtube-downloads.ts": {
+      "sha256": "32d2b3637cf4dbed3db3be2643dc36438072dfc2dc8cc4393af1ce750ca6915b",
+      "size": 2634,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/package-lock.json": {
+      "sha256": "529b32861b104a560999a927d1d125b8cf3a4a8ba540a71a4c7de70dcadb3e3f",
+      "size": 508687,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/package.json": {
+      "sha256": "d748774be012ff64bda5ed91366ca242cc6fd5df2246e2485b29861cc40a7a3b",
+      "size": 2158,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/postcss.config.mjs": {
+      "sha256": "dfac7ac2d86d326a0e5adb024e7943c181393ed17a5fcb8f0315b24c7da6ddde",
+      "size": 94,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/public/visuals/xbox-scene.js": {
+      "sha256": "6634bfe3bd26789a8b6a008613894db97548e5152433d44817e3bdb8f2958e96",
+      "size": 9163,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/tsconfig.json": {
+      "sha256": "a4c1cc83b63ef9d39641d3babaefffa063dccbbc93338e18017b5013d713163e",
+      "size": 893,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/vendor/shadcn-tailwind-4.13.0.LICENSE.md": {
+      "sha256": "1564074e13439397221ffd522e2e504d56561994a23d371aa5e3ad43e4f5423f",
+      "size": 1063,
+      "origin": "Historical Vite authoring source"
+    },
+    "web-legacy/vendor/shadcn-tailwind-4.13.0.css": {
+      "sha256": "bc7d83425702955b4cb67cb14ede9d603f9d912376d57a2d81d661094d2a782a",
+      "size": 16041,
+      "origin": "Historical Vite authoring source"
+    },
+    "work/orbit-ui-native/source/audio-policy.cjs": {
+      "sha256": "c73f661eb226c5c9bba67b807f5c8eee207c9971bb9ad809d8e138dec05e1c11",
+      "size": 7006,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/build-overlay.cjs": {
+      "sha256": "c4326aa771530f421352a2f67d4fa97b86d446752ed9e62f5a31b5cb26e4ec8e",
+      "size": 48569,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/connector-source-offers.cjs": {
+      "sha256": "dcc630f8e0ca9c74a7b4946d77c3e60ba4ad670ddd25e5f4eab5d807c2958e23",
+      "size": 5208,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/connector-video.cjs": {
+      "sha256": "55e3a1eec9198c2f5722c6afa7219affcf5a16a1289d80b0ce1d4af0f5d2bdf0",
+      "size": 33281,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/entertainment-browser.cjs": {
+      "sha256": "49113e305006aab28c1901229f730c71e02234fd9bbb56350e461180fc920795",
+      "size": 7458,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/library-desktop.cjs": {
+      "sha256": "3309a148dfecafeab34cb711d1f4fa8ca5bf8c3f84f59cc79828c7aa6931825b",
+      "size": 11054,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/library-pagination.cjs": {
+      "sha256": "a57d77807a39b7d7deefa6d940618f53522bdf519c6aa784dc8b1b91a23ffc20",
+      "size": 2744,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/media-server.cjs": {
+      "sha256": "860720a47ebbb24ceee48d3677acd7f1c0ff83015d59e7d340f682ac50982d51",
+      "size": 3822,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/mpv-player.cjs": {
+      "sha256": "325a4055d6e5c51078a7ee878bc3840f542c4014566f338e72cd858631a1013c",
+      "size": 30174,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/mpv-settings.cjs": {
+      "sha256": "b13f31391a773ba9489109a8047caf1627cec73599e0a371289686bb265c7580",
+      "size": 3468,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/mpv-x11-surface.py": {
+      "sha256": "bf8494ce4df83cd8ce70b4dc85f0a07f573a880c8268570291e5d2ab8c346338",
+      "size": 7301,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/music-sync-desktop.cjs": {
+      "sha256": "82f242c1af71d488c2dbe421b746277bb97e256535eebd428067f366520aa8f7",
+      "size": 5467,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/music-sync-server.cjs": {
+      "sha256": "179890d1d4951b66260e3c37eb5d04ca62deec5618aceae1cb7b30761eab1909",
+      "size": 6667,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/music-sync-youtube.cjs": {
+      "sha256": "d915c10f9866e7ce878f13b19bd7cfb220c1d45ff3a0ef5bf0fb73f0dc29f633",
+      "size": 9189,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/personal-main.cjs": {
+      "sha256": "1a2b92f224885712ed6d810f15ea6414c6c4324c4984eea72229c9604b48da70",
+      "size": 38577,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/playback-extras.cjs": {
+      "sha256": "5f51e8075c6e77114b00c1369e5f7da0b552b20c197a4b07ec79f9d3721f4b41",
+      "size": 11921,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/playback-markers.cjs": {
+      "sha256": "c8639289dbdc7b3178c8da02608656b8583ec5113ff5aa2fa504c3d63a8ba779",
+      "size": 2787,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/blueprint.css": {
+      "sha256": "9e3b3a6b5d089e2d1cb72738c6b1507ff045eceda032db9f659d22e4697b4e0a",
+      "size": 13854,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/catalogue-search-patch.cjs": {
+      "sha256": "9ca73cd9c07b80c736e17004bd3363f44c7f4f025fa2254d4c1953cd7ee64759",
+      "size": 4579,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/catalogue-search-view.js": {
+      "sha256": "592e5cf5355dbfd6d6e3573e49980dc7febe6253c9e46f0f7bf07784b29de243",
+      "size": 7732,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/catalogue-search.css": {
+      "sha256": "1325da342075da6c654fe3a15510f837c9983ccc96bfbffbe067018017b35cf0",
+      "size": 1925,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/catalogue-spelling.cjs": {
+      "sha256": "54de3eabf3b8cefe6577697e42913d6e1bcfcddf526d7c1034a84fbc25601549",
+      "size": 7921,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-home.js": {
+      "sha256": "ca867cc398bbbb12132f5d119bfc966a75e1b4ac31443485082280231ba9b17e",
+      "size": 17830,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-plugins.css": {
+      "sha256": "e076eaa0b17e5e7f292c0bca3b5267449a26d85fb44a437461e79253f2479b6f",
+      "size": 2558,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-plugins.js": {
+      "sha256": "03f6daf9495de22355c3382e1ca8c2184d21315f4f45bec5a413c2a85fc1981e",
+      "size": 18053,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-setup.css": {
+      "sha256": "f8e06cdfba0d2cedd9fb641d8ba5fff8483bceae84e6673383be420c7b3cd398",
+      "size": 3495,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-setup.js": {
+      "sha256": "6a2ecb37a438c8a727a1785ebf2b6cb29a194f98acc33530590d6e53194a1909",
+      "size": 5801,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-shell.css": {
+      "sha256": "b733d5438eda95205477d952473c3eb440b2f4577d1471772ded83cbe58cdfb7",
+      "size": 24340,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-shell.js": {
+      "sha256": "e0653ebfd0beb7085296136f39928f4267a2a033162f32ba45b4bc391d01017b",
+      "size": 17144,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-startup.js": {
+      "sha256": "22f927362839d321f78b01a9764d7b55cc085f787247a63f5cfcd1244032dae7",
+      "size": 4657,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-visualizer.css": {
+      "sha256": "1d87bb564a061e205a2984aa92cf378226fc345699b56ed0322960d6d02fe087",
+      "size": 7329,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/desktop-visualizer.js": {
+      "sha256": "7eb2c21eaa6cb4858386a96927e5a050f2ff030994d44858f0bd88220c97107e",
+      "size": 17051,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/embedded-video.js": {
+      "sha256": "5d6ece9b85b4d6c82d0e645e17effa9b1e0e9bad3210fe6b62668899991ae618",
+      "size": 32154,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/jsx-shared.mjs": {
+      "sha256": "136b329cfe9649f0072d4ac4c9a94ed748b6372b0dc1fcc313c5eabd4cc50587",
+      "size": 84,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/music-layout.css": {
+      "sha256": "0df0cb96b8a91f2e9b34bb64dc55331c32c94ce07b067286e7c9bace336a80c3",
+      "size": 19846,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/music-sync-settings.js": {
+      "sha256": "1c4e8dcbdc2713fe35543088fa16eed73725e1e98844b4927c77f941b50fb110",
+      "size": 3326,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/opensubtitles-settings.js": {
+      "sha256": "983adbd0e928e56439b0fc5dbdadc22ffd5416114ea7c5ade5db0f2d0832cebc",
+      "size": 4198,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/orbit-orb-worker.js": {
+      "sha256": "dd0c4908be3bbb6d090eef62d0d8ca4d166bebaccf75115e79e94f72f3babefc",
+      "size": 544,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/react-shared.mjs": {
+      "sha256": "e4d0bbab22c2b7aab3c34dc1b055bdfaff87601db1925271b2748b668c8e25dd",
+      "size": 128,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/series-episodes.css": {
+      "sha256": "77a09b6f27615fcefe70a95fff4cd76fb32e6dc3205d416418c5ea267a45579f",
+      "size": 996,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/source-lookup.cjs": {
+      "sha256": "706e81f7ca9b33f9607844380f152ce0aaf8a45e02b021bfb0476c7cfb57fcae",
+      "size": 8492,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/watching-progress.js": {
+      "sha256": "8c562ef6594e80235a8526cd21706f0a6116751e228a5b0a05ae0d51fecde20a",
+      "size": 2435,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/renderer/watching-settings.js": {
+      "sha256": "405e75f0f4cc3f19e8600ce6539cd9cd625afeaf66da5ffbabd1164e2bb538d2",
+      "size": 3103,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/repack.cjs": {
+      "sha256": "d1feb5262a8d5f164f2d3f9fe990debfb0332291573c2780d837b25a64037bc6",
+      "size": 5732,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/source-quality-discovery.py": {
+      "sha256": "15633b828edd225e7545cdb5cf2576cc13bf11a05b8e0885af66c33c5109bd5e",
+      "size": 6884,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/source-quality.cjs": {
+      "sha256": "6a4592ae319c9202e043e00d5233df2ec02c3a96fa636d66f04131e1fa4b4840",
+      "size": 6461,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/audio-policy.test.cjs": {
+      "sha256": "6fed56eed93c91f6f72a213b16d4d6ea54994e145a7f925f37f2010bde69b389",
+      "size": 5027,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/catalogue-spelling-browser.mjs": {
+      "sha256": "8afc4723788d8b58c2fd322047984c441d70807ea7fd7d249ad7fc7c38718c0c",
+      "size": 16475,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/catalogue-spelling.test.cjs": {
+      "sha256": "114b453215a1effccdd9417c1a5f552a70a785352bd39bba2b9b5ac57baae36d",
+      "size": 5430,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/continue-watching-browser.mjs": {
+      "sha256": "31141d5e6db6914b5e572291a87c676cc5cbb3a7f8f8529e8a13765f064c2b09",
+      "size": 17549,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/library-pagination.test.cjs": {
+      "sha256": "98489c709616738c165333a49322803ebffbc044e7dbb7b6885ee4348104e5cd",
+      "size": 2476,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/music-sync-devices.mjs": {
+      "sha256": "ba78287632b6ef1d5f10758803a94a60c88a76cb125eacad815b42c61c501055",
+      "size": 7080,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/music-sync-youtube.test.cjs": {
+      "sha256": "cdaa9f5813081167b0fc2b00b4ec36c77205171fe6f119dce9aa80ad37a04b63",
+      "size": 11863,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/native-player-x11.mjs": {
+      "sha256": "b0606c04a0cbd48be45cbb1de821b4f7a71ee1615dc5c12d89e02de49955023f",
+      "size": 39359,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/navigation-desktop.mjs": {
+      "sha256": "965e9157ed7a6dcfee1cd1b8bd15eccb4f68936c4f9cf3db9cc6b4a02367bc64",
+      "size": 33237,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/network-routing.test.cjs": {
+      "sha256": "e1997e2faf69ee6d80e432481f966b508c658cdaabf0bd2059a5f7222d1d3312",
+      "size": 8281,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/playback-subtitles-mpv.mjs": {
+      "sha256": "75df46568283e7670a43b03b5f542bb7a97ebd54c100f281ed5a2c3c2afffda5",
+      "size": 5643,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/provider-lifecycle.test.cjs": {
+      "sha256": "1a521ad71741b6e09297dc7ffb378449b83e5eb557a15fdffe95627a7674c3e3",
+      "size": 7228,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/relay-buffer.cjs": {
+      "sha256": "321acc0d7a32b3c91cb216f662c597f7a46d0a25f587b7b2c8d774d9721ad395",
+      "size": 5108,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/source-lookup-browser.mjs": {
+      "sha256": "7d5470fe25c451f7994720380d2121b9399028846153208fdf8bf376e1f484a8",
+      "size": 11076,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/source-quality.test.cjs": {
+      "sha256": "de53da553c16025c949ef29e322a97c8751136e0615ffe69dbbdc260ab557bfc",
+      "size": 11079,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/startup-browser.mjs": {
+      "sha256": "53e589d1b7f91a8a02c79f4bf374ada5c77a9d4dfff1b709df871b3c9c1eb5a6",
+      "size": 22887,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/startup-watching.test.cjs": {
+      "sha256": "5c600c4ca8ca5c62c0c35185b6a033d37696c407630df0d99be3990648e711fb",
+      "size": 2016,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/universal-plugins-desktop.mjs": {
+      "sha256": "1fcc59309e12cef38a140c805dc64d843c9db6ecfa1520aaa10ae5b6ae25a043",
+      "size": 11193,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/universal-plugins.test.cjs": {
+      "sha256": "b605c8063b9ae60253e86efde0678cacfc96e2071f1d35974edcd40148399014",
+      "size": 11351,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/tests/visualizer-desktop.mjs": {
+      "sha256": "332c7e4681449193b9b7ae5833047d978a7461307fd9723c34b436507a7967ba",
+      "size": 30896,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/torbox-downloads.cjs": {
+      "sha256": "d00622979aad6e8178556bec7eed28d52f7aebfd4fa2b80cc095a5408636e802",
+      "size": 5050,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/torrent-player.cjs": {
+      "sha256": "5ca8dd0fe864a7f52b519e527b1d98505843006974f04f5ba16bd4cf21091d22",
+      "size": 21665,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/universal-plugins.cjs": {
+      "sha256": "eea740a29c8254c59d8ffd3c435b2079c2a6cb2562f66ab1ea9c0caa01e1ff15",
+      "size": 19945,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-ui-native/source/watching-client.cjs": {
+      "sha256": "0da277d371aa9b49578d138d08c4eeeb465098e6be4751db49306d0f4b7a1192",
+      "size": 9844,
+      "origin": "H50 Linux source checkpoint"
+    },
+    "work/orbit-about-website/.sites-checkout/app/appearance.ts": {
+      "sha256": "96454a153278cbbe29b0702dfe4d09120ed9ab0fa0ae7458ec669e21f38bda89",
+      "size": 2020,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/background-settings.css": {
+      "sha256": "d6867f556be2477bb7ce786b0d6200bd1e043da8f2f545846c3a758d74c6a2cf",
+      "size": 362,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/background-settings.tsx": {
+      "sha256": "18d07c254304c5fff751211abe8702189fd7fc8ae66cc44d625912075317bd0c",
+      "size": 3233,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/falling-lines-core.ts": {
+      "sha256": "e07f6d0ae4135c3a3ef43ed940bbb141481f855f445d43a33e603a0a610d917b",
+      "size": 1957,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/glass/artist-themes.tsx": {
+      "sha256": "889f881c0fd165a5da4f691ce2d9cce3d32cac308a5dafd7598957038ac1bf2c",
+      "size": 3896,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/glass/components.tsx": {
+      "sha256": "3ab786040fabd2a3922af16fb9c4cd93dbb389adf53ae35c5bff776ef5ecedfd",
+      "size": 1676,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/glass/live-accent.css": {
+      "sha256": "982224e4723d76170f1a7f08cc84aa612fe346adce9f960ec488dc2c9f31d6e9",
+      "size": 754,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/glass/live-accent.ts": {
+      "sha256": "4e7aefd15476a84c4990d58eb844c86eeaf0821bdd288dfa19fab84d4446908a",
+      "size": 3921,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/glass/optical-material.css": {
+      "sha256": "8e7995d1345edc0a84fc0562164c1c6cf5ead975833fed859a1aec10dc316752",
+      "size": 4974,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/glass/optics.ts": {
+      "sha256": "c1cbf06627fc2c253e9210bb8aa9ab5293bf5f388808b0f926717a00576e0b36",
+      "size": 4837,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/glass/rgb-settings.tsx": {
+      "sha256": "cebc413eb1d5f7d4fd2ac47000edd19e5b0fe812399f7b427308411abea53bbf",
+      "size": 1761,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/glass/theme.ts": {
+      "sha256": "7bf00b686033ac4bd254b338d7c5572433d52518f928db4bfb83a3ca103d3700",
+      "size": 7975,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/music-analysis.ts": {
+      "sha256": "22364a2753cb433d11e010da7644b973b9ef1c2c908d15aa3c07b2b33680a50f",
+      "size": 3737,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/music-visuals.ts": {
+      "sha256": "1962848fba1a33cdbf3352e2177b5e262377c336e1936498a601c7c57e515742",
+      "size": 6422,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/orbit-motion.ts": {
+      "sha256": "3f4308866fac63c5c8017ceca0bb23c153fbed3462729ba712b689bf6e367750",
+      "size": 1330,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/visualizer-preferences.ts": {
+      "sha256": "fc4f82aaa3fb2dac9834f681db05ff7d7673662a8c30f712ff9f0867fdf6f5a6",
+      "size": 4237,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/visualizer-settings.tsx": {
+      "sha256": "5fcaae68537c7aaf243524241015d59eb2dfa38659d6abd15ecbae62ce06c03d",
+      "size": 3822,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/visualizer.css": {
+      "sha256": "84ffe12e7ec9ed23d267c711fd8ab9dc388a07ceb88380661ac28080b994eabf",
+      "size": 2050,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/visualizer.tsx": {
+      "sha256": "d4ceef8eaa81f620d10a2415fb8de8fb3b4a9de423941df736e8b1687c10882d",
+      "size": 7855,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/xbox-math.ts": {
+      "sha256": "41e9ad87c67d165bb3053a8885476f2b06d403039e21d1306590a718decdfba9",
+      "size": 1616,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/xbox-visualizer.ts": {
+      "sha256": "4f3d4fbf76d99cc4e2318b1195170581ff9d59c62f8d2cf046b021f60f2d8e5a",
+      "size": 2314,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/catalogue/orbit-attributions.json": {
+      "sha256": "864ac05d2c3e3207ed72c75a58c32e7e35e6bdec1fe062720b466c0ed3135a17",
+      "size": 1838,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/catalogue/orbit-plugins.json": {
+      "sha256": "4bae1de446b9a680c008c7966c6901248203aaaef9c6b3e056dc07e83ff19c17",
+      "size": 2670,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/contracts.ts": {
+      "sha256": "4df436abcb09bb5b272fedb830594cb5819a2542f0e575e2fafd675daaaf2cb2",
+      "size": 9695,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/host.ts": {
+      "sha256": "b682ffa1a53dc49a999ffc7e166e00dc9e0be0a79db3c373f95e2424985ba019",
+      "size": 8740,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/index.ts": {
+      "sha256": "f19dd08d417abcae8d0d933ad9961065b09f6ea6089c3f7523e4c98a44a9b4d1",
+      "size": 466,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/iptv.ts": {
+      "sha256": "9dbb90f0e0f8cc361713c02fd9264b0d3df277c14736c3267ad6185f0c936e2c",
+      "size": 7945,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/jellyfin.ts": {
+      "sha256": "6bf5469045bdd32914d5d3ce0a44ec4a19a978dc64d8e9fc11798f33dd064d6b",
+      "size": 14575,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/kodi.ts": {
+      "sha256": "cd1c16ea0cdad0d7c631ca41b4739b74baa16dbf6e7deed407f6281b9d36a65c",
+      "size": 9138,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/signed-package.ts": {
+      "sha256": "ddd622d7d1cf4e7aaf30a2f1d50c2fe70255b0e934ad1c8e2dff6fab94046fea",
+      "size": 3339,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/universal-media/xmltv.ts": {
+      "sha256": "c24a6aa923c5b8988fdaacfa7e40dbf1e28ac5f5c333241becdb19cfefa14703",
+      "size": 3446,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/app/orbit-orb-scene.ts": {
+      "sha256": "3015ba6873a97c789f24687170d1b6741eff99ffec07e17573c3daf72d7063d9",
+      "size": 6162,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/public/visuals/xbox-scene.js": {
+      "sha256": "fdc2836f1174a3763135a5ef4142021465a3f384f51da6b1152f86a0e02daae0",
+      "size": 6714,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/public/orbit-brand-512.png": {
+      "sha256": "6efc565ccdfa76667cd8ad4038100db7c5f67f4a2be7658c5cf65c5525c82ec5",
+      "size": 309399,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/package.json": {
+      "sha256": "7004be518bac500ac88c19c85d2fbf008f0f9dd92346edcf6b7b9c0837bdcae6",
+      "size": 2207,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/package-lock.json": {
+      "sha256": "766bda442388ba5c895ee21359d67768a385daf98150bb270f6ae1f0e5697026",
+      "size": 518029,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/tsconfig.json": {
+      "sha256": "a4c1cc83b63ef9d39641d3babaefffa063dccbbc93338e18017b5013d713163e",
+      "size": 893,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/publisher-discovery/orbit_blender_discovery.py": {
+      "sha256": "98f166260a6803f4d4edfcf7ac1be90baf180602347812963d7fce72a48f29ba",
+      "size": 8173,
+      "origin": "H50 shared source checkpoint with recorded changes"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/playback-extras/orbit_anime_episodes.json": {
+      "sha256": "2a98d8a94cf03b47f62eaa654892d4167f60ba08c89b22718a8d58a307eaa320",
+      "size": 99,
+      "origin": "H50 shared playback extras source"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/playback-extras/orbit_extras_worker.py": {
+      "sha256": "8199fb0b049542682a5e83519c3c5f59302a1c16236a54775ac14dcb2e9dfa89",
+      "size": 1054,
+      "origin": "H50 shared playback extras source"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/playback-extras/orbit_playback_context.py": {
+      "sha256": "64a75e49c1b419e92b2314983e4ae8546d19c927a3071121df5e875d86bcc098",
+      "size": 4215,
+      "origin": "H50 shared playback extras source"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/playback-extras/orbit_skip_markers.py": {
+      "sha256": "55c992d7f8587165e12276761a1d094e9bc3f1453d02d121780550e3ff167e48",
+      "size": 10688,
+      "origin": "H50 shared playback extras source"
+    },
+    "work/orbit-about-website/.sites-checkout/lib/playback-extras/orbit_subtitles.py": {
+      "sha256": "c2fb63b6e28e2bec3457329f92730aa51a62e2fb2a780e3aa7a37cf5a019e6e2",
+      "size": 13846,
+      "origin": "H50 shared playback extras source"
+    },
+    "work/orbit-ytdlp-desktop/app/youtube-local.cjs": {
+      "sha256": "d2e5bcddf928de84109ce984805d1147acfad1325e1b54600caea666bd1f9e52",
+      "size": 22596,
+      "origin": "H50 maintained desktop input"
+    },
+    "work/orbit-ytdlp-desktop/app/library-db.cjs": {
+      "sha256": "0015f6723c54562c2225dbb95c67e22c8b53d4c8d45440d15d51d9cd579f879b",
+      "size": 15295,
+      "origin": "H50 maintained desktop input"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker/package.json": {
+      "sha256": "70d2fa40151932f8fa6ee9ce23b2963cd29ceef9db991e6f2d2e4124c7b7e56b",
+      "size": 1882,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-content/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-content/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-content/package.json": {
+      "sha256": "592494819d07bac881bea3d78a64d8769c59e117b2f26d7b10235b8e4f4565a6",
+      "size": 1395,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-electron/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-electron/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-electron/package.json": {
+      "sha256": "ee6008436643bb8b219532796b2717aaed44fe9cdb7b5dae1b189262802de9aa",
+      "size": 1620,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-electron-preload/package.json": {
+      "sha256": "e4fd3ef4fa22f66c68ed827261889c6841d783ae237507873557c25f72b99be2",
+      "size": 1379,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-extended-selectors/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-extended-selectors/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/adblocker-extended-selectors/package.json": {
+      "sha256": "2d2b8239ebd342e7b5a5aa2121c53cbdfe1eb658e02492f233e74a9cf59f90a0",
+      "size": 1569,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/url-parser/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/url-parser/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@ghostery/url-parser/package.json": {
+      "sha256": "d55cdfec83c6aea54adc299d8d0933033ef5687f54330874025e956d95ca0ff9",
+      "size": 4219,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/guess-url-type/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/guess-url-type/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/guess-url-type/package.json": {
+      "sha256": "8c8d7f6dce5b4ade2a9340e18aad9806daded79e79ded9d634e37691c1828975",
+      "size": 1346,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/small/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/small/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/small/package.json": {
+      "sha256": "3a5c6f7028bb8b8f10f11aa25670902244a1b5a28923d5db69608525a702d80a",
+      "size": 1327,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/smaz/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/smaz/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/smaz/package.json": {
+      "sha256": "50341946d0e2b54048c8f56d34c37c942914162cda096c39ac399531c8185a8e",
+      "size": 1432,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/smaz-compress/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/smaz-compress/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/smaz-compress/package.json": {
+      "sha256": "bacad6e14a89e709252cf6e105aff999834e105b907cb80f94b4a62e1883e3ad",
+      "size": 1367,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/smaz-decompress/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/smaz-decompress/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/smaz-decompress/package.json": {
+      "sha256": "62276b595fdd2efdbc3b2caaf38d79ba7370c5a2b66e5394a1fa219c5caa1e4d",
+      "size": 1318,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/trie/dist/commonjs/package.json": {
+      "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+      "size": 25,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/trie/dist/esm/package.json": {
+      "sha256": "3ca9d4afd21425087cf31893b8f9f63c81b0b8408db5e343ca76e5f8aa26ab9a",
+      "size": 23,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/@remusao/trie/package.json": {
+      "sha256": "b04efb8c2d3ce98ef5790a5e0d464464442dc3e897fd4f4206f2bc19ac3c2d04",
+      "size": 1281,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/tldts-core/package.json": {
+      "sha256": "b6dba1379a1b5c185dd6c6c33035be8a42672799820afef647ac9d55cba3a5bd",
+      "size": 885,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/node_modules/tldts-experimental/package.json": {
+      "sha256": "76bfb1373cef07ca688f3d638b1a780926bc0f13dcc2e64e222c8155ebb423fb",
+      "size": 1019,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/autostream.cjs": {
+      "sha256": "5533bbbccba1707fe6eb7e44d3a572045ae9510a0ac245aa022621a5c27ba760",
+      "size": 1247,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/autostream.py": {
+      "sha256": "f17eff94f84d5cf8b90f1dc95ac741cf0dcb501934679b357ccd46a0ba8d9cfa",
+      "size": 24170,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/baseline/catalog-artwork.cjs": {
+      "sha256": "e4790ff781ebaaa94befed32ce888e47f28bb6d347ef09689ed5e35a962c92e9",
+      "size": 15556,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/catalog.cjs": {
+      "sha256": "7e4dbfcabc969129135f0652311c71edb08ab6ac11701889872208a4eedc7577",
+      "size": 11655,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-device.cjs": {
+      "sha256": "f0a6a97d10eff308ed4b38efacc3f7dc2177f607e382cec1ae9b2f0e66b2f20f",
+      "size": 3889,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-library.cjs": {
+      "sha256": "e4b9e25f4a6cd503924948dc0e047e8011377db6701c8fd879210cd1ff06de23",
+      "size": 14063,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-main.cjs": {
+      "sha256": "00fe99d83ccdad0f1dd63b9155931ae7bdf49f8b83e1d142190aee5812c7cc30",
+      "size": 10769,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-preload.cjs": {
+      "sha256": "21a369382e203c0f0b0b900fb0425aa54c00263351bcbf7445a341d88abe6528",
+      "size": 544,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-queue.js": {
+      "sha256": "ea7d5b17289d83a3909ddd711bc3ccacb6de118423e9af1c294838f9d91a3db5",
+      "size": 3060,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-remote.html": {
+      "sha256": "b3a09e636e1e76dbb0709831f91a1cc58476671cc9bb6068fd654ac95365dcac",
+      "size": 579,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-remote.js": {
+      "sha256": "ec8f3669afbcc3b728db11468ee7b8913dcf43f169924a82600a7481393c02a8",
+      "size": 12063,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-transfer.js": {
+      "sha256": "10beefa67cea426fa6d58eba66052b4c859545c59aa66e1dce114d9181c134cb",
+      "size": 2022,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/desktop-backend.cjs": {
+      "sha256": "8c73ce346526958d73a8ed605952ff4e4c07bd735abe1c9998d6fe89c2457572",
+      "size": 2803,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/desktop-media.cjs": {
+      "sha256": "5bf4d14372cbc5ac61d70b85c2a4aab09c4db7a74aa8e54fd011a57b5f211c45",
+      "size": 1862,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/device-auth.cjs": {
+      "sha256": "9ef7b2300a85cd8e05c9678f0b47233f94dda9d34c3d1b88a91dd81da30ae270",
+      "size": 3081,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/discovery.cjs": {
+      "sha256": "db3edfd78870be3dc004e2f450d80ba4e87e394d2c0937736662a78811144397",
+      "size": 11015,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/entertainment-browser-preload.cjs": {
+      "sha256": "be91e2840a8f943945dc79292832fae02eefdefa8c29a822648ce3538d526df3",
+      "size": 360,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/entertainment-browser-toolbar.js": {
+      "sha256": "0c19e28f0ca5143583906aba9c060c75eb67771230e07ba379b44618619d681d",
+      "size": 956,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/entertainment-browser.cjs": {
+      "sha256": "d97e0ce5d244214c9f0c37d2b5a38f1f9a073b7ab49b7222b0de33cdcc726132",
+      "size": 7790,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/entertainment-browser.html": {
+      "sha256": "9111cece810894da0838695f14b51f2acfd3c59ffdeb34db3dc3bd32a5b165c1",
+      "size": 1560,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/entertainment-page-preload.cjs": {
+      "sha256": "c632741fd3c8de252878d0a897ee20c9523f9058c654ea7b2374aea57855859a",
+      "size": 2189,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/equalizer.js": {
+      "sha256": "b11ea45a6fc4adb3125afbd590a8f113c82e5133025ae2dd0530df0a7a72393c",
+      "size": 5216,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/general-settings.js": {
+      "sha256": "f3800692de3ba784eed115dbb953f5f7556ba95934d5d80c2f944d04c768bebf",
+      "size": 1482,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/glass.css": {
+      "sha256": "205751c300527c24628c4e8d35580a6763f082579f2aaa882ede14d73a1c19c1",
+      "size": 8993,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/hosting-manager.cjs": {
+      "sha256": "e3521c4556b60eb226ed9c3c3c660e39580ef78cd7426108772860a84ac70184",
+      "size": 4508,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/http-media.cjs": {
+      "sha256": "0e12e2d07e301b069b4e941b506b8ff5ba640614ba4e823c37ab82cfe2a7466c",
+      "size": 2117,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/icon.png": {
+      "sha256": "1f95ba6fc2454da29e6b88c32831ccbba2230cad6f948631ce90d853daf8dde6",
+      "size": 102942,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/library-db.cjs": {
+      "sha256": "49dd246d8cc4aac0139274904a2855e11e998026c3f095cdfa290994f4671fa5",
+      "size": 15096,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/library-desktop.cjs": {
+      "sha256": "9d35d02dacfd2e80a363928eb6f76c337d83d2ddd15e4c7ca2b6eb69c619e001",
+      "size": 10562,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/library-location.cjs": {
+      "sha256": "e57f4cf1dd0985a77b4fa721ee77dcf0855b38def33d1af6379150702b649951",
+      "size": 502,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/media-api.cjs": {
+      "sha256": "8666a75f8ae6751b6e3c87d9742f3c3e80c8a931ae559f6a63098f95c3d92ba6",
+      "size": 5485,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/media-metadata.js": {
+      "sha256": "2e5b752b5b57872d4361c5aadc7596689188ccb7f95e8529c467725e9c1e046a",
+      "size": 6199,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/media-server.cjs": {
+      "sha256": "f2878c3cdafeef9ee98ecadab15fab3525bf7546beda7a32d651c1220f276812",
+      "size": 3575,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/mini-bridge.js": {
+      "sha256": "103622fd5b365062285564ca4dda96bd22be8df2ca71e01859aba225e0637867",
+      "size": 874,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/mini-player.cjs": {
+      "sha256": "09320d2435af5c56cc0cb79ce4e113c33770e58658f6af426e50b38ed83f5c41",
+      "size": 7980,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/mini-preload.cjs": {
+      "sha256": "89e0f9bec3782403c4fe8ef1077474d2ae57b0620446831b3d8c813003fc26bf",
+      "size": 370,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/mini-ui.js": {
+      "sha256": "e13720192fd69c8232b3692a6391f14e6595c5e4f965d4615ec0fc99ceeefec0",
+      "size": 7522,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/mini.html": {
+      "sha256": "d139bc5915155127e513d26bca13c1ecfad33beea708eb0bc48e1ca063022e07",
+      "size": 29521,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/mpv-player.cjs": {
+      "sha256": "34fc5120e59e2dded9f15afeffd5b9a761ef1a4cc29bd1e894101d368ffc4fa0",
+      "size": 17827,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/mpv/orbit-controls.lua": {
+      "sha256": "e1cb646b80775349f0c945347045a9485e07c52ace33b3672dd00cb3300983df",
+      "size": 7949,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/baseline/music-lookup.js": {
+      "sha256": "bbeef1746eb863bc6102915b54a0e940648d30583c6275cb517effa1ff393c25",
+      "size": 7357,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/norbits-search.cjs": {
+      "sha256": "fb13e2755cb2ee8af063f49ff58217e88ad8582e97acc34dd3f46b3c65c2a94c",
+      "size": 7414,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/norbits_adapters.py": {
+      "sha256": "7e481ffc87ea107788b03b115e94832a743cddf936610d9a5b9c0ea2434dd715",
+      "size": 4157,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/norbits_cache.py": {
+      "sha256": "8a603cff9bd4fd943d10d3892fa8cb5f7ab49f03dc2da1f6ae64a884d648d8c6",
+      "size": 2447,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/norbits_magnet.py": {
+      "sha256": "598d07f9871349dced4a5f0a88c69cdb3fd280e8578f5c521ffc33168227bc5c",
+      "size": 15679,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/norbits_orion.py": {
+      "sha256": "90cbb989b15625bb192bcb21e94fec1182d1d564d55a31c407a2540b8b656382",
+      "size": 3361,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/norbits_torbox.py": {
+      "sha256": "d6a92d561fe078622b5589330b6aa1f8cb6a0387bc0eb85790111e3e8cb02fcf",
+      "size": 5493,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/norbits_torbox_search.py": {
+      "sha256": "b9c78c5c4e26cf0b9e14027c219c783050c1e0585283191d7c693c570a125981",
+      "size": 2657,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/norbits_torrent_search.py": {
+      "sha256": "793d526fd73712f5f52801bac51d47c7370c11a5d652bb6108d2b0feeb2f3fa5",
+      "size": 6579,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/orbit_orion_secret.py": {
+      "sha256": "2fb9c48eca10dce41ed12bee5e098caf7010ae5d3e33913cf67f5ec36ab97f8c",
+      "size": 1024,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/orbit_secret.py": {
+      "sha256": "623350994c12c3c25e35a479dbb69560844fca3075664f63d86510a7152c5018",
+      "size": 890,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits/orbit_torrent.py": {
+      "sha256": "107767e0d024abedcd87151583fb3dd48d821595709e0a6cca4bd021ddc9aec3",
+      "size": 11092,
+      "origin": "H50 exact unpacked application source"
+    },
+    "work/orbit-ui-native/baseline/orbit.ico": {
+      "sha256": "5b50af6d30c2a2151511c68a27bdf7040553f2fe964c79a24b4742944789f676",
+      "size": 41086,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/orion-credentials.cjs": {
+      "sha256": "1abdc6e7318e439d675003922a811899af5a81a6ceb84d654efd7d93c795e302",
+      "size": 2448,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/package.json": {
+      "sha256": "9b5f169e35acb902667eb05b6b8da8ac52435d63e25dffcbbdc6b6f440b64467",
+      "size": 346,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/personal-controller.js": {
+      "sha256": "58acf8de4231516de8f7ddf07dfcc2d27b6199bdc8bc904bb407fb1d957b5512",
+      "size": 6171,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/personal-main.cjs": {
+      "sha256": "9fbfe2be3ac61b193cee6a5d347993e52e6d2d22236bdf10151e57cae8f58dce",
+      "size": 30011,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/personal-preload.cjs": {
+      "sha256": "04e99ae2086f0936ec1c6b53b6c9da93e3ee64100df946dc2ba75b3f9171a388",
+      "size": 4658,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/personal-renderer.js": {
+      "sha256": "33b5028e43ec97ecb576de6c886427040d3b674329fbee25c014306f6359663c",
+      "size": 805,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/personal-ui.js": {
+      "sha256": "0cedcf00c510e281af284155e14c813bbb96dec7b52c3a005c2aa800cd37bb26",
+      "size": 11785,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/personal-visuals.js": {
+      "sha256": "51bc02523b0b823a0283735a2487f0577ec9d8119f0570c5109a2a0d07b8e113",
+      "size": 6281,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/personal.css": {
+      "sha256": "888c73b6ac5ee7c3e98e466a4d1251c8a6fc70467359e1382c83cf92f9ae88be",
+      "size": 5941,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/personal.html": {
+      "sha256": "a4504f0704c8a7da2936940f5085806af29b017162a4ad4ceeaeb01ffd338e39",
+      "size": 2587,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/playback-source.cjs": {
+      "sha256": "e8b7315cbed1e322254f10e2252f2618930e271997b628dfcec9184ff2aaf740",
+      "size": 1575,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/player.js": {
+      "sha256": "151c581feba501c3a28442641fc2e1605cb3e5fef8e77639656b0782e493b8f6",
+      "size": 9057,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/queue-ui.js": {
+      "sha256": "be5b1e410455a510855549c22b038fd071cd952794ab2fee9b238e1fc448d388",
+      "size": 1791,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/server-certificate.cjs": {
+      "sha256": "2e998aa4695c45da0adbec4792764860937502a8bb282e73f2692b87b3bd1427",
+      "size": 2295,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/server-desktop.cjs": {
+      "sha256": "2da20c2fc2eba4616ab599a4c13eaa5428dfc9d221a9eeac609b105c1133e26c",
+      "size": 3946,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/server-panel.js": {
+      "sha256": "a766e6fd77c875ea5eb5259d6764c4dbb86bc07e0ddfa2f17c9739c76289071b",
+      "size": 3792,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/source-credentials.cjs": {
+      "sha256": "cace66a7366fb1fcbc6e89ea7b5aa15a7c53147987ed30c097e58890d0e56683",
+      "size": 1331,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/storage-settings.js": {
+      "sha256": "3963c14290ef74786db68391d0cd2a3a5e21d19dca5896da203d3c647d87b844",
+      "size": 1205,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/stream-feed.cjs": {
+      "sha256": "e3003f67d8042dc3fa3d0353f0166d1717c11da8bcb54114f9d1886644c9bda4",
+      "size": 2275,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/style.css": {
+      "sha256": "fc4c3cfe0219b8e2ad0af509b47f5936c1875b95970928ea1babfbe3ce58be27",
+      "size": 45645,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/tmdb-titles.cjs": {
+      "sha256": "19d0ce61fbc9aba9d6fe29a4ad0b9e4c06b1f70dedf49050336c1912f5f41083",
+      "size": 5480,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/torbox-credentials.cjs": {
+      "sha256": "518c5048078fe19aae5f078417a70249a436370580f5f531421074f19ed4e77f",
+      "size": 1922,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/torbox-downloads.cjs": {
+      "sha256": "20b1848d3dee0a19f5f4c5143da73ee9457d16fdcc51ae10822d3ce648e3d590",
+      "size": 2730,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/torrent-player.cjs": {
+      "sha256": "cc18cfad3f9b78a658847a9cede4e5be2c2aabbf9ce2af28cc4213fb69dae33b",
+      "size": 14510,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/video-controls.js": {
+      "sha256": "4a5840da84203232c88ebb3f7718a8ea54fb545c9f8e538628446a4197ea421b",
+      "size": 4662,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/video-library.cjs": {
+      "sha256": "3c6e553286febdda026b54b1804b79274878f6f416f8002cf2f99d506e747756",
+      "size": 2202,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/vpn-guard.cjs": {
+      "sha256": "5e40a6e1df663a1b4b892c13e52c33538114ed4fba3d3f73e3a92705ec8b4ce6",
+      "size": 1239,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/website-import-client.cjs": {
+      "sha256": "abba79f08a2aecb78acf2f7b57e5d04923db9591bfd7e30e6b500dac94dd7bde",
+      "size": 1028,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/website-import-worker.cjs": {
+      "sha256": "67cef8aed9e907767101cc215e78b8b9b0ea7e1d5e0a6d27f2432312a570f164",
+      "size": 927,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/website-library.cjs": {
+      "sha256": "31439fd2bacd461102d794177546069837bf5795dac6ef137018b3b689a573f7",
+      "size": 6855,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/youtube-mp3.cjs": {
+      "sha256": "9f74601b16555b4a22c888ff2666b78616eb307ab552812f7a2116434260e5ec",
+      "size": 2345,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/youtube-search.cjs": {
+      "sha256": "e941e716e084bdff82016657d2bde89fac7f6e98c041755596ef98912559e31e",
+      "size": 2662,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/zip-stream.cjs": {
+      "sha256": "9ff90e1fc595062ff4e386fe295371839a1f115d4e96d091694e559e79094206",
+      "size": 3361,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/account-sync.cjs": {
+      "sha256": "f9b45a2aaf8ce9ceb66e631f48bbfea48a831b38e0f2f7ec6665c63e84883fa1",
+      "size": 6628,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/mpv-settings.cjs": {
+      "sha256": "1bf30229f47aab2e97534989240a130c112443053e2c8c9a26c3827b66f31797",
+      "size": 2249,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/mpv-x11-surface.py": {
+      "sha256": "013a72a5fda1322f4ded759029df00295507934da9031d78aa0ff3398e7f0a79",
+      "size": 4449,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-video.cjs": {
+      "sha256": "643635394dd9b9ebb7545ff80d1aa4957415a14c32a1d19cedfd711e89cf4749",
+      "size": 29991,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-video-match.cjs": {
+      "sha256": "c44ef1d42dc75104f448825fae840be9c7592b09c85e601bb405be77234925cd",
+      "size": 8199,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "work/orbit-ui-native/baseline/connector-source-offers.cjs": {
+      "sha256": "69cbf12ad0c1e050d292a193e4bf3343c3b23ff5f099a93642f1a8a4d94323f9",
+      "size": 5386,
+      "origin": "Legacy base archive native application source or metadata"
+    },
+    "source-records/canonicalize-renderer-output.py": {
+      "sha256": "9ff7ef47885a3872edc1485e78e9f3fa855f03055b4f89ce0b5d667b7ca610e6",
+      "size": 1864,
+      "origin": "Verified source assembly tools and upstream source index"
+    },
+    "source-records/renderer-build-comparison.json": {
+      "sha256": "617c13cf49e37af15af8be5f904ded212ff2dd1392ad1f7729b591e96a0d6da1",
+      "size": 34800,
+      "origin": "Verified source assembly tools and upstream source index"
+    },
+    "source-records/legacy-renderer.patch.gz": {
+      "sha256": "90698f5d0c770188db93ff470a9b25dd7c22fcceb892930939c66f15edc66a57",
+      "size": 274995,
+      "origin": "Verified source assembly tools and upstream source index"
+    },
+    "source-records/restore-base-archive-dependencies.py": {
+      "sha256": "ab3d3fe5456f83d2ee7c7747e4f3aed97ffb83327b6c2659f88e672cb4a13d08",
+      "size": 1627,
+      "origin": "Verified source assembly tools and upstream source index"
+    },
+    "source-records/rebuild-base-asar.py": {
+      "sha256": "fccecf9497691f93cda242b543aa3726267d9125d580d4adb387aac3668d045c",
+      "size": 1941,
+      "origin": "Verified source assembly tools and upstream source index"
+    },
+    "source-records/legacy-base-asar-header.bin": {
+      "sha256": "9c32e7e428269b5eb2bce9305bd6e02ba59dae44583f76189a413921df8bfa99",
+      "size": 209584,
+      "origin": "Verified source assembly tools and upstream source index"
+    },
+    "source-records/vendored-npm-sources.json": {
+      "sha256": "3b5e41a3608a524ab4553f9790b0a2b2a4b81969f05d2f3f44f1b965e6010659",
+      "size": 14721,
+      "origin": "Verified source assembly tools and upstream source index"
+    },
+    "source-records/BUILD-APP.md": {
+      "sha256": "c0ceda53945a133029b3103cc4fe8066071c88847f8612565ccfb59cc4ab76ee",
+      "size": 3235,
+      "origin": "Verified source assembly tools and upstream source index"
+    },
+    "rebuild-app-components.sh": {
+      "sha256": "51e861ce1ee497fca5b527cda6daed8b0c36c4552b6ce1adb3dd7e52a60cacb7",
+      "size": 1835,
+      "origin": "Verified source assembly tool"
+    },
+    "LICENSE": {
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "size": 35149,
+      "origin": "ORB-D48 original Orbit license"
+    },
+    "THIRD_PARTY_SOURCES.md": {
+      "sha256": "60bb59f6a630fef0232a50de639c4793543912f34bcd220c31ab14303e2b626c",
+      "size": 7155,
+      "origin": "Exact external source and attribution index"
+    },
+    "notices/renderer/borewit_text-codec-0.2.3-LICENSE.txt": {
+      "sha256": "d55209d49c97d162829baf379dfcf841e47c98528d2d50baeb922ac2983a1e47",
+      "size": 1073,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/content-type-3.1.1-LICENSE": {
+      "sha256": "257aed98914108e91a337912727b6a802eef218248507f74b76faffaff517a38",
+      "size": 1089,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/debug-4.4.3-LICENSE": {
+      "sha256": "3a61c6c96caf5c1d9b623fb9b04c822b783dfcb78aa7e49c76a3f643e6ed7f95",
+      "size": 1139,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/file-type-22.3.0-license": {
+      "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
+      "size": 1117,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/hls.js-1.7.4-LICENSE": {
+      "sha256": "ca8773cf798c7ed997d4dd7c8e23c348699f8d5b7462636694cc14de6cda12db",
+      "size": 1338,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/ieee754-1.2.1-LICENSE": {
+      "sha256": "18d45466ba3253deae04667e267a91ea8de8548f18c1125264d1c9db28194cc1",
+      "size": 1465,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/lucide-react-1.31.0-LICENSE": {
+      "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
+      "size": 3208,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/media-typer-2.0.0-LICENSE": {
+      "sha256": "bd47ce7b88c7759630d1e2b9fcfa170a0f1fde522be09e13fb1581a79d090400",
+      "size": 1094,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/ms-2.1.3-license.md": {
+      "sha256": "1662fae9b5314d11cf51284e2dcd1f006a354f7343f08712a730fcff9a359801",
+      "size": 1079,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/music-metadata-12.3.4-LICENSE.txt": {
+      "sha256": "ab27d7574bc6d292302b0b49c2e1ad6f0d88031822dce486257c085c7d83133c",
+      "size": 1073,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/react-19.2.6-LICENSE": {
+      "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+      "size": 1088,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/react-dom-19.2.6-LICENSE": {
+      "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+      "size": 1088,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/scheduler-0.27.0-LICENSE": {
+      "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+      "size": 1088,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/strtok3-10.7.0-LICENSE.txt": {
+      "sha256": "c33959fabde25a1b6161d8e0fdc6fdcea1fc48095fe0bd51043247bfd214287f",
+      "size": 1063,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/token-types-6.2.0-LICENSE.txt": {
+      "sha256": "ab27d7574bc6d292302b0b49c2e1ad6f0d88031822dce486257c085c7d83133c",
+      "size": 1073,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/tokenizer_inflate-0.6.0-LICENSE": {
+      "sha256": "5bb0e8b566dee0e946cafd9bbed359eb0494580df86457876b4f41bba5c77b25",
+      "size": 1072,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/uint8array-extras-1.6.0-license": {
+      "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
+      "size": 1117,
+      "origin": "Actual locked renderer dependency license"
+    },
+    "notices/renderer/win-guid-0.2.1-LICENSE.txt": {
+      "sha256": "eb0bff8faaba4581e0f09c962e0f795f1f8810191c9d616f3f66f36be4b3a5dc",
+      "size": 1082,
+      "origin": "Actual locked renderer dependency license"
+    }
+  },
+  "vendor_archive_members": 651
+}

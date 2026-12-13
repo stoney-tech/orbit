@@ -1,0 +1,12 @@
+import raw from './catalogue/orbit-plugins.json';
+export {default as attributions} from './catalogue/orbit-attributions.json';
+import {readManifest} from './contracts';
+import {kodiManifest} from './kodi';
+export const officialPlugins = [...raw,kodiManifest].map(readManifest);
+export * from './contracts';
+export * from './host';
+export * from './jellyfin';
+export * from './iptv';
+export * from './signed-package';
+export * from './kodi';
+export * from './xmltv';

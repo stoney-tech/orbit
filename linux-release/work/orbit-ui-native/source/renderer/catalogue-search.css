@@ -1,0 +1,70 @@
+.catalogue-search-kinds {
+ display:flex;
+ flex-wrap:wrap;
+ gap:8px;
+ margin-block:10px 16px;
+}
+
+.catalogue-search-kinds button,
+.catalogue-suggestion {
+ border:1px solid color-mix(in srgb,var(--liquid-border,#dce4f5) 24%,transparent);
+ background:color-mix(in srgb,var(--liquid-panel,#252c3c) 72%,transparent);
+ color:var(--liquid-text,#f2f4f8);
+ min-height:44px;
+}
+
+.catalogue-search-kinds button {
+ border-radius:999px;
+ padding:7px 16px;
+}
+
+.catalogue-search-kinds button[aria-pressed=true] {
+ background:color-mix(in srgb,var(--orbit-live-accent,var(--accent,#92b0ff)) 23%,var(--liquid-panel,#252c3c));
+ border-color:color-mix(in srgb,var(--orbit-live-accent,var(--accent,#92b0ff)) 72%,transparent);
+}
+
+.catalogue-spelling {
+ display:grid;
+ gap:6px;
+ margin-block:0 12px;
+}
+
+.catalogue-spelling h2 { margin:0; }
+
+#catalogue-spelling-anchor:empty { display:none; }
+#catalogue-spelling-anchor .catalogue-spelling { margin-block:8px 4px; }
+
+.catalogue-suggestion {
+ display:flex;
+ align-items:center;
+ gap:10px;
+ width:100%;
+ border-radius:12px;
+ padding:8px 12px;
+ text-align:start;
+}
+
+.catalogue-suggestion span,
+.catalogue-suggestion small {
+ min-width:0;
+ display:block;
+ overflow-wrap:anywhere;
+}
+
+.catalogue-suggestion small { color:var(--liquid-muted,#b3bccd); }
+.catalogue-suggestion img { width:38px;height:50px;flex:none;border-radius:5px;object-fit:cover; }
+.catalogue-suggestion img[hidden] { display:none; }
+
+.catalogue-search-kinds button:focus-visible,
+.catalogue-suggestion:focus-visible {
+ outline:2px solid var(--orbit-live-accent,var(--accent,#92b0ff));
+ outline-offset:2px;
+}
+
+html[data-orbit-glass=solid] :is(.catalogue-search-kinds button,.catalogue-suggestion) {
+ background:var(--liquid-panel,#252c3c);
+}
+
+html[data-orbit-glass=solid] .catalogue-search-kinds button[aria-pressed=true] {
+ background:color-mix(in srgb,var(--orbit-live-accent,var(--accent,#92b0ff)) 23%,var(--liquid-panel,#252c3c));
+}

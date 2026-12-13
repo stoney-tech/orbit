@@ -1,0 +1,27 @@
+.orbit-plugins{display:grid;gap:1rem;min-width:0}
+.orbit-plugin-card{display:grid;gap:.65rem}
+.orbit-plugin-heading,.orbit-plugin-actions,.orbit-plugin-search{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
+.orbit-plugin-heading h2,.orbit-plugin-card p{margin:0}
+.orbit-plugin-state{margin-inline-start:auto;color:var(--accent);font-size:.85rem}
+.orbit-plugin-meta,.orbit-plugin-connection span{color:var(--muted);font-size:.88rem;overflow-wrap:anywhere}
+.orbit-plugin-connection,.orbit-plugin-form{display:grid;gap:.65rem;border-top:1px solid var(--border);padding-top:.9rem;margin-top:.3rem}
+.orbit-plugin-form label{display:grid;gap:.35rem}
+.orbit-plugin-form input,.orbit-plugin-search input{min-width:0;padding:.7rem .85rem;border:1px solid var(--border);border-radius:.6rem;background:var(--orbit-settings-field,#171822);color:inherit;font:inherit}
+.orbit-plugin-search input{flex:1}
+.orbit-plugin-source-button{margin-block:.4rem;min-height:2.65rem}
+.orbit-plugin-dialog{inset:0;margin:auto;width:min(44rem,calc(100vw - 2.5rem));max-height:min(85vh,52rem);padding:clamp(1rem,3vw,1.65rem);border:1px solid var(--border,#ffffff26);border-radius:1.2rem;background:var(--orbit-settings-field,#171822);color:inherit;box-shadow:0 24px 70px #0008}
+.orbit-plugin-dialog::backdrop{background:#0009}
+.orbit-plugin-dialog>header{justify-content:space-between;margin-bottom:1rem}
+.orbit-plugin-dialog>header h2{font-size:1.25rem;font-weight:650}
+.orbit-plugin-results,.orbit-plugin-title{display:grid;gap:.55rem;margin-block:1rem}
+.orbit-plugin-title>button{justify-self:start}
+.orbit-plugin-result,.orbit-plugin-result-group{color:inherit;text-align:start;background:var(--orbit-settings-control,#242533);border:1px solid var(--border);border-radius:.65rem;padding:.75rem;font:inherit;overflow-wrap:anywhere}
+.orbit-plugin-result:hover,.orbit-plugin-result:focus-visible{border-color:var(--accent)}
+.orbit-plugin-result-group{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.orbit-plugin-title-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;line-height:1.55}
+.orbit-plugin-title-columns h2{font-size:clamp(1.25rem,3vw,2rem);font-weight:700;line-height:1.18;overflow-wrap:anywhere;margin-bottom:.45rem}
+.orbit-plugin-title-columns .catalog-primary-play{margin-top:.8rem}
+.orbit-plugin-title-columns details{margin-top:.75rem}
+.orbit-plugin-guide h3{font-weight:650;margin-block:.65rem}
+.orbit-plugin-guide p{margin-block:.35rem}
+@media(max-width:620px){.orbit-plugin-title-columns{grid-template-columns:1fr}}

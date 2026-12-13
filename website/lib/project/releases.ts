@@ -21,6 +21,7 @@ export type Release = {
   channel: Channel;
   version: string;
   versionCode: number | null;
+  debianVersion: string | null;
   applicationId: string;
   architectures: string[];
   minimumOs: string;
@@ -110,6 +111,14 @@ function parseRelease(value: unknown, ownerRepo: string | null): Release {
   need(/^[A-Za-z0-9][A-Za-z0-9._-]{1,179}$/.test(assetFilename) && supportedFilename.test(assetFilename) &&
     !/ui[-_.]?test|android[-_.]?test|instrumentation|companion|overlay|\.asar(?:\.|$)/i.test(assetFilename),
   `${id} must name a regular application package for its platform`);
+  let debianVersion: string | null = null;
+  if (/\.deb$/i.test(assetFilename)) {
+    debianVersion = line(row.debianVersion, `${id} Debian package version`);
+    need(/^(?:[0-9]+:)?[0-9][A-Za-z0-9.+~:-]*$/.test(debianVersion) && architectures.length === 1,
+      `${id} needs an exact Debian package version and architecture`);
+  } else {
+    need(row.debianVersion == null, `${id} Debian package version requires a .deb asset`);
+  }
 
   const bytes = positiveInt(row.bytes, `${id} bytes`);
   const sha256 = sha(row.sha256, `${id} sha256`);
@@ -143,7 +152,7 @@ function parseRelease(value: unknown, ownerRepo: string | null): Release {
       readback: {verifiedAt, bytes, sha256}};
   }
 
-  return {id, platform, channel, version, versionCode, applicationId, architectures,
+  return {id, platform, channel, version, versionCode, debianVersion, applicationId, architectures,
     minimumOs: line(row.minimumOs, `${id} minimumOs`), assetFilename, bytes, sha256, signerSha256,
     source: {commit, tag, provenance: line(source.provenance, `${id} source provenance`), evidenceSha256},
     verification: line(row.verification, `${id} verification`), knownIssues: textList(row.knownIssues, `${id} known issues`),

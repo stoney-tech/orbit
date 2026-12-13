@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = remove ] && ! ischroot && apparmor_status --enabled >/dev/null 2>&1 &&
+    [ -r /sys/kernel/security/apparmor/profiles ] &&
+    grep -q '^orbit-media-linux ' /sys/kernel/security/apparmor/profiles; then
+    apparmor_parser --remove /etc/apparmor.d/orbit-media-linux
+fi

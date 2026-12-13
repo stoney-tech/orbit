@@ -1,0 +1,6 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+profile orbit-media-linux /opt/orbit-media/orbit-media-linux flags=(unconfined) {
+    userns,
+}

@@ -1,0 +1,275 @@
+.orbit-theme{--glass:color-mix(in srgb,var(--accent) 12%,color-mix(in srgb,color-mix(in srgb,var(--accent) 12%,#131313) 36.08%,transparent));--glass-line:color-mix(in srgb,var(--accent) calc((.23) * 100%),transparent)}
+.orbit-theme .app-shell .track-list,.orbit-theme .app-shell .search,.orbit-theme .app-shell .recent-card,.orbit-theme .launch-panel,.orbit-theme .launch-setting,.orbit-theme .media-library,.orbit-theme .video-stage,.orbit-theme .video-card,.orbit-theme .file-settings{background:var(--glass);border-color:var(--glass-line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.orbit-theme .launch-setting{background:color-mix(in srgb,var(--accent) 18%,color-mix(in srgb,color-mix(in srgb,var(--accent) 12%,#131313) 40.0%,transparent))}
+.orbit-theme .track-list{border:1px solid var(--glass-line);border-radius:12px;overflow:hidden}.orbit-theme .track{background:transparent}.orbit-theme .track.selected{background:color-mix(in srgb,var(--accent) calc((.13) * 100%),transparent)}
+.account-button{gap:7px;white-space:nowrap}.account-button img,.community-card img{width:28px;height:28px;object-fit:cover;border-radius:50%}.community-card{display:flex;gap:12px;align-items:center;padding:16px 0;border-bottom:1px solid #ffffff20}.community-card>div{flex:1;min-width:0}.community-card small{display:block;margin-top:6px;color:var(--muted)}.community-card .button{margin-left:auto;font-size:10px;padding:8px;min-width:85px}.account-button span{max-width:110px;overflow:hidden;text-overflow:ellipsis}
+.provider-dialog{width:720px}.provider-tabs,.provider-query{display:flex;gap:8px;margin:18px 0}.provider-tabs .button{flex:1;padding:10px 6px}.provider-tabs [aria-pressed=true]{border-color:var(--accent);color:var(--accent)}.provider-query .search{flex:1;min-width:0}.provider-query input{width:100%;min-width:0}.provider-result{display:flex;align-items:center;border-bottom:1px solid #ffffff18;padding:12px 0;gap:12px}.provider-result>button:first-child{display:flex;align-items:center;gap:12px;flex:1;text-align:left;min-width:0}.provider-result strong{display:block;font-size:12px;overflow-wrap:anywhere}.provider-result small{display:block;color:var(--muted);font-size:10px;margin-top:6px}.provider-player{width:100%;height:220px;border:0;border-radius:10px}
+.local-history{margin:18px 0;color:var(--muted);font-size:12px}.local-history summary{cursor:pointer}.local-history>div{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 0;border-bottom:1px solid #ffffff18}.local-history .button{font-size:10px}.orbit-theme .app-shell .now-playing:not(.visualizing){background:var(--glass)}
+.own-media-dialog{width:760px}.embedded-upload>.dialog{width:100%;max-height:none;border:0;box-shadow:none;padding:22px 0;background:transparent!important}.embedded-upload .dialog-heading>.icon-button{display:none}.form-label select{padding:12px;color:var(--text);background:color-mix(in srgb,var(--accent) 12%,#141414);border:1px solid #ffffff30;border-radius:6px}
+.launch-home nav{width:max-content;max-width:100%;margin-inline:auto;text-align:left}.launch-home nav button{justify-content:flex-start;text-align:left;width:100%}
+.orbit-choices{display:grid!important;grid-template-columns:1fr 1fr}.orbit-choices>button:nth-child(3){grid-column:1 / -1}.orbit-choices>button:nth-child(4){grid-column:1}.orbit-choices>button:nth-child(5){grid-column:2}.library-heading>div:first-child{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.library-heading .collection-meta{margin:9px 0 0;font-size:10px}.library-heading>div:first-child>.eyebrow{width:100%;margin-bottom:-8px}
+.track,.table-header{grid-template-columns:30px minmax(0,1fr) 125px 44px 60px}.download-song{color:var(--accent);min-height:44px}.quality{font-size:10px;color:var(--muted)}.mobile-quality{display:none}.video-entry{min-width:0}.video-entry .video-card{width:100%}.video-entry>.button{margin-top:8px;font-size:10px;width:100%}
+@media(max-width:760px){.app-shell .topbar{flex-wrap:wrap;height:auto;min-height:85px}.topbar-right{gap:6px!important;margin-left:auto}.topbar-right .button{font-size:10px;padding:9px;min-height:40px}.account-button span{max-width:75px}.track,.table-header{grid-template-columns:22px minmax(0,1fr) 40px 35px;gap:4px!important}.track .quality,.table-header>span:nth-child(3){display:none}.table-header>span:nth-child(4){display:block!important;font-size:6px;letter-spacing:0}.track .download-song{grid-column:3}.track .track-actions{grid-column:4;flex-wrap:wrap}.track-actions .icon-button{min-width:30px;min-height:36px}.mobile-quality{display:block!important;font-size:8px!important;opacity:.8}.track-info .art{width:32px;height:32px}.track-info{gap:7px}.track-info strong{font-size:11px}.track-info small{font-size:9px}.track-info>span{gap:4px}.library-heading .collection-meta{font-size:9px;gap:5px}.orbit-choices button{font-size:12px!important}.orbit-choices button small{display:none}.orbit-choices{column-gap:10px}.own-media-dialog{padding:18px}.media-heading-actions{flex-wrap:wrap}}
+.orbit-theme{--text:color-mix(in srgb,var(--accent) 12%,#f5f5f5);--muted:color-mix(in srgb,var(--accent) 30%,#a0a0a0);--panel:color-mix(in srgb,var(--accent) 9%,#101010);--bg:#080808;color:var(--text)}
+.orbit-theme .dialog{color:var(--text);background:var(--panel);border-color:color-mix(in srgb,var(--accent) calc((.25) * 100%),transparent)}
+.orbit-theme input,.orbit-theme select,.orbit-theme textarea{accent-color:var(--accent);caret-color:var(--accent);color:var(--text)}
+.orbit-theme .form-label input,.orbit-theme .form-label select,.orbit-theme .search,.orbit-theme .upload-fields input{background:color-mix(in srgb,var(--accent) 5%,#101010);border-color:color-mix(in srgb,var(--accent) calc((.25) * 100%),transparent)}
+.orbit-theme ::selection{background:color-mix(in srgb,var(--accent) calc((.35) * 100%),transparent);color:var(--text)}
+.orbit-theme .muted,.orbit-theme .form-label,.orbit-theme .form-label>span{color:var(--muted)}
+.orbit-theme .app-shell .track-list{backdrop-filter:none;-webkit-backdrop-filter:none}
+.community-dialog{width:760px}.community-actions{display:flex;gap:8px;flex-wrap:wrap}.community-card .community-actions .button{margin:0}.community-songs{max-height:52dvh;overflow:auto;margin-top:16px}.community-song{display:flex;align-items:center;gap:5px;border-bottom:1px solid #ffffff15;padding:9px 0}.community-song-play{display:flex;align-items:center;gap:10px;min-width:0;flex:1;text-align:left}.community-song-play .art{width:34px;height:34px;flex-shrink:0}.community-song-play span{min-width:0}.community-song strong{display:block;font-weight:400;font-size:12px;overflow-wrap:anywhere}.community-song small{display:block;color:var(--muted);font-size:10px;margin-top:6px}.community-song [aria-pressed=true]{color:var(--accent)}.community-dialog>.search{margin-top:18px}.community-dialog .search input{width:100%}.community-dialog details{margin-top:20px}.stream-only{font-size:10px;color:var(--muted);white-space:nowrap}.provider-result>.button{font-size:10px;max-width:120px}.downloaded-audio-import{margin-top:22px;border-top:1px solid #ffffff18;padding-top:18px}
+@media(max-width:600px){.community-card{align-items:flex-start;flex-wrap:wrap}.community-card .community-actions{width:100%;padding-left:0}.community-songs{max-height:48dvh}.community-dialog .community-actions .button{font-size:10px;padding:10px 12px}}
+html,body{background:#080808}
+.orbit-theme[data-theme-ready=false]{visibility:hidden}
+.orbit-theme .launch-panel,
+.orbit-theme .launch-setting,
+.orbit-theme .media-library,
+.orbit-theme .media-heading,
+.orbit-theme .video-stage,
+.orbit-theme .video-card,
+.orbit-theme .file-settings,
+.orbit-theme .app-shell .topbar,
+.orbit-theme .app-shell .sidebar,
+.orbit-theme .app-shell .now-playing:not(.visualizing),
+.orbit-theme .app-shell .track-list,
+.orbit-theme .app-shell .recent-card,
+.orbit-theme .app-shell .search,
+.orbit-theme .search {
+ background:transparent;
+ backdrop-filter:none;
+ -webkit-backdrop-filter:none;
+}
+.orbit-theme input:not([type=range]):not([type=color]):not([type=checkbox]):not([type=radio]):not([type=file]),
+.orbit-theme .form-label select,
+.orbit-theme .launch-setting select,
+.orbit-theme textarea {
+ background:transparent;
+ backdrop-filter:none;
+ -webkit-backdrop-filter:none;
+ color:var(--text);
+}
+.orbit-theme select option {background:var(--panel);color:var(--text)}
+.orbit-theme .overlay{background:rgba(0,0,0,.4);backdrop-filter:none;-webkit-backdrop-filter:none}
+.orbit-theme .dialog,
+.orbit-theme .app-shell .dialog{background:rgba(8,8,8,.3);backdrop-filter:none;-webkit-backdrop-filter:none}
+.orbit-theme .upload-dialog .dialog-heading,
+.orbit-theme .upload-footer{background:rgba(8,8,8,.3)}
+.orbit-theme .player-bar,.orbit-theme .dialog{text-shadow:0 1px 4px #000b}
+.download-result-info{flex:1;min-width:0}.download-result-info strong{font-size:12px;overflow-wrap:anywhere}.download-result-info small{display:block;margin-top:7px;font-size:10px;color:var(--muted)}.download-result-info .media-error{color:#efb7a8}.provider-result>.button{flex-shrink:0;max-width:150px}
+
+/* Keep transport opaque while the surrounding library stays transparent. */
+.orbit-theme .app-shell .player-bar{background:color-mix(in srgb,var(--accent) 14%,#101010);backdrop-filter:none;-webkit-backdrop-filter:none}
+
+
+
+/* Public libraries and download searches stay readable over animated pages. */
+.orbit-theme .dialog.community-dialog,.orbit-theme .app-shell .dialog.community-dialog,
+.orbit-theme .dialog.provider-dialog,.orbit-theme .app-shell .dialog.provider-dialog{background:color-mix(in srgb,var(--accent) 9%,#101010);backdrop-filter:none;-webkit-backdrop-filter:none}
+.community-profile-photo{display:grid;place-items:center;width:46px;height:46px;flex:0 0 46px;overflow:hidden;border-radius:50%;background:color-mix(in srgb,var(--accent) 20%,#202020);border:1px solid color-mix(in srgb,var(--accent) 55%,#505050);color:color-mix(in srgb,var(--accent) 65%,white);font-size:15px;font-weight:600}
+.community-card .community-profile-photo img,.community-owner .community-profile-photo img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.community-owner{display:flex;align-items:center;gap:12px;margin:18px 0}.community-owner>div{min-width:0}.community-owner p{margin:5px 0 0}.community-dialog .button.secondary,.provider-dialog .button.secondary{color:color-mix(in srgb,var(--accent) 65%,white);border-color:color-mix(in srgb,var(--accent) 50%,#555);background:color-mix(in srgb,var(--accent) 10%,#171717)}
+
+/* Solid menu backdrop as well as solid panels; no animation behind either menu. */
+.orbit-theme .dialog.community-dialog,.orbit-theme .dialog.provider-dialog,
+.orbit-theme .app-shell .dialog.community-dialog,.orbit-theme .app-shell .dialog.provider-dialog{background:var(--panel)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+.orbit-theme .orbit-choices{grid-template-columns:repeat(2,minmax(0,1fr))!important;column-gap:16px}
+.orbit-theme .orbit-choices>button:nth-child(3),.orbit-theme .orbit-choices>button:nth-child(5){grid-column:1}
+.orbit-theme .orbit-choices>button:nth-child(4),.orbit-theme .orbit-choices>button:nth-child(6){grid-column:2}
+
+
+.orbit-theme .dialog.account-dialog,.orbit-theme .app-shell .dialog.account-dialog,.orbit-theme .song-menu-dialog{background:var(--panel)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+.orbit-theme .track,.orbit-theme .table-header{grid-template-columns:minmax(0,1fr) 125px 44px;gap:12px}
+.orbit-theme .track-info{padding-left:0}.song-menu-dialog>.button{display:flex;width:100%;margin:10px 0}.song-menu-dialog h2{overflow-wrap:anywhere;font-size:20px}
+.playlist-share-toggle{display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.5;margin:15px 0;color:var(--muted)}
+.community-user{padding:14px 0;border-bottom:1px solid var(--line)}.community-user>.community-owner{margin:0 0 10px}.community-rank{color:var(--accent);font-size:12px;min-width:18px}.community-user .community-card{padding-left:30px;border-bottom:0}.community-user .community-card+.community-card{border-top:1px solid var(--line)}
+.provider-dialog:has(.embedded-upload){width:760px}.provider-tabs .button{min-width:0}
+@media(max-width:760px){.orbit-theme .track,.orbit-theme .table-header{grid-template-columns:minmax(0,1fr) 36px;gap:8px!important}.orbit-theme .table-header>span:nth-child(2){display:none}.orbit-theme .track .track-actions{grid-column:2;flex-wrap:nowrap}.orbit-theme .track-info .art{width:40px;height:40px}.community-user .community-card{padding-left:0}}
+
+.orbit-theme .orbit-actions .button[aria-pressed=false]{background:transparent;box-shadow:none}.orbit-theme .orbit-actions .button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) calc((.22) * 100%),transparent);border-color:var(--accent)}
+
+/* Solid windows sit above a dimmed, animated page. */
+.orbit-theme .overlay:has(.provider-dialog),.orbit-theme .overlay:has(.account-dialog),.orbit-theme .overlay:has(.community-dialog),.orbit-theme .upload-overlay{background:rgba(0,0,0,.28)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+.orbit-theme .dialog.upload-dialog,.orbit-theme .app-shell .dialog.upload-dialog,.orbit-theme .upload-footer{background:var(--panel)!important}
+.search-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.search-section-heading small{color:var(--muted);font-size:11px}.user-audio-section{padding:12px 0 20px;border-bottom:1px solid var(--line)}.online-search-section{padding-top:20px}.provider-dialog h3{font-size:14px;font-weight:500}.user-audio-results{max-height:220px;overflow:auto;margin-top:12px}.user-audio-result{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;text-align:left;padding:8px 0;border-bottom:1px solid var(--line)}.user-audio-result .art{width:36px;height:36px;flex-shrink:0}.user-audio-result>span{flex:1;min-width:0}.user-audio-result strong{display:block;font-size:12px;overflow-wrap:anywhere}.user-audio-result small{display:block;color:var(--muted);font-size:10px;margin-top:5px}.user-audio-result>svg{color:var(--accent);flex-shrink:0}
+.orbit-theme .collection-meta{align-items:center;flex-wrap:wrap}.collection-sort{display:flex;align-items:center;margin-left:8px}.collection-sort select{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:36px;max-width:130px}
+.orbit-theme .queue-overlay{align-items:flex-end;padding:0;background:rgba(0,0,0,.28);backdrop-filter:none;-webkit-backdrop-filter:none}
+.orbit-theme .dialog.queue-dialog,.orbit-theme .app-shell .dialog.queue-dialog{width:760px;max-width:100%;max-height:80dvh;background:var(--panel)!important;border-radius:22px 22px 0 0;padding:24px 24px calc(24px + env(safe-area-inset-bottom));animation:queue-slide-up .26s ease-out;overscroll-behavior:contain}
+.queue-dialog:before{content:'';display:block;width:40px;height:4px;border-radius:4px;background:var(--muted);opacity:.55;margin:-12px auto 18px}.queue-dialog .queue-list{max-height:48dvh;overflow:auto}.provider-dialog .upload-dialog .upload-drop{margin-top:14px;padding:22px 16px}.provider-dialog .upload-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.provider-dialog .upload-footer{bottom:0;flex-wrap:wrap}.provider-dialog .upload-dialog .upload-footnote{margin-top:14px}
+@keyframes queue-slide-up{from{transform:translateY(100%)}to{transform:translateY(0)}}
+@media(max-width:600px){.provider-dialog .upload-fields{grid-template-columns:1fr}.provider-dialog .provider-query{gap:6px}.provider-dialog .provider-query>.button{padding:10px 12px}.provider-dialog .user-audio-results{max-height:180px}.collection-sort{margin-left:4px}.orbit-theme .dialog.queue-dialog{padding-inline:20px}}
+@media(prefers-reduced-motion:reduce){html:not([data-orbit-linux-motion="full"]) .orbit-theme .dialog.queue-dialog{animation:none}}
+
+.provider-dialog .upload-fields label,.provider-dialog .upload-fields input{min-width:0;width:100%}
+
+/* Leave the animated page fully visible outside solid text panels. */
+.orbit-theme .overlay:has(.provider-dialog),.orbit-theme .overlay:has(.account-dialog),.orbit-theme .overlay:has(.community-dialog),.orbit-theme .upload-overlay,.orbit-theme .queue-overlay{background:transparent!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+.queue-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}.queue-toolbar .button{min-height:40px}.queue-dialog .queue-list:empty{min-height:30px}.provider-dialog .user-audio-section{border-bottom:0;padding-bottom:0}
+
+.dialog-heading-actions{display:flex;align-items:center;gap:4px}
+
+.orbit-theme .overlay{background:transparent!important;backdrop-filter:none;-webkit-backdrop-filter:none}.orbit-theme .dialog,.orbit-theme .app-shell .dialog{background:var(--panel)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+/* Music dashboard, drawers, and anchored actions */
+.app-shell .sidebar{display:none}
+.app-shell main{margin-left:0}
+.music-dashboard{height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+.music-dashboard .topbar{flex:none}
+.music-dashboard .orbit-dashboard{flex:1;min-height:0;margin:0;align-content:center}
+.app-shell:has(.player-bar) .music-dashboard{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+.music-drawer{min-height:100dvh;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.orbit-popover-anchor,.track-actions{position:relative}
+.orbit-popover{position:absolute;top:100%;right:0;z-index:25;display:grid;min-width:max-content;padding:4px;background:color-mix(in srgb,var(--accent) 14%,#151515);border:1px solid #ffffff28;border-radius:10px;box-shadow:0 8px 22px #0006}
+.orbit-popover button{padding:8px 12px;min-height:36px;text-align:left;border-radius:6px;font-size:13px}
+.orbit-popover button:hover,.orbit-popover button:focus-visible{background:#ffffff15}
+.track:has(.orbit-popover){position:relative;z-index:2}
+.playlist-manager-row{display:flex;justify-content:space-between;align-items:center;margin-block:5px}
+.compact-add{display:grid;gap:6px;width:min(350px,90vw)}
+.community-add-overlay{z-index:90}
+.upload-dialog>.dialog-heading{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--accent) 13%,#151515);padding:8px;border-radius:10px}
+.art:not(.art-large).has-artwork .album-sleeve{width:100%;height:100%;inset:0;object-fit:cover}
+@media(max-width:760px){
+ .music-dashboard .orbit-dashboard{justify-content:center;gap:clamp(8px,3dvh,20px);padding:6px 18px}
+ .music-dashboard .orbit-hub{width:clamp(64px,24dvh,210px);height:clamp(64px,24dvh,210px)}
+ .music-dashboard .orbit-choices button{min-height:38px;font-size:clamp(12px,3.8vw,18px)}
+ .music-dashboard .orbit-actions{margin:10px 0 0}
+ .player-bar .mini-title .mobile-progress{position:static;height:3px;border-radius:99px;margin-top:3px}
+}
+.orbit-theme .app-shell{padding-bottom:0;min-height:100dvh}
+.orbit-theme .app-shell:has(.music-dashboard){height:100dvh;overflow:hidden}
+.music-dashboard .orbit-dashboard{max-height:100%;overflow:hidden}
+.music-dashboard .orbit-hub{max-width:35dvh;max-height:35dvh}
+.music-dashboard .topbar{position:relative;z-index:30}
+.art:not(.art-large).has-artwork .album-sleeve{z-index:0;filter:none;opacity:1}
+@media(max-width:760px){
+ .player-bar .mini-title .mobile-progress{display:block;max-width:100%}
+}
+@media(max-height:440px){
+ .music-dashboard .orb-column{display:none}
+}
+
+.orbit-theme {
+ --theme-text:color-mix(in srgb,var(--accent) 29%,#fff);
+ --theme-detail:color-mix(in srgb,var(--accent) 28%,#d5d3df);
+}
+.orbit-theme :is(.launch-panel h1,.launch-setting h2,.profile-popover button,.orbit-popover button,
+ .dialog-heading h2,.queue-list strong,.track-info strong,.library-heading h2,.mini-title strong,.now-info h2) {
+ color:var(--theme-text);
+}
+.orbit-theme :is(.launch-setting p,.launch-setting label,.launch-setting .button,.launch-setting input,
+ .appearance-footer,.queue-list small,.queue-list button>span:last-child,.track-info small,.collection-meta,
+ .collection-meta select,.table-header,.library-heading .eyebrow,.mini-title span,.now-info p,.now-caption,
+ .now-header>span,.provider-dialog .search input,.provider-dialog .search svg,.account-button,.orbit-back) {
+ color:var(--theme-detail);
+}
+.orbit-theme :is(.launch-setting input,.provider-dialog .search input)::placeholder {
+ color:var(--theme-detail);
+ opacity:1;
+}
+.orbit-theme :is(.queue-dialog,.provider-dialog,.now-header,.track-actions,.topbar-right) .icon-button {
+ color:var(--theme-detail);
+}
+
+.download-queue-button{position:relative}
+.download-queue-button small{position:absolute;top:0;right:0;min-width:15px;padding:1px 3px;border-radius:999px;background:var(--theme-detail);color:#171717;font-size:9px;font-weight:700}
+
+.orbit-theme .upload-flow {
+ display:flex;
+ flex-direction:column;
+ overflow:hidden;
+ padding:0;
+}
+.orbit-theme .upload-flow>.upload-heading {
+ position:relative;
+ top:auto;
+ flex:none;
+ margin:0;
+ padding:14px 20px;
+ border-radius:0;
+ background:var(--panel);
+}
+.upload-flow .upload-heading .icon-button { min-width:44px; min-height:44px; color:var(--theme-detail) }
+.upload-flow .upload-body {
+ min-height:0;
+ overflow:auto;
+ overscroll-behavior:contain;
+ padding:14px 20px 20px;
+}
+.upload-flow .upload-body>.muted { margin:0; font-size:14px }
+.upload-flow .upload-drop { margin:16px 0; min-height:140px }
+.orbit-theme .upload-flow :is(.upload-drop strong,.upload-fields input,.upload-item-header strong) { color:var(--theme-text) }
+.orbit-theme .upload-flow :is(.muted,.upload-drop span,.upload-drop small,.upload-fields label,.upload-footnote,.upload-footer>span,.upload-item-header small) { color:var(--theme-detail) }
+.upload-flow :is(.upload-drop span,.upload-drop small,.upload-footnote,.upload-footer>span) { font-size:12px }
+.upload-flow>.upload-footer { position:static; flex:none; margin:0; padding:12px 20px; flex-wrap:wrap }
+@media(max-width:760px) {
+ .orbit-theme .upload-flow>.upload-heading { padding-top:calc(12px + env(safe-area-inset-top)) }
+ .upload-flow .upload-body { padding-bottom:calc(20px + env(safe-area-inset-bottom)) }
+ .upload-flow>.upload-footer { padding-bottom:calc(12px + env(safe-area-inset-bottom)) }
+ .upload-flow:has(.upload-footer) .upload-body { padding-bottom:20px }
+ .upload-flow .upload-fields input { font-size:16px }
+}
+
+.orbit-theme{touch-action:pan-x pan-y}
+
+.music-dashboard .orbit-menu{width:min(100%,480px)}
+.music-dashboard .orbit-choices button{min-height:clamp(48px,8dvh,72px);font-size:clamp(17px,2.3vw,25px);padding:10px 16px}
+@media(max-width:760px){
+ .music-dashboard .orbit-choices button{font-size:clamp(14px,4.3vw,20px);padding:9px 10px}
+}
+
+@media(max-width:760px){
+ .orbit-theme .player-bar{height:calc(50px + env(safe-area-inset-bottom));padding:3px 12px calc(3px + env(safe-area-inset-bottom))}
+ .player-bar .mini-track{gap:8px}
+ .player-bar .mini-track .art{width:34px;height:34px}
+ .player-bar .mobile-controls .icon-button{width:42px;height:44px;min-height:44px}
+ .player-bar .mini-title .mobile-progress{height:2px;margin-top:2px}
+ .app-shell:has(.player-bar) :is(.music-dashboard,.music-drawer){padding-bottom:calc(50px + env(safe-area-inset-bottom))}
+}
+
+.music-dashboard .orbit-choices button{min-height:clamp(26px,4dvh,36px);padding:5px 12px;font-size:clamp(15px,2vw,21px)}
+@media(max-width:760px){
+ .music-dashboard .orbit-choices button{min-height:clamp(26px,4dvh,36px);padding:4px 8px;font-size:clamp(13px,3.8vw,18px)}
+}
+.orbit-theme[data-black="true"]{
+ --accent:#a8a8a8!important;
+ --launch-accent:#a8a8a8!important;
+ --theme-text:#eeeeee;
+ --theme-detail:#bcbcbc;
+ --text:#eeeeee;
+ --muted:#bcbcbc;
+ --panel:#111111;
+ --bg:#000000;
+ background:#000000;
+}
+.orbit-theme[data-black="true"] :is(.launch-setting,.orbit-popover,.player-bar){background:#111111!important;border-color:#333333}
+.orbit-theme[data-black="true"] :is(.button,.icon-button,.orbit-back,.orbit-choices button){color:#dedede}
+.orbit-theme[data-black="true"] :is(.orbit-choices button,.button,.search,.form-label input,.upload-fields input){border-color:#444444}
+.orbit-theme[data-black="true"] :is(.button.primary,.play-main){background:#292929;color:#ffffff;border-color:#777777;box-shadow:none}
+.orbit-theme[data-black="true"] :is(.icon-button.active,.button[aria-pressed="true"]){color:#ffffff;background:#383838}
+.orbit-theme[data-black="true"] .track.selected{background:#ffffff12}
+.orbit-theme[data-black="true"] :is(.mini-title strong,.track-info strong,.queue-list strong,.now-info h2){color:#eeeeee}
+.orbit-theme[data-black="true"] .mobile-progress{background:#bcbcbc;box-shadow:none}
+
+.orbit-theme .music-dashboard .orbit-choices{grid-auto-rows:38px;align-items:stretch}
+.orbit-theme .music-dashboard .orbit-choices>button{height:38px;min-height:38px;max-height:38px;width:100%;box-sizing:border-box;padding:4px 10px;font-size:clamp(13px,3.8vw,18px);margin:0}
+@media(max-width:760px){
+ .music-dashboard .orbit-dashboard{justify-content:space-evenly;gap:0;padding-block:16px}
+ .music-dashboard .orb-column,.music-dashboard .orbit-menu{flex:none}
+ .music-dashboard .orbit-menu{padding-left:0}
+}
+
+@media(max-width:760px){
+ .player-bar .mini-title{gap:4px}
+ .player-bar .mini-title strong{position:relative;top:3px}
+}
+.managed-user{padding:14px 0;border-bottom:1px solid #ffffff22}
+.managed-user>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.managed-user>div+div{margin-top:10px}
+.managed-user img{width:32px;height:32px;object-fit:cover;border-radius:50%}
+.managed-user small{color:var(--theme-detail);margin-left:auto}
+.managed-user .button{font-size:13px;padding:10px 12px}
+.orbit-theme .anchored-action-menu{position:fixed;right:auto;z-index:100;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;min-width:160px;box-sizing:border-box}
+.anchored-action-menu button{touch-action:manipulation;min-height:44px;white-space:normal;color:var(--theme-text)}
+.user-settings>summary{font-size:24px;cursor:pointer;min-height:44px;line-height:44px;color:var(--theme-text)}
+.reset-link{width:100%}
+.password-reset-overlay{z-index:150}
+.album-search-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}
+.album-search-toolbar strong{flex:1;min-width:120px;color:var(--theme-text)}

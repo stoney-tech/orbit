@@ -1,0 +1,432 @@
+{
+  "electronZipSha256": "616efc1ae4784af1a4f3f0e8774e73e7030e7bd1708da9d09bcf543dfa499beb",
+  "electronFiles": [
+    {
+      "upstream": "LICENSE",
+      "installedName": "LICENSE.electron.txt",
+      "mode": 420
+    },
+    {
+      "upstream": "LICENSES.chromium.html",
+      "installedName": "LICENSES.chromium.html",
+      "mode": 420
+    },
+    {
+      "upstream": "chrome-sandbox",
+      "installedName": "chrome-sandbox",
+      "mode": 493
+    },
+    {
+      "upstream": "chrome_100_percent.pak",
+      "installedName": "chrome_100_percent.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "chrome_200_percent.pak",
+      "installedName": "chrome_200_percent.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "chrome_crashpad_handler",
+      "installedName": "chrome_crashpad_handler",
+      "mode": 493
+    },
+    {
+      "upstream": "icudtl.dat",
+      "installedName": "icudtl.dat",
+      "mode": 420
+    },
+    {
+      "upstream": "libffmpeg.so",
+      "installedName": "libffmpeg.so",
+      "mode": 493
+    },
+    {
+      "upstream": "libvk_swiftshader.so",
+      "installedName": "libvk_swiftshader.so",
+      "mode": 493
+    },
+    {
+      "upstream": "libvulkan.so.1",
+      "installedName": "libvulkan.so.1",
+      "mode": 493
+    },
+    {
+      "upstream": "locales/af.pak",
+      "installedName": "locales/af.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/am.pak",
+      "installedName": "locales/am.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ar.pak",
+      "installedName": "locales/ar.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/bg.pak",
+      "installedName": "locales/bg.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/bn.pak",
+      "installedName": "locales/bn.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ca.pak",
+      "installedName": "locales/ca.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/cs.pak",
+      "installedName": "locales/cs.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/da.pak",
+      "installedName": "locales/da.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/de.pak",
+      "installedName": "locales/de.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/el.pak",
+      "installedName": "locales/el.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/en-GB.pak",
+      "installedName": "locales/en-GB.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/en-US.pak",
+      "installedName": "locales/en-US.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/es-419.pak",
+      "installedName": "locales/es-419.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/es.pak",
+      "installedName": "locales/es.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/et.pak",
+      "installedName": "locales/et.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/fa.pak",
+      "installedName": "locales/fa.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/fi.pak",
+      "installedName": "locales/fi.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/fil.pak",
+      "installedName": "locales/fil.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/fr.pak",
+      "installedName": "locales/fr.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/gu.pak",
+      "installedName": "locales/gu.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/he.pak",
+      "installedName": "locales/he.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/hi.pak",
+      "installedName": "locales/hi.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/hr.pak",
+      "installedName": "locales/hr.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/hu.pak",
+      "installedName": "locales/hu.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/id.pak",
+      "installedName": "locales/id.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/it.pak",
+      "installedName": "locales/it.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ja.pak",
+      "installedName": "locales/ja.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/kn.pak",
+      "installedName": "locales/kn.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ko.pak",
+      "installedName": "locales/ko.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/lt.pak",
+      "installedName": "locales/lt.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/lv.pak",
+      "installedName": "locales/lv.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ml.pak",
+      "installedName": "locales/ml.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/mr.pak",
+      "installedName": "locales/mr.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ms.pak",
+      "installedName": "locales/ms.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/nb.pak",
+      "installedName": "locales/nb.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/nl.pak",
+      "installedName": "locales/nl.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/pl.pak",
+      "installedName": "locales/pl.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/pt-BR.pak",
+      "installedName": "locales/pt-BR.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/pt-PT.pak",
+      "installedName": "locales/pt-PT.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ro.pak",
+      "installedName": "locales/ro.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ru.pak",
+      "installedName": "locales/ru.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/sk.pak",
+      "installedName": "locales/sk.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/sl.pak",
+      "installedName": "locales/sl.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/sr.pak",
+      "installedName": "locales/sr.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/sv.pak",
+      "installedName": "locales/sv.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/sw.pak",
+      "installedName": "locales/sw.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ta.pak",
+      "installedName": "locales/ta.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/te.pak",
+      "installedName": "locales/te.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/th.pak",
+      "installedName": "locales/th.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/tr.pak",
+      "installedName": "locales/tr.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/uk.pak",
+      "installedName": "locales/uk.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/ur.pak",
+      "installedName": "locales/ur.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/vi.pak",
+      "installedName": "locales/vi.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/zh-CN.pak",
+      "installedName": "locales/zh-CN.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "locales/zh-TW.pak",
+      "installedName": "locales/zh-TW.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "electron",
+      "installedName": "orbit-media-linux",
+      "mode": 493
+    },
+    {
+      "upstream": "resources.pak",
+      "installedName": "resources.pak",
+      "mode": 420
+    },
+    {
+      "upstream": "snapshot_blob.bin",
+      "installedName": "snapshot_blob.bin",
+      "mode": 420
+    },
+    {
+      "upstream": "v8_context_snapshot.bin",
+      "installedName": "v8_context_snapshot.bin",
+      "mode": 420
+    },
+    {
+      "upstream": "vk_swiftshader_icd.json",
+      "installedName": "vk_swiftshader_icd.json",
+      "mode": 420
+    }
+  ],
+  "appFiles": [
+    {
+      "path": "icon.png",
+      "sha256": "6efc565ccdfa76667cd8ad4038100db7c5f67f4a2be7658c5cf65c5525c82ec5",
+      "mode": 384
+    },
+    {
+      "path": "resources/app.asar",
+      "sha256": "2f8969a29bc83c9e4915cfbb709cc76d35509ba83234219301210e53b8c0ab64",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/autostream.py",
+      "sha256": "f17eff94f84d5cf8b90f1dc95ac741cf0dcb501934679b357ccd46a0ba8d9cfa",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/mpv/orbit-controls.lua",
+      "sha256": "e1cb646b80775349f0c945347045a9485e07c52ace33b3672dd00cb3300983df",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/norbits_adapters.py",
+      "sha256": "7e481ffc87ea107788b03b115e94832a743cddf936610d9a5b9c0ea2434dd715",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/norbits_cache.py",
+      "sha256": "8a603cff9bd4fd943d10d3892fa8cb5f7ab49f03dc2da1f6ae64a884d648d8c6",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/norbits_magnet.py",
+      "sha256": "598d07f9871349dced4a5f0a88c69cdb3fd280e8578f5c521ffc33168227bc5c",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/norbits_orion.py",
+      "sha256": "90cbb989b15625bb192bcb21e94fec1182d1d564d55a31c407a2540b8b656382",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/norbits_torbox.py",
+      "sha256": "d6a92d561fe078622b5589330b6aa1f8cb6a0387bc0eb85790111e3e8cb02fcf",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/norbits_torbox_search.py",
+      "sha256": "b9c78c5c4e26cf0b9e14027c219c783050c1e0585283191d7c693c570a125981",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/norbits_torrent_search.py",
+      "sha256": "793d526fd73712f5f52801bac51d47c7370c11a5d652bb6108d2b0feeb2f3fa5",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/orbit_orion_secret.py",
+      "sha256": "2fb9c48eca10dce41ed12bee5e098caf7010ae5d3e33913cf67f5ec36ab97f8c",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/orbit_secret.py",
+      "sha256": "623350994c12c3c25e35a479dbb69560844fca3075664f63d86510a7152c5018",
+      "mode": 420
+    },
+    {
+      "path": "resources/app.asar.unpacked/norbits/orbit_torrent.py",
+      "sha256": "107767e0d024abedcd87151583fb3dd48d821595709e0a6cca4bd021ddc9aec3",
+      "mode": 420
+    },
+    {
+      "path": "resources/orbit_blender_discovery.py",
+      "sha256": "98f166260a6803f4d4edfcf7ac1be90baf180602347812963d7fce72a48f29ba",
+      "mode": 420
+    }
+  ]
+}

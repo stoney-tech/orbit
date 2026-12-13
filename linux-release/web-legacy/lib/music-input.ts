@@ -1,0 +1,5 @@
+export function parseMusicInput(query:string):{provider:'youtube';id?:string;url?:string}|null{
+ const candidate=/^(?:https?:\/\/|www\.|(?:music\.|m\.)?youtube\.com\/|youtu\.be\/|[\w.-]+\.[a-z]{2,}\/)/i.test(query);if(!candidate)return null;let url:URL;try{url=new URL(/^https?:\/\//i.test(query)?query:'https://'+query);}catch{throw Error('Paste a valid YouTube song URL.');}if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.port)throw Error('Use a public YouTube song URL.');
+ const host=url.hostname.toLowerCase();if(host==='youtu.be'||['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(host)){const parts=url.pathname.split('/').filter(Boolean),id=host==='youtu.be'?parts[0]:url.pathname==='/watch'?url.searchParams.get('v'):['shorts','live','embed'].includes(parts[0])?parts[1]:'';if(!id||!/^[-\w]{11}$/.test(id))throw Error('Paste an individual YouTube song/video URL, not a channel or playlist.');return {provider:'youtube',id,url:'https://www.youtube.com/watch?v='+id};}
+ throw Error('Only YouTube song URLs are supported.');
+}

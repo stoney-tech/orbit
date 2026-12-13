@@ -1,0 +1,516 @@
+/* Linux desktop controls use the same theme-aware glass as the title actions. */
+body[data-platform="linux"] .native-root {
+ --orbit-control-glass:linear-gradient(135deg,color-mix(in srgb,var(--accent) 29%,#35405c99),#171724b8 72%,color-mix(in srgb,var(--accent) 14%,#151523b5));
+ --orbit-control-edge:color-mix(in srgb,var(--accent) 40%,#ffffff40);
+ --orbit-control-active:linear-gradient(135deg,color-mix(in srgb,var(--accent) 52%,#e6eaff55),color-mix(in srgb,var(--accent) 26%,#171724c7));
+ --orbit-control-shadow:inset 0 1px 0 #ffffff55,inset 0 -1px 0 #ffffff0c,0 8px 24px #0003;
+}
+body[data-platform="linux"] .native-root :is(
+ .center-home button,
+ .center-settings button,
+ .center-catalog button:not(.center-poster),
+ .music-desktop button:not(.orbit-back):not(.orbit-hub):not(.track)
+) {
+ background:var(--orbit-control-glass);
+ border:1px solid var(--orbit-control-edge);
+ box-shadow:var(--orbit-control-shadow);
+ backdrop-filter:blur(24px) saturate(1.3);
+ -webkit-backdrop-filter:blur(24px) saturate(1.3);
+ transition:background .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+body[data-platform="linux"] .native-root :is(
+ .center-home button,
+ .center-settings button,
+ .center-catalog button:not(.center-poster),
+ .music-desktop button:not(.orbit-back):not(.orbit-hub):not(.track)
+):is(:hover,[aria-current="page"],[aria-pressed="true"],.active,.chosen) {
+ background:var(--orbit-control-active);
+ border-color:color-mix(in srgb,var(--accent) 65%,#ffffff80);
+}
+body[data-platform="linux"] .native-root :is(
+ .center-home button,
+ .center-settings button,
+ .center-catalog button:not(.center-poster),
+ .music-desktop button:not(.orbit-back):not(.orbit-hub):not(.track)
+):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+body[data-platform="linux"] .native-root .center-catalog .catalog-header {
+ border-block:0;
+ border-inline-start:0;
+ box-shadow:none;
+}
+body[data-platform="linux"] .native-root .center-catalog .catalog-header button {
+ justify-content:center;
+ text-align:center;
+}
+@media(prefers-reduced-motion:reduce) {html:not([data-orbit-linux-motion="full"]) body[data-platform="linux"] .native-root :is(.center-home,html:not([data-orbit-linux-motion="full"]) .center-settings,html:not([data-orbit-linux-motion="full"]) .center-catalog,html:not([data-orbit-linux-motion="full"]) .music-desktop) button{ transition:none; }
+}
+body[data-platform="linux"] .native-root .music-desktop .orbit-choices { row-gap:8px; }
+
+/* Give the Home orb room to turn and stagger the middle tile outward. */
+body[data-platform="linux"] .native-root .center-home {
+ grid-template-columns:minmax(240px,1fr) minmax(250px,420px);
+ padding-inline:clamp(28px,5vw,76px);
+ box-sizing:border-box;
+}
+body[data-platform="linux"] .native-root .center-launcher-orb {
+ width:min(100%,600px,65dvh);
+}
+body[data-platform="linux"] .native-root .center-launcher-tiles {
+ margin-right:clamp(32px,5vw,70px);
+}
+body[data-platform="linux"] .native-root .center-launcher-tiles button:nth-child(2) {
+ transform:translateX(clamp(24px,4vw,60px));
+}
+@media(max-width:650px) {
+ body[data-platform="linux"] .native-root .center-home { grid-template-columns:1fr; padding-inline:24px; }
+ body[data-platform="linux"] .native-root .center-launcher-orb { width:min(72vw,330px,38dvh); }
+ body[data-platform="linux"] .native-root .center-launcher-tiles { width:min(100%,420px); justify-self:center; margin-right:30px; }
+ body[data-platform="linux"] .native-root .center-launcher-tiles button:nth-child(2) { transform:translateX(30px); }
+}
+/* Rounded, centered controls outside the movie and series screens. */
+body[data-platform="linux"] .native-root :is(
+ .center-home button,
+ .center-settings button,
+ .music-desktop button:not(.orbit-back):not(.orbit-hub):not(.track)
+) {
+ border-radius:999px;
+ text-align:center;
+ justify-content:center;
+}
+body[data-platform="linux"] .native-root .center-launcher-tiles { row-gap:clamp(40px,12vw,170px); }
+body[data-platform="linux"] .native-root .center-launcher-tiles button { position:relative; }
+body[data-platform="linux"] .native-root .center-launcher-tiles button > svg { position:absolute; left:24px; }
+@media(max-width:650px) {
+ body[data-platform="linux"] .native-root .center-launcher-tiles { row-gap:clamp(24px,6vh,45px); }
+}
+/* Match the Music dashboard to the Home launcher on Linux. */
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard { position:relative; }
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-dashboard {
+ position:absolute;
+ inset:0;
+ box-sizing:border-box;
+ width:100%;
+ max-width:1500px;
+ max-height:none;
+ min-height:0;
+ margin:auto;
+ padding:32px clamp(28px,5vw,76px) 60px;
+ display:grid;
+ grid-template-columns:minmax(240px,1fr) minmax(250px,420px);
+ align-items:center;
+ align-content:center;
+ gap:clamp(22px,5vw,84px);
+ overflow:auto;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orb-column {
+ display:flex;
+ width:100%;
+ justify-content:center;
+ align-items:center;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-hub {
+ width:min(100%,600px,65dvh);
+ height:auto;
+ aspect-ratio:1;
+ max-width:none;
+ max-height:none;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-menu {
+ box-sizing:border-box;
+ width:auto;
+ max-width:none;
+ min-width:0;
+ padding:0;
+ margin-right:clamp(32px,5vw,70px);
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices {
+ grid-template-columns:minmax(0,1fr)!important;
+ grid-auto-rows:auto;
+ row-gap:clamp(14px,4vh,42px);
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices > button {
+ position:relative;
+ grid-column:1!important;
+ width:100%;
+ height:clamp(52px,8vh,72px);
+ min-height:0;
+ max-height:none;
+ padding:10px 42px;
+ font-size:clamp(18px,2.3vw,28px);
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices > button:nth-child(even) {
+ transform:translateX(clamp(24px,4vw,60px));
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices > button > svg:first-child {
+ position:absolute;
+ left:24px;
+ width:20px;
+ height:20px;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices > button > small {
+ position:absolute;
+ right:24px;
+ margin:0;
+}
+@media(max-width:650px) {
+ body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-dashboard {
+  grid-template-columns:1fr;
+  padding:80px 24px 24px;
+  align-content:start;
+  gap:18px;
+ }
+ body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orb-column { display:flex; }
+ body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-hub { width:min(72vw,330px,30dvh); }
+ body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-menu { width:min(100%,420px); justify-self:center; margin-right:30px; }
+ body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices { row-gap:12px; }
+ body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices > button:nth-child(even) { transform:translateX(30px); }
+}
+/* Curve the Music choices around the orb: outer, middle, widest, middle, outer. */
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-menu {
+ margin-right:clamp(64px,8vw,110px);
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices > button:nth-child(3) {
+ transform:translateX(clamp(48px,8vw,110px));
+}
+@media(max-width:650px) {
+ body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-menu { margin-right:60px; }
+ body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices > button:nth-child(3) { transform:translateX(60px); }
+}
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices > button:is(:nth-child(1),:nth-child(5)) { transform:none; }
+/* Music library rows use the same quiet, divided layout as the episode list. */
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-list {
+ padding:8px 16px;
+ border:1px solid var(--center-glass-edge);
+ border-radius:18px;
+ background:var(--center-glass);
+ box-shadow:var(--center-glass-shadow);
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer :is(.track,.table-header) {
+ display:grid;
+ grid-template-columns:minmax(0,1fr) minmax(150px,190px) auto;
+ align-items:center;
+ column-gap:16px;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track {
+ min-height:78px;
+ padding:10px 0;
+ border:0;
+ border-radius:0;
+ background:transparent;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track + .track {
+ border-top:1px solid var(--center-glass-edge);
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track.selected {
+ background:color-mix(in srgb,var(--accent) 12%,transparent);
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info {
+ display:flex;
+ align-items:center;
+ justify-content:flex-start;
+ text-align:left;
+ gap:16px;
+ min-width:0;
+ width:100%;
+ padding:0;
+ background:transparent;
+ border:0;
+ border-radius:10px;
+ box-shadow:none;
+ backdrop-filter:none;
+ -webkit-backdrop-filter:none;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info .art {
+ width:56px;
+ height:56px;
+ flex:0 0 56px;
+ border-radius:9px;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info > span {
+ min-width:0;
+ text-align:left;
+ align-items:flex-start;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info strong,
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info small {
+ max-width:100%;
+ overflow:hidden;
+ text-overflow:ellipsis;
+ white-space:nowrap;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info .mobile-quality { display:none!important; }
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track .quality {
+ display:block;
+ text-align:right;
+ white-space:nowrap;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-actions { grid-column:auto; justify-content:flex-end; }
+@media(max-width:760px) {
+ body[data-platform="linux"] .native-root .music-desktop .music-drawer :is(.track,.table-header) {
+  grid-template-columns:minmax(0,1fr) minmax(105px,auto) auto;
+  column-gap:8px!important;
+ }
+ body[data-platform="linux"] .native-root .music-desktop .music-drawer .table-header > span:nth-child(2) { display:block; text-align:right; }
+ body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info .art { width:44px; height:44px; flex-basis:44px; }
+ body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info { gap:9px; }
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer button.track-info {
+ justify-content:flex-start!important;
+ text-align:left!important;
+ background:transparent!important;
+ border:0!important;
+ box-shadow:none!important;
+ backdrop-filter:none!important;
+ -webkit-backdrop-filter:none!important;
+}
+/* Larger, couch-readable song rows and a quiet options control. */
+body[data-platform="linux"] .native-root .music-desktop .music-drawer :is(.track,.table-header) {
+ grid-template-columns:minmax(0,1fr) minmax(215px,260px) auto;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track { min-height:92px; }
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info strong { font-size:clamp(17px,1.5vw,22px); line-height:1.3; }
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info small { font-size:clamp(14px,1.15vw,18px); line-height:1.35; }
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track .quality { font-size:clamp(14px,1.1vw,18px); }
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .table-header { font-size:clamp(11px,.9vw,14px); }
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-actions > button.icon-button {
+ background:transparent!important;
+ border:0!important;
+ box-shadow:none!important;
+ backdrop-filter:none!important;
+ -webkit-backdrop-filter:none!important;
+}
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-actions > button.icon-button:hover { color:var(--accent); }
+@media(max-width:760px) {
+ body[data-platform="linux"] .native-root .music-desktop .music-drawer :is(.track,.table-header) { grid-template-columns:minmax(0,1fr) minmax(105px,auto) auto; }
+ body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info strong { font-size:16px; }
+ body[data-platform="linux"] .native-root .music-desktop .music-drawer .track-info small,
+ body[data-platform="linux"] .native-root .music-desktop .music-drawer .track .quality { font-size:12px; }
+}
+
+/* Expand the fullscreen interfaces on large displays; the Stream library keeps its own layout. */
+@media (min-width:1400px) and (min-height:700px) {
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .center-home,
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .music-dashboard .orbit-dashboard {
+  width:100%; max-width:none; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:clamp(32px,3vw,160px); padding-inline:clamp(40px,5vw,240px);
+ }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .center-launcher-orb,
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .music-dashboard .orbit-hub { width:min(76%,60dvh,1200px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .center-launcher-tiles,
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .music-dashboard .orbit-menu { width:min(76%,900px); justify-self:center; margin-right:clamp(36px,3vw,150px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .center-launcher-tiles { row-gap:clamp(50px,9vh,260px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .center-launcher-tiles button,
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .music-dashboard .orbit-choices > button { min-height:clamp(72px,6.5vh,160px); height:auto; font-size:clamp(24px,1.65vw,60px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .music-dashboard .orbit-choices { row-gap:clamp(18px,3vh,85px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .center-launcher-tiles button > svg,
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .music-dashboard .orbit-choices > button > svg:first-child { width:clamp(27px,1.6vw,66px); height:clamp(27px,1.6vw,66px); left:clamp(24px,1.5vw,70px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .center-settings { width:90vw; max-width:none; font-size:clamp(16px,1vw,36px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .center-settings :is(button,input,select) { font-size:inherit; }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .center-settings .settings-tabs { gap:clamp(6px,.5vw,22px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-drawer .track { min-height:clamp(92px,6vh,170px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-drawer .track-info strong { font-size:clamp(22px,1.2vw,44px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-drawer .track-info small,
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-drawer .track .quality { font-size:clamp(18px,.95vw,34px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-drawer .track-info .art { width:clamp(56px,4vw,150px); height:clamp(56px,4vw,150px); flex-basis:clamp(56px,4vw,150px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-drawer :is(.track,.table-header) { grid-template-columns:minmax(0,1fr) minmax(200px,18vw) auto; }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .now-content,
+ body[data-platform="linux"] .native-root .music-desktop .now-playing:fullscreen .now-content { max-width:none; width:min(48vw,48vh,1400px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .now-header,
+ body[data-platform="linux"] .native-root .music-desktop .now-playing:fullscreen .now-header { max-width:none; width:min(90vw,3000px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .large-transport,
+ body[data-platform="linux"] .native-root .music-desktop .now-playing:fullscreen .large-transport { gap:clamp(25px,3vw,100px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .large-transport .icon-button,
+ body[data-platform="linux"] .native-root .music-desktop .now-playing:fullscreen .large-transport .icon-button { min-width:clamp(48px,4vw,140px); min-height:clamp(48px,4vw,140px); }
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop .large-transport svg,
+ body[data-platform="linux"] .native-root .music-desktop .now-playing:fullscreen .large-transport svg { width:clamp(24px,2vw,70px); height:clamp(24px,2vw,70px); }
+}
+@media (min-width:1400px) and (min-height:700px) {
+ body[data-platform="linux"] .native-root[data-fullscreen="true"] .music-desktop :is(main.music-dashboard,main.music-drawer) { max-width:none; width:100%; margin-left:0; }
+}
+
+/* Couch-sized catalog with a compact rail that expands on hover or focus. */
+body[data-platform="linux"] .native-root .center-catalog { --catalog-rail-expanded:clamp(210px,17vw,430px); }
+body[data-platform="linux"] .native-root .center-catalog .catalog-header {
+ width:var(--catalog-rail-expanded); transform:translateX(calc(-100% + var(--catalog-rail-width)));
+ transition:transform .22s ease; overflow:visible; padding-inline:8px;
+}
+body[data-platform="linux"] .native-root .center-catalog .catalog-header:is(:hover,:focus-within) { transform:translateX(0); }
+body[data-platform="linux"] .native-root .center-catalog .catalog-header :is(.catalog-search-button,.center-tabs button) {
+ flex-direction:row-reverse; justify-content:flex-start; gap:clamp(12px,1vw,28px);
+ min-height:clamp(42px,4.3vh,100px); padding-inline:clamp(12px,1.2vw,34px);
+ font-size:clamp(14px,1vw,34px); white-space:nowrap;
+}
+body[data-platform="linux"] .native-root .center-catalog .catalog-header :is(.catalog-search-button,.center-tabs button) svg {
+ flex:none; width:clamp(21px,1.5vw,50px); height:clamp(21px,1.5vw,50px);
+}
+body[data-platform="linux"] .native-root .center-catalog .catalog-search-popover { left:calc(100% + 10px); }
+body[data-platform="linux"] .native-root :is(.center-catalog,.center-details) .center-row { position:relative; margin-top:clamp(20px,2.2vh,60px); }
+body[data-platform="linux"] .native-root :is(.center-catalog,.center-details) .center-strip {
+ grid-auto-columns:clamp(120px,calc(29.63dvh - 160px),760px); gap:clamp(12px,1vw,48px);
+ padding:clamp(5px,.6vh,20px) clamp(6px,.5vw,24px) clamp(12px,1vh,30px);
+}
+body[data-platform="linux"] .native-root :is(.center-catalog,.center-details) .center-row h2 { font-size:clamp(18px,1.35vw,48px); margin:0 0 clamp(8px,1vh,30px); }
+body[data-platform="linux"] .native-root :is(.center-catalog,.center-details) .center-poster strong { font-size:clamp(15px,1.1vw,40px); }
+body[data-platform="linux"] .native-root :is(.center-catalog,.center-details) .center-poster small { font-size:clamp(13px,.85vw,30px); }
+body[data-platform="linux"] .native-root :is(.center-catalog,.center-details) .catalog-row-artwork { position:relative; }
+body[data-platform="linux"] .native-root :is(.center-catalog,.center-details) .catalog-side-arrow {
+ position:absolute; z-index:3; top:var(--catalog-arrow-top,50%); transform:translateY(-50%);
+ display:grid; place-items:center; width:clamp(38px,3vw,105px); height:clamp(56px,5vw,150px); padding:0;
+ color:white; background:transparent!important; border:0!important; box-shadow:none!important; backdrop-filter:none!important;
+ filter:drop-shadow(0 2px 5px #000); border-radius:0;
+}
+body[data-platform="linux"] .native-root :is(.center-catalog,.center-details) .catalog-side-arrow svg { width:70%; height:70%; stroke-width:2.4; }
+body[data-platform="linux"] .native-root :is(.center-catalog,.center-details) .catalog-side-arrow:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; }
+.catalog-side-arrow-left { left:0; } .catalog-side-arrow-right { right:0; }
+.catalog-categories-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr)); gap:clamp(12px,1vw,40px); }
+.catalog-categories-grid button { min-height:clamp(80px,12vh,260px); font-size:clamp(18px,1.3vw,48px); border-radius:18px; }
+.catalog-categories-back { display:inline-flex; align-items:center; gap:8px; margin-block:12px; }
+.catalog-categories .catalog-search-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,clamp(120px,calc(29.63dvh - 160px),760px)),1fr)); }
+
+/* Title actions stay accessible while the episode panel covers the details on the right. */
+body[data-platform="linux"] .native-root .center-details {
+ --detail-actions-width:clamp(160px,15vw,550px); --detail-page-pad:clamp(24px,3vw,130px);
+ max-width:none; width:100%; box-sizing:border-box; padding:clamp(22px,3vh,90px) var(--detail-page-pad) 80px;
+}
+body[data-platform="linux"] .native-root .center-details .catalog-detail-back {
+ display:inline-flex; align-items:center; gap:.5em; padding:.5em .8em; font-size:clamp(16px,1.05vw,38px);
+ border:0; background:transparent; border-radius:999px;
+}
+body[data-platform="linux"] .native-root .center-details .center-detail-hero {
+ grid-template-columns:var(--detail-actions-width) minmax(0,1fr) minmax(170px,20vw);
+ align-items:center; gap:clamp(20px,2.5vw,100px); min-height:min(52vh,1300px);
+}
+body[data-platform="linux"] .native-root .center-details .catalog-detail-actions { align-self:center; }
+body[data-platform="linux"] .native-root .center-details .catalog-detail-actions button {
+ min-height:clamp(48px,5vh,130px); font-size:clamp(16px,1.05vw,38px);
+}
+body[data-platform="linux"] .native-root .center-details .catalog-detail-copy h1 { font-size:clamp(32px,3.2vw,110px); }
+body[data-platform="linux"] .native-root .center-details .catalog-detail-copy p { font-size:clamp(15px,1.05vw,38px); }
+body[data-platform="linux"] .native-root .center-details .center-detail-poster { width:min(100%,30vh); justify-self:end; }
+body[data-platform="linux"] .native-root .center-details .catalog-seasons-panel {
+ position:fixed; z-index:30; top:0; right:0; bottom:0;
+ left:calc(var(--detail-page-pad) + var(--detail-actions-width) + clamp(20px,2.5vw,100px));
+ margin:0; max-height:none; padding:clamp(20px,2vw,80px); overflow-y:auto;
+ background:color-mix(in srgb,var(--artwork-accent,var(--accent)) 20%,#111420f5);
+ border-radius:24px 0 0 24px;
+}
+body[data-platform="linux"] .native-root .center-details .episode-list-header { position:sticky; top:0; z-index:2; padding:10px 0 18px; background:color-mix(in srgb,var(--artwork-accent,var(--accent)) 15%,#111420fa); }
+body[data-platform="linux"] .native-root .center-details .episode-list-header h2 { margin:0 auto 0 0; font-size:clamp(22px,1.7vw,60px); }
+body[data-platform="linux"] .native-root .center-details .episode-list-header :is(button,select) { font-size:clamp(15px,1vw,36px); }
+body[data-platform="linux"] .native-root .center-details .episode-card { grid-template-columns:2ch minmax(100px,14vw) minmax(0,1fr); font-size:clamp(15px,1vw,36px); }
+body[data-platform="linux"] .native-root .center-details .episode-summary { font-size:clamp(13px,.8vw,29px); }
+@media(max-width:760px) {
+ body[data-platform="linux"] .native-root .center-details { --detail-actions-width:120px; --detail-page-pad:14px; }
+ body[data-platform="linux"] .native-root .center-details .center-detail-hero { grid-template-columns:var(--detail-actions-width) minmax(0,1fr); }
+ body[data-platform="linux"] .native-root .center-details .center-detail-poster { grid-column:2; }
+ body[data-platform="linux"] .native-root .center-details .catalog-seasons-panel { left:calc(var(--detail-page-pad) + var(--detail-actions-width) + 12px); }
+ body[data-platform="linux"] .native-root .center-details .episode-card { grid-template-columns:2ch minmax(70px,24vw) minmax(0,1fr); }
+}
+
+body[data-platform="linux"] .native-root .center-details .episode-list-header button { display:inline-flex; align-items:center; justify-content:center; gap:.4em; white-space:nowrap; }
+
+/* Full-screen catalog search and category navigation. */
+body[data-platform="linux"] .native-root .center-catalog .catalog-header.rail-collapsed { transform:translateX(calc(-100% + var(--catalog-rail-width))); }
+body[data-platform="linux"] .native-root .center-catalog .catalog-header.rail-collapsed:focus-within { transform:translateX(calc(-100% + var(--catalog-rail-width))); }
+.native-root .catalog-search-screen { display:grid; grid-template-columns:minmax(300px,35%) minmax(0,1fr); gap:clamp(24px,3vw,100px); min-height:calc(100dvh - 60px); padding:clamp(20px,3vw,100px); }
+.native-root .catalog-search-entry h1,.native-root .catalog-search-results h2 { font-size:clamp(26px,2vw,68px); }
+.native-root .catalog-search-entry input { width:100%; font-size:clamp(18px,1.2vw,40px); min-height:clamp(52px,5vh,120px); }
+.native-root .catalog-search-keyboard { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:clamp(6px,.5vw,20px); margin-top:clamp(20px,2vh,50px); }
+.native-root .catalog-search-keyboard button { min-width:0; min-height:clamp(48px,5.5vh,140px); font-size:clamp(18px,1.4vw,45px); }
+.native-root .catalog-search-keyboard .catalog-key-space { grid-column:span 3; }
+.native-root .catalog-search-results { min-width:0; max-height:90dvh; overflow:auto; }
+.native-root .catalog-search-results .catalog-search-grid { grid-template-columns:repeat(auto-fill,minmax(clamp(130px,10vw,300px),1fr)); }
+.native-root .catalog-search-back { display:inline-flex; align-items:center; gap:8px; }
+.native-root .catalog-categories-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,clamp(220px,23vw,850px)),1fr)); gap:clamp(14px,1.2vw,50px); }
+.native-root .catalog-categories-grid button { position:relative; overflow:hidden; aspect-ratio:16/9; padding:0; text-align:right; }
+.native-root .catalog-categories-grid .category-art { position:absolute; inset:0; overflow:hidden; }
+.native-root .catalog-categories-grid .category-art img { width:100%; height:100%; object-fit:cover; object-position:center 30%; }
+.native-root .catalog-categories-grid .category-art:after { content:''; position:absolute; inset:0; background:linear-gradient(transparent 25%,#050714dd); }
+.native-root .catalog-categories-grid strong { position:absolute; z-index:1; right:clamp(12px,1vw,35px); bottom:clamp(10px,1vw,35px); font-size:clamp(20px,1.5vw,55px); color:white; text-shadow:0 2px 8px #000; }
+.native-root button.orbit-home-button { width:auto; min-width:64px; padding:0 8px!important; display:inline-flex; align-items:center; gap:5px; }
+.native-root button.orbit-home-button svg { width:22px; height:22px; }
+.native-root button.orbit-home-button span { font-size:14px; }
+body[data-glass="off"][data-platform="linux"] .orbit-theme { --glass-fill:var(--liquid-panel)!important; --glass-shadow:none!important; }
+body[data-glass="off"][data-platform="linux"] .native-root :is(.launch-panel,.launch-setting,.dialog,.catalog-header,.catalog-seasons-panel,.player-bar,.center-detail-copy,.glass-panel,.glass-card) { background:var(--liquid-panel)!important; backdrop-filter:none!important; box-shadow:none!important; }
+body[data-glass="off"][data-platform="linux"] .native-root :is(button,input,select) { backdrop-filter:none!important; }
+@media(max-width:760px) { .native-root .catalog-search-screen { grid-template-columns:1fr; } .native-root .catalog-search-results { max-height:none; } }
+body[data-glass="off"][data-platform="linux"] { background:var(--liquid-background)!important; }
+body[data-glass="off"][data-platform="linux"] .native-root button:not(.center-poster):not(.catalog-side-arrow):not(.orbit-home-button):not(.orbit-back):not(.orbit-hub) { background:var(--liquid-button)!important; box-shadow:none!important; }
+body[data-glass="off"][data-platform="linux"] .native-root button[aria-current="page"],body[data-glass="off"][data-platform="linux"] .native-root button[aria-pressed="true"] { background:var(--liquid-navigation)!important; }
+body[data-glass="off"][data-platform="linux"] .native-root * { backdrop-filter:none!important; }
+body[data-glass="off"][data-platform="linux"] .native-root :is(.center-settings,.center-video,.catalog-search-screen) { background:var(--liquid-background)!important; }
+
+/* Keep catalog card text aligned without allowing long titles to move rows. */
+body[data-platform="linux"] .native-root :is(.center-strip,.catalog-search-grid) .center-poster { min-width:0; align-content:start; }
+body[data-platform="linux"] .native-root :is(.center-strip,.catalog-search-grid) .center-poster strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; min-height:2.5em; max-height:2.5em; }
+body[data-platform="linux"] .native-root :is(.center-strip,.catalog-search-grid) .center-poster small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+body[data-platform="linux"] .native-root .catalog-card-progress { width:100%; height:5px; border:0; accent-color:var(--accent); }
+body[data-platform="linux"] .native-root .center-details h1 { overflow-wrap:anywhere; font-size:clamp(30px,3.4vw,110px); line-height:1.08; }
+body[data-platform="linux"] .native-root .center-detail-copy { min-width:0; overflow-wrap:anywhere; }
+body[data-platform="linux"] .native-root .episode-copy { min-width:0; overflow-wrap:anywhere; }
+body[data-platform="linux"] .native-root .episode-autoplay-prompt { max-width:min(90vw,720px); }
+body[data-platform="linux"] .native-root .center-poster:focus-visible { transform:none; }
+body[data-platform="linux"] .native-root :is(.center-strip,.catalog-search-grid) .center-poster small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; max-height:2.7em; }
+/* Elongated six-sided controls for the two Orbit launchers. */
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button) {
+ clip-path:polygon(8% 0,92% 0,100% 50%,92% 100%,8% 100%,0 50%);
+ border-radius:0!important;
+ padding-inline:clamp(30px,4vw,90px)!important;
+}
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button):focus-visible {
+ outline:none; filter:brightness(1.35) drop-shadow(0 0 8px var(--accent));
+}
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button > svg,.music-desktop .music-dashboard .orbit-choices > button > svg:first-child) { left:clamp(38px,2.7vw,110px)!important; }
+/* Keep Music launcher labels uncluttered and library headings readable on a TV. */
+body[data-platform="linux"] .native-root .music-desktop .music-dashboard .orbit-choices > button > small { display:none; }
+body[data-platform="linux"] .native-root .music-desktop .music-drawer .table-header { font-size:clamp(17px,1.15vw,40px)!important; line-height:1.3; font-weight:600; letter-spacing:.04em; }
+
+/* Music search: one field, simple rows, download actions on the right. */
+.native-root .music-search-dialog{width:min(1120px,calc(100vw - 48px));max-width:1120px;max-height:88dvh;padding:clamp(20px,2.4vw,38px);display:flex;flex-direction:column;gap:18px;overflow:hidden;}
+.music-search-header{display:flex;align-items:center;justify-content:space-between;gap:20px;}
+.music-search-header h2{margin:0;font-size:clamp(24px,2vw,34px);}
+.music-search-input{display:flex;align-items:center;gap:12px;padding:0 18px;border-radius:24px;background:rgba(255,255,255,.08);min-height:60px;flex-shrink:0;}
+.native-root .music-search-input input{flex:1;min-width:0;width:100%;margin:0;padding:14px 0;background:transparent;border:0;box-shadow:none;font-size:clamp(18px,1.5vw,24px);}
+.music-search-content{overflow-y:auto;min-height:120px;overscroll-behavior:contain;padding:4px;}
+.music-search-content h3{font-size:20px;margin:12px 0;color:var(--text);}
+.music-search-row{display:flex;align-items:center;gap:18px;min-height:90px;padding:12px 4px;border-bottom:1px solid rgba(255,255,255,.09);}
+.music-search-row>img,.music-search-row>.art{width:80px;height:64px;object-fit:cover;border-radius:12px;flex-shrink:0;}
+.music-search-copy{display:flex;flex-direction:column;gap:7px;min-width:0;flex:1;}
+.music-search-copy strong{font-size:clamp(18px,1.5vw,23px);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.music-search-copy small{font-size:clamp(15px,1.15vw,18px);opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.native-root .music-search-download{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:12px 20px;min-width:140px;min-height:48px;border-radius:999px;background:rgba(255,255,255,.10);font-size:18px;flex-shrink:0;}
+.music-search-empty{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;opacity:.7;}
+.music-search-status{margin:0;min-height:24px;font-size:16px;opacity:.8;}
+@media(max-width:600px){.native-root .music-search-dialog{width:calc(100vw - 20px);padding:18px;}.music-search-row{gap:10px;}.music-search-row>img,.music-search-row>.art{width:52px;height:52px;}.native-root .music-search-download{min-width:48px;padding:12px;}.music-search-download span{display:none;}}
+
+.music-search-input:focus-within{outline:2px solid var(--accent);outline-offset:2px;}
+.native-root .music-search-input input:focus-visible{outline:none;}
+.music-search-input input::-webkit-search-cancel-button{display:none;}
+
+/* Raised six-sided launcher controls share a readable face on Home and Music. */
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button){
+ position:relative;isolation:isolate;clip-path:none!important;border:0!important;background:transparent!important;box-shadow:none!important;backdrop-filter:none!important;color:#fff!important;-webkit-text-fill-color:#fff;font-weight:650;text-align:center;text-shadow:0 2px 3px #000b;overflow:visible;min-height:64px;transition:filter .18s ease;
+}
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button)::before,
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button)::after{
+ content:"";position:absolute;pointer-events:none;clip-path:polygon(8% 0,92% 0,100% 50%,92% 100%,8% 100%,0 50%);border-radius:0;
+}
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button)::after{
+ inset:7px 0 -7px;z-index:-2;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 40%,#162036),#080e1c);filter:drop-shadow(0 7px 5px #0008);
+}
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button)::before{
+ inset:0;z-index:-1;background:linear-gradient(160deg,#ffffff28,transparent 38%),linear-gradient(180deg,color-mix(in srgb,var(--accent) 32%,#29364d) 0%,color-mix(in srgb,var(--accent) 18%,#101a2c) 100%);box-shadow:inset 0 3px 0 #ffffff90,inset 0 -3px 0 #0008;
+}
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button):is(:hover,:focus-visible){filter:brightness(1.18) drop-shadow(0 0 7px color-mix(in srgb,var(--accent) 55%,transparent));}
+body[data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button) :is(span,strong,svg){color:#fff!important;-webkit-text-fill-color:#fff;opacity:1!important;}
+body[data-platform="linux"] .native-root:has(.center-catalog) > button.orbit-home-button{left:6px!important;width:calc(var(--catalog-rail-width,84px) - 12px)!important;min-width:0!important;max-width:calc(var(--catalog-rail-width,84px) - 12px);padding:0 3px!important;justify-content:center;gap:4px;}
+body[data-platform="linux"] .native-root:has(.center-catalog) > button.orbit-home-button span{font-size:clamp(12px,.8vw,18px);}
+body[data-platform="linux"] .native-root:has(.center-catalog) > button.orbit-home-button svg{width:18px;height:18px;flex-shrink:0;}
+body[data-glass="off"][data-platform="linux"] .native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button){background:transparent!important;}
+
+/* Keep the animated canvas above the opaque window base in solid mode. */
+body[data-platform="linux"] .native-root,
+body[data-platform="linux"] .native-root .music-desktop > .orbit-theme{isolation:isolate;}
+body[data-glass="off"][data-platform="linux"] .launcher-background{opacity:1;}
+body[data-glass="off"][data-platform="linux"] .native-root :is(.center-settings,.center-video,.catalog-search-screen){background:transparent!important;}
+body[data-glass="off"][data-platform="linux"] .native-root.native-root.native-root :is(.center-launcher-tiles button,.music-desktop .music-dashboard .orbit-choices > button){background:none!important;}

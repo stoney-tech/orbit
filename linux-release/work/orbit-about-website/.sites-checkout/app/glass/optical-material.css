@@ -1,0 +1,75 @@
+/* Only chrome opts in. Catalogue cards and the public project site keep their own styles. */
+html[data-orbit-glass] .orbit-theme :is(.player-bar,.music-mobile-nav,.native-navigation,.music-topbar,
+  .catalog-header,.settings-tabs,.music-sidebar,.stream-sidebar,.orbit-music-sidebar,.orbit-settings-sidebar,
+  .music-global-search,.music-library-search,.orbit-library-search,.orbit-blueprint-search > :where(button),
+  .catalog-search-entry,.action-menu,.orbit-popover-panel,.dialog,.cinema-panel,.glass-optics-preview,
+  :where(.orbit-visualizer-overlay[data-controls="true"]) .orbit-viz-transport) {
+  --optic-opacity: clamp(.32, calc(var(--liquid-opacity, .55) + .10), .93);
+  --optic-filter: url(#orbit-lens-bar);
+  --orbit-glass-surface: color-mix(in srgb,var(--liquid-panel,#161c23) calc(var(--optic-opacity)*100%),transparent);
+  background: var(--orbit-glass-surface) !important;
+  border-color: color-mix(in srgb,var(--liquid-border,#dce4f5) max(9%, calc(var(--liquid-border-alpha,20%) * .72)),transparent) !important;
+  box-shadow: inset 0 1px 0 #ffffff21,inset 0 -1px 0 #ffffff0b,0 6px 21px #00000033 !important;
+}
+html[data-orbit-glass] .orbit-theme :is(.music-sidebar,.stream-sidebar,.orbit-music-sidebar,.orbit-settings-sidebar) {
+  --optic-filter:url(#orbit-lens-sidebar);
+}
+html[data-orbit-glass] .orbit-theme :is(.action-menu,.orbit-popover-panel,.dialog,.cinema-panel,.glass-optics-preview) {
+  --optic-filter: url(#orbit-lens-panel);
+  --optic-opacity: clamp(.59, calc(var(--liquid-opacity, .55) + .20), .96);
+}
+html[data-orbit-glass="optical"] .orbit-theme :is(.player-bar,.music-mobile-nav,.native-navigation,.music-topbar,
+  .catalog-header,.settings-tabs,.music-sidebar,.stream-sidebar,.orbit-music-sidebar,.orbit-settings-sidebar,
+  .music-global-search,.music-library-search,.orbit-library-search,.orbit-blueprint-search > :where(button),
+  .catalog-search-entry,.action-menu,.orbit-popover-panel,.dialog,.glass-optics-preview,
+  :where(.orbit-visualizer-overlay[data-controls="true"]) .orbit-viz-transport) {
+  backdrop-filter: var(--optic-filter) saturate(var(--liquid-saturation,115%)) !important;
+}
+html[data-orbit-glass="frosted"] .orbit-theme :is(.player-bar,.music-mobile-nav,.native-navigation,.music-topbar,
+  .catalog-header,.settings-tabs,.music-sidebar,.stream-sidebar,.orbit-music-sidebar,.orbit-settings-sidebar,
+  .music-global-search,.music-library-search,.orbit-library-search,.orbit-blueprint-search > :where(button),
+  .catalog-search-entry,.action-menu,.orbit-popover-panel,.dialog,.glass-optics-preview,
+  :where(.orbit-visualizer-overlay[data-controls="true"]) .orbit-viz-transport) {
+  backdrop-filter: blur(clamp(0px,var(--liquid-blur,14px),20px)) saturate(var(--liquid-saturation,115%)) !important;
+  -webkit-backdrop-filter: blur(clamp(0px,var(--liquid-blur,14px),20px)) saturate(var(--liquid-saturation,115%)) !important;
+}
+html[data-orbit-glass="solid"] .orbit-theme :is(.player-bar,.music-mobile-nav,.native-navigation,.music-topbar,
+  .catalog-header,.settings-tabs,.music-sidebar,.stream-sidebar,.orbit-music-sidebar,.orbit-settings-sidebar,
+  .music-global-search,.music-library-search,.orbit-library-search,.orbit-blueprint-search > :where(button),
+  .catalog-search-entry,.action-menu,.orbit-popover-panel,.dialog,.cinema-panel,.glass-optics-preview,
+  :where(.orbit-visualizer-overlay[data-controls="true"]) .orbit-viz-transport) {
+  --optic-opacity: 1;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.orbit-viz-transport { border-radius: 25px; }
+html[data-orbit-glass] .orbit-theme :is(.glass-button,.icon-button,.music-global-search):focus-visible {
+  outline: 2px solid var(--liquid-primary,#92b0ff);
+  outline-offset: 2px;
+}
+html[data-orbit-glass] .orbit-theme :is(.music-global-search,.music-library-search,.orbit-library-search):focus-within {
+  border-color: var(--liquid-primary,#92b0ff) !important;
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-orbit-glass][data-motion="true"] .orbit-theme :is(.action-menu,.orbit-popover-panel,.dialog) {
+    transform-origin: top right;
+    animation: orbit-optical-open 190ms cubic-bezier(.18,.82,.24,1) both;
+  }
+  @keyframes orbit-optical-open {
+    from { transform: translateY(-3px) scale(.94,.88); opacity:.68; }
+    to { transform:none; opacity:1; }
+  }
+}
+.glass-optics-demo { position:relative; min-height:108px; border-radius:18px; }
+.glass-optics-demo-rail {
+  display:flex; overflow:auto; scrollbar-width:thin; gap:3px; border-radius:inherit;
+  min-height:108px; overscroll-behavior-inline:contain;
+}
+.glass-optics-demo-rail span {
+  display:grid; place-items:center; min-width:116px; min-height:108px; font-size:20px; font-weight:650;
+  color:white; background:linear-gradient(135deg,var(--sample-color),#0c1720);
+}
+.glass-optics-preview {
+  position:absolute; inset:24px 16% auto; min-height:47px; display:grid; place-items:center;
+  border:1px solid #ffffff24; border-radius:17px; pointer-events:none;
+}

@@ -1,0 +1,33 @@
+.web-stream {
+  width: min(100% - 2rem, 70rem);
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(1rem, env(safe-area-inset-top)) 0 2rem;
+  color: var(--liquid-text);
+}
+.web-stream-header, .web-stream-back, .web-stream li, .web-stream button {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+.web-stream-header { justify-content: space-between; }
+.web-stream h1 { margin: 1.25rem 0; }
+.web-stream h2 { margin: 0 0 .85rem; font-size: 1.25rem; overflow-wrap: anywhere; }
+.web-stream .glass-panel { padding: clamp(1rem, 2vw, 1.5rem); margin: 0 0 1rem; }
+.web-stream video {
+  display: block;
+  width: 100%;
+  max-height: 68dvh;
+  aspect-ratio: 16 / 9;
+  background: #080a10;
+  border-radius: .75rem;
+}
+.web-stream ul { list-style: none; margin: 0; padding: 0; }
+.web-stream li { padding: .75rem 0; }
+.web-stream li + li { border-top: 1px solid var(--glass-border); }
+.web-stream li > svg { flex-shrink: 0; }
+.web-stream-item-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.web-stream-item-title small { display: block; margin-top: .2em; }
+.web-stream-form label { display: grid; gap: .4rem; margin-bottom: .8rem; }
+.web-stream-form input { width: 100%; min-width: 0; font-size: 1rem; padding: .7rem; }
+.web-stream-status { min-height: 1.4em; }

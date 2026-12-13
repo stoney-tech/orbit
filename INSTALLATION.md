@@ -5,7 +5,7 @@ Start from the version-specific links on [Orbit Downloads](https://orbitmedia.ap
 Verify the complete downloaded file against that release's checksum before installing it.
 
 ```sh
-sha256sum -c SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
 ```
 
 ## Android and Fire TV
@@ -18,6 +18,12 @@ An Android Beta 18 recovery package from earlier source may need a higher versio
 
 ## Linux
 
-A complete Linux release includes its runtime, resources, desktop launcher and verification instructions. The current overlay is part of an existing installation. Use that installation's tested desktop entry and keep its matching ASAR, unpacked assets and user profile together when preparing recovery.
+On Ubuntu 26.04 AMD64 with a desktop session, download and verify the release's `.deb` file. Run the install command from its download directory. APT installs the required system media packages.
 
-The portability qualification includes a normal desktop launch, sandbox verification and launch after extracting to an ordinary user directory. Wait for the verified installer before replacing a working Linux installation.
+```sh
+sudo apt install ./Orbit-Linux-1.5.3-beta.1.stability.3-2-ubuntu-26.04-amd64.deb
+```
+
+Open **Orbit Media** from the applications menu, or run `orbit-media-linux` as your regular user. The package installs a launcher-specific AppArmor profile for the Chromium sandbox. See the release notes for the tested desktop environment.
+
+Keep a backup of your Orbit profile and your previous installer. To remove this Debian package, close Orbit and run `sudo apt remove orbit-media-linux`. The package removal leaves your home directory and media in place. To recover the earlier installation, use its retained launcher and matching runtime and restore its saved profile if required.

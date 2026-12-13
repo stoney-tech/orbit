@@ -1,0 +1,2 @@
+const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('orbitConnector',{select:()=>ipcRenderer.invoke('connector-select'),deviceStatus:()=>ipcRenderer.invoke('connector-device-status'),signal:(body,query)=>ipcRenderer.invoke('connector-signal',body,query),network:()=>ipcRenderer.invoke('connector-network'),library:(action,args)=>ipcRenderer.invoke('connector-library',action,args),activity:active=>ipcRenderer.invoke('connector-activity',active),report:value=>ipcRenderer.invoke('connector-report',value)});
+
