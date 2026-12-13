@@ -1,0 +1,37 @@
+.orbit-profile-avatar {
+ display:inline-grid;place-items:center;flex:none;
+ width:32px;aspect-ratio:1;overflow:hidden;border-radius:50%;
+ border:1px solid color-mix(in srgb,var(--orbit-live-accent,var(--orbit-accent)) 70%,transparent);
+ background:color-mix(in srgb,var(--orbit-live-accent,var(--orbit-accent)) 18%,var(--orbit-background));
+ color:var(--orbit-text);font-size:1rem;font-weight:700;
+}
+.orbit-profile-avatar img {display:block;width:100%;height:100%;object-fit:cover;border-radius:50%;}
+.orbit-theme .account-button {
+ display:inline-flex;align-items:center;gap:8px;padding:5px 11px 5px 5px;
+ min-height:44px;border-radius:999px;white-space:nowrap;
+}
+.orbit-theme .account-button.account-button--compact {width:44px;padding:0;justify-content:center;}
+.account-button--compact .account-button-label {display:none;}
+.orbit-theme .orbit-popover:has(> .orbit-profile-head) {
+ width:min(320px,calc(100vw - 24px));max-height:calc(100dvh - 24px);
+ padding:14px 16px;gap:0;overflow:auto;border:1px solid var(--orbit-border);border-radius:15px;
+ color:var(--orbit-text);background:color-mix(in srgb,var(--orbit-surface) 48%,var(--orbit-background));
+ box-shadow:0 18px 40px #0008;
+}
+.orbit-profile-head {display:flex;align-items:center;gap:13px;padding:1px 4px 12px;min-width:0;}
+.orbit-profile-head .orbit-profile-avatar {width:49px;font-size:1.38rem;}
+.orbit-profile-head > div {display:grid;gap:3px;min-width:0;}
+.orbit-profile-head strong {font-size:1.17rem;overflow-wrap:anywhere;}
+.orbit-profile-head small {color:var(--orbit-muted);font-size:.86rem;}
+.orbit-profile-actions {display:grid;gap:1px;}
+.orbit-profile-account-actions {border-top:1px solid var(--orbit-border);margin-top:9px;padding-top:9px;}
+.orbit-theme .orbit-popover .orbit-profile-actions :is(button,a) {
+ display:flex;align-items:center;justify-content:flex-start;gap:14px;min-height:44px;
+ padding:6px 9px;border:0;border-radius:8px;background:transparent;box-shadow:none;
+ color:var(--orbit-text);font-size:.95rem;text-decoration:none;text-align:start;
+}
+.orbit-profile-actions svg {flex:none;}
+.orbit-theme .orbit-popover .orbit-profile-actions :is(button,a):is(:hover,:focus-visible) {
+ background:color-mix(in srgb,var(--orbit-live-accent,var(--orbit-accent)) 18%,transparent);
+}
+.orbit-profile-actions :is(button,a):focus-visible {outline:2px solid var(--orbit-focus);outline-offset:-2px;}

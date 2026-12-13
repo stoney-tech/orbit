@@ -1,0 +1,66 @@
+name: Source checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  website-and-desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Install locked website dependencies
+        run: npm run install:ci
+        working-directory: website
+      - name: Test the release manifest
+        run: node --test scripts/project-releases.test.cjs
+        working-directory: website
+      - name: Build the website with development bindings
+        run: |
+          cp .openai/hosting.example.json .openai/hosting.json
+          npm run build
+        working-directory: website
+      - name: Test standalone desktop overlay modules
+        run: node --test linux-overlay/tests/audio-policy.test.cjs linux-overlay/tests/catalogue-spelling.test.cjs
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Install the compile platform
+        run: sdkmanager 'platforms;android-37'
+      - name: Install the shared asset generator dependencies
+        run: npm run install:ci
+        working-directory: website
+      - name: Stage the existing pinned Android resource
+        run: |
+          input="$RUNNER_TEMP/yt-dlp"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 90 \
+            --output "$input" https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp
+          python3 scripts/stage-android-download-input.py "$input"
+      - name: Test Android
+        run: ./gradlew --no-daemon -PorbitWebsite="$GITHUB_WORKSPACE/website" :app:testDebugUnitTest
+        working-directory: android
+      - name: Test Fire TV and mobile variants
+        run: ./gradlew --no-daemon -PorbitWebsite="$GITHUB_WORKSPACE/website" :app:testFireTvDebugUnitTest :app:testMobileDebugUnitTest
+        working-directory: fire-tv

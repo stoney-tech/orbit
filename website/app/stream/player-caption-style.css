@@ -1,0 +1,127 @@
+.orbit-browser-video video::cue {
+ font-size:var(--orbit-caption-size,23px);
+ color:var(--orbit-caption-color,#fff);
+ background-color:var(--orbit-caption-background,#000b);
+ text-shadow:0 1px 2px #000;
+}
+
+.orbit-caption-style {
+ display:grid;
+ gap:12px;
+ min-width:0;
+}
+.orbit-caption-style h4 {margin:0;font-size:1.1rem;}
+.orbit-caption-style .orbit-caption-back {
+ justify-self:start;
+ padding-inline:12px;
+ border:1px solid #ffffff24;
+}
+.orbit-caption-preview {
+ display:grid;
+ place-items:center;
+ min-height:72px;
+ margin:0;
+ padding:8px;
+ border:1px solid #ffffff14;
+ border-radius:10px;
+ background:#292f3b;
+ line-height:1.25;
+}
+.orbit-caption-preview span {
+ max-width:100%;
+ padding:2px 5px;
+ color:var(--orbit-caption-color);
+ background:var(--orbit-caption-background);
+ text-shadow:0 1px 2px #000;
+ font-size:var(--orbit-caption-size);
+ text-align:center;
+ overflow-wrap:anywhere;
+}
+.orbit-video-settings .orbit-caption-range {
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ gap:2px;
+ padding:0;
+}
+.orbit-caption-range > span {
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ gap:8px;
+}
+.orbit-caption-range output,.orbit-caption-color > span:last-child {
+ color:#d3d8e1;
+ font-size:.875rem;
+ font-variant-numeric:tabular-nums;
+ white-space:nowrap;
+}
+.orbit-caption-range input {
+ width:100%;
+ min-width:0;
+ min-height:44px;
+ margin:0;
+ padding:0;
+ accent-color:var(--player-focus,#a1caff);
+ background:transparent;
+ border:0;
+ box-shadow:none;
+}
+.orbit-video-settings .orbit-caption-color {
+ display:grid;
+ grid-template-columns:minmax(0,1fr) auto auto;
+ align-items:center;
+ gap:8px;
+ min-width:0;
+ padding:0;
+}
+.orbit-caption-color input {
+ box-sizing:border-box;
+ width:44px;
+ min-height:44px;
+ padding:5px;
+ border:1px solid #ffffff35;
+ border-radius:8px;
+ background:#202020;
+ cursor:pointer;
+}
+.orbit-caption-color input::-webkit-color-swatch-wrapper {padding:0;}
+.orbit-caption-color input::-webkit-color-swatch,.orbit-caption-color input::-moz-color-swatch {border-radius:3px;}
+.orbit-caption-delay {display:grid;gap:6px;}
+.orbit-caption-delay-controls {
+ display:grid;
+ grid-template-columns:auto minmax(44px,1fr) auto;
+ align-items:center;
+ gap:8px;
+}
+.orbit-caption-delay-controls button,.orbit-caption-delay-controls output {
+ justify-content:center;
+ border:1px solid #ffffff26;
+ font-variant-numeric:tabular-nums;
+}
+.orbit-caption-delay-controls output {
+ display:grid;
+ place-items:center;
+ min-height:44px;
+ padding-inline:6px;
+ border-radius:999px;
+ background:#ffffff05;
+ white-space:nowrap;
+}
+.orbit-caption-actions {
+ display:grid;
+ grid-template-columns:minmax(72px,.6fr) minmax(max-content,1fr);
+ gap:8px;
+ padding-top:6px;
+}
+.web-stream .orbit-caption-actions button {
+ justify-content:center;
+ padding-inline:12px;
+ border:1px solid #ffffff26;
+}
+.web-stream .orbit-caption-actions .orbit-caption-save {
+ background:#f5f5f5;
+ color:#101010;
+}
+@media (hover:hover) {
+ .web-stream .orbit-caption-actions .orbit-caption-save:hover:not(:disabled) {background:#dedede;}
+}

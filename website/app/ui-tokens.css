@@ -1,0 +1,37 @@
+:root {
+ --orbit-background: var(--liquid-background, #101219);
+ --orbit-surface: var(--liquid-panel, #252c3c);
+ --orbit-text: var(--liquid-text, #f2f4f8);
+ --orbit-muted: var(--liquid-muted, #b3bccd);
+ --orbit-accent: var(--liquid-primary, #92b0ff);
+ --orbit-focus: color-mix(in srgb, var(--orbit-accent) 65%, var(--orbit-text));
+ --orbit-border: color-mix(in srgb, var(--orbit-text) 14%, transparent);
+ --orbit-success: #78d9a6;
+ --orbit-warning: #efc879;
+ --orbit-error: #ff969b;
+ --orbit-disabled: color-mix(in srgb, var(--orbit-muted) 56%, var(--orbit-background));
+ --orbit-radius: 14px;
+ --orbit-touch-target: 44px;
+}
+
+html[data-liquid='light'] {
+ --orbit-success: #206548;
+ --orbit-warning: #815100;
+ --orbit-error: #9f1d34;
+}
+
+.desktop-orb-logo[data-orb-fallback] {
+ background: url('/orbit-brand-192.png') center / 68% 68% no-repeat;
+}
+
+.web-orbit-settings :is(a,button,input,select,textarea):focus-visible {
+ outline: 2px solid var(--orbit-focus);
+ outline-offset: 3px;
+}
+
+html[data-orbit-interface='tv'] {
+ --orbit-touch-target: 52px;
+}
+html[data-orbit-interface='tv'] .web-orbit-settings {
+ font-size: clamp(1.1rem, 1.3vw, 1.35rem);
+}

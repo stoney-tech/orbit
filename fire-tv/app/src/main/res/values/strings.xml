@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Orbit</string>
+    <string name="video_unavailable">This video could not be opened.</string>
+    <string name="fullscreen">Fullscreen</string>
+    <string name="exit_fullscreen">Exit fullscreen</string>
+    <string name="close">Close</string>
+</resources>

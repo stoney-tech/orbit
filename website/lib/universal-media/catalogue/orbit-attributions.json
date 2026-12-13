@@ -1,0 +1,10 @@
+[
+  {"name":"AndroidX Media3","license":"Apache-2.0","platforms":["android"],"url":"https://github.com/androidx/media/blob/main/LICENSE","note":"Android audio playback."},
+  {"name":"Glide","license":"BSD-2-Clause and third-party notices","platforms":["android"],"url":"https://github.com/bumptech/glide/blob/master/LICENSE","note":"Android artwork loading."},
+  {"name":"mpv","license":"GPL build on Android","platforms":["android","linux"],"url":"https://github.com/mpv-player/mpv/blob/master/Copyright","note":"Video playback. Linux uses the installed system mpv. Android includes the mpv and wrapper notices in the APK."},
+  {"name":"FFmpeg","license":"GPL configuration in the audited packages","platforms":["android","linux"],"url":"https://ffmpeg.org/legal.html","note":"Video decoding and media processing. The Linux helper identifies itself as a GPL version 3 build."},
+  {"name":"Electron and Chromium","license":"MIT and bundled Chromium notices","platforms":["linux"],"url":"https://www.electronjs.org/docs/latest/tutorial/introduction","note":"See LICENSE.electron.txt and LICENSES.chromium.html alongside the Linux executable."},
+  {"name":"yt-dlp","license":"The Unlicense for upstream source","platforms":["android","linux"],"url":"https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE","note":"The application’s extraction runtime can contain separately licensed dependencies."},
+  {"name":"Jellyfin","license":"External service and server project","platforms":["android","linux"],"url":"https://jellyfin.org","note":"Optional connections use Jellyfin’s client API. The Jellyfin server runs separately."},
+  {"name":"TMDB","license":"TMDB API attribution","platforms":["android","linux","web"],"url":"https://developer.themoviedb.org/docs/faq","note":"See Orbit’s catalogue credits for the provider attribution."}
+]

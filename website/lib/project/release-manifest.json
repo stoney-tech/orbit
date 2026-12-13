@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "platforms": {
+    "android": {
+      "recommended": "android-1.9.18-beta.18",
+      "experimental": null,
+      "previous": [],
+      "availabilityNote": "The verified tablet beta is being prepared for public distribution."
+    },
+    "fire-tv": {
+      "recommended": "fire-tv-1.9.17-preview.46",
+      "experimental": "fire-tv-1.9.17-preview.50",
+      "previous": [],
+      "availabilityNote": "Fire TV packages are pending distribution review."
+    },
+    "linux": {
+      "recommended": null,
+      "experimental": null,
+      "previous": [],
+      "availabilityNote": "A complete Linux installer needs verification through the normal installation and launch process before it can be offered."
+    }
+  },
+  "releases": [
+    {
+      "id": "android-1.9.18-beta.18",
+      "platform": "android",
+      "channel": "beta",
+      "version": "1.9.18-beta.18",
+      "versionCode": 45,
+      "applicationId": "com.example.orbittv.beta",
+      "architectures": ["arm64-v8a", "x86_64"],
+      "minimumOs": "Android 14 (API 34)",
+      "assetFilename": "Orbit-Android-1.9.18-beta.18.apk",
+      "bytes": 148152061,
+      "sha256": "da23c4185c0a951ccb0f4adb41f482f9f41677c70ac60739a7632ef5f7ec5b60",
+      "signerSha256": "efc3cae625e1fb51129783bb7959d0310220e3f6f872a289df2341ffac783ee7",
+      "source": {
+        "commit": null,
+        "tag": null,
+        "provenance": "H39 Android source manifest",
+        "evidenceSha256": "2273a5c0c2902513273c22d3ecc328d54b2fe94a11aa48861c8808ab4f25f736"
+      },
+      "verification": "The signed APK was verified on an ARM64 Android tablet, including its library and native playback flows.",
+      "knownIssues": ["Device testing was scoped to the tested tablet. Check compatibility before installing on other devices."],
+      "installation": "Use the APK on a supported Android device. An in-place update needs the same package and signing certificate.",
+      "publication": null
+    },
+    {
+      "id": "fire-tv-1.9.17-preview.46",
+      "platform": "fire-tv",
+      "channel": "preview",
+      "version": "1.9.17-firetv-preview.46",
+      "versionCode": 27,
+      "applicationId": "com.example.orbittv.firetv",
+      "architectures": ["armeabi-v7a"],
+      "minimumOs": "Fire OS 8 (API 30)",
+      "assetFilename": "Orbit-Fire-TV-Preview.46.apk",
+      "bytes": 86110610,
+      "sha256": "108a57d62c9048d53664ac9454abe13fae498f241978d1fb834248223174ec69",
+      "signerSha256": "3f2754852808a080e5ff88ad4c04717c86e377567c036e3a641cd453285b8c57",
+      "source": {
+        "commit": null,
+        "tag": null,
+        "provenance": "H59 Fire TV source delta",
+        "evidenceSha256": "b660f4f17748b23940671fec5a89cc517fe8fd5d078b2b74c29f9c4045bd50e0"
+      },
+      "verification": "The regular app was tested on a Fire TV Stick 4K Plus. The installed digest matched this archive.",
+      "knownIssues": ["Preview verification covers the tested Stick and measured journeys."],
+      "installation": "Use the regular APK on a supported Fire OS 8 ARMv7 device. Keep a verified same-signer recovery archive for an in-place rollback.",
+      "publication": null
+    },
+    {
+      "id": "fire-tv-1.9.17-preview.50",
+      "platform": "fire-tv",
+      "channel": "experimental",
+      "version": "1.9.17-firetv-preview.50",
+      "versionCode": 27,
+      "applicationId": "com.example.orbittv.firetv",
+      "architectures": ["armeabi-v7a"],
+      "minimumOs": "Fire OS 8 (API 30)",
+      "assetFilename": "Orbit-Fire-TV-Preview.50.apk",
+      "bytes": 89103292,
+      "sha256": "d24d9e127f72143dd517b6f52d798cb271a6517a22bf876dbf915f045d04f3d3",
+      "signerSha256": "3f2754852808a080e5ff88ad4c04717c86e377567c036e3a641cd453285b8c57",
+      "source": {
+        "commit": null,
+        "tag": null,
+        "provenance": "H61 Fire TV source delta",
+        "evidenceSha256": "a3856feb0485db2876d8449561a14f7732210247f25eafea32a1f8c8b3dce8bb"
+      },
+      "verification": "Appearance and playback checks used the separate x86 emulator build. Physical Fire TV verification of the regular ARMv7 package is pending.",
+      "knownIssues": ["The older cold Stream Library menu-focus issue remains open.", "The newer smooth Oscilloscope presentation is pending."],
+      "installation": "Use the regular APK only on a compatible Fire OS 8 ARMv7 device. Retain the prior verified regular app for recovery.",
+      "publication": null
+    }
+  ]
+}

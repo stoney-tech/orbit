@@ -1,0 +1,17 @@
+<resources>
+    <style name="Theme.ORBITTV" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0A0E0D</item>
+        <item name="android:alertDialogTheme">@style/Theme.Orbit.GlassDialog</item>
+        <item name="android:colorAccent">#62DFBF</item>
+    </style>
+
+    <style name="Theme.Orbit.GlassDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/orbit_dialog_glass</item>
+        <item name="android:colorAccent">#AFD9D1</item>
+        <item name="android:textColorPrimary">#F0F5F4</item>
+        <item name="android:textColorSecondary">#ABBBBE</item>
+        <item name="android:backgroundDimAmount">0.58</item>
+        <item name="android:windowMinWidthMajor">52%</item>
+        <item name="android:windowMinWidthMinor">83%</item>
+    </style>
+</resources>

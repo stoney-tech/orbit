@@ -1,0 +1,123 @@
+.orbit-torbox-destination {
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:12px 16px;
+ padding:12px;
+ margin-bottom:14px;
+ border:1px solid var(--torbox-edge);
+ border-radius:12px;
+ background:#151517;
+}
+.orbit-torbox-destination small,
+.orbit-torbox-progress-copy {color:var(--torbox-muted);}
+.orbit-torbox-downloads .stream-download-concurrency {
+ display:flex;
+ flex-wrap:wrap;
+ align-items:center;
+ gap:8px 10px;
+ margin:0 0 14px;
+ color:#e3e3e5;
+}
+.orbit-torbox-downloads :is(.stream-download-concurrency,.stream-download-retention-controls) select {
+ min-height:44px;
+ min-width:0;
+ padding:6px 10px;
+ border:1px solid var(--torbox-edge);
+ border-radius:9px;
+ background:var(--torbox-control);
+ color:#f5f5f5;
+}
+.web-stream .orbit-torbox-downloads .stream-download-retention {
+ margin:0 0 14px;
+ padding:0 14px;
+ background:#151517;
+}
+.web-stream .orbit-torbox-downloads .stream-download-retention[open] {padding-bottom:14px;}
+.orbit-torbox-downloads .stream-download-retention > summary {
+ display:flex;
+ align-items:center;
+ gap:9px;
+ min-height:48px;
+ padding:6px 0;
+ list-style:none;
+ font-weight:630;
+}
+.orbit-torbox-downloads .stream-download-retention > summary::-webkit-details-marker {display:none;}
+.orbit-torbox-downloads .stream-download-retention > p {
+ color:#d0d0d5;
+ line-height:1.45;
+}
+.orbit-torbox-downloads .stream-download-retention-controls {
+ display:flex;
+ flex-wrap:wrap;
+ gap:8px 15px;
+}
+.orbit-torbox-downloads .stream-download-retention-controls label {
+ display:grid;
+ grid-template-columns:minmax(0,1fr) max-content;
+ align-items:center;
+ gap:8px;
+}
+.orbit-torbox-cache-chevron {margin-left:auto;}
+.stream-download-retention[open] .orbit-torbox-cache-chevron {transform:rotate(180deg);}
+.orbit-torbox-downloads progress {
+ appearance:none;
+ width:min(100%,32rem);
+ height:5px;
+ margin-block:3px;
+ border:0;
+ border-radius:999px;
+ background:#35353c;
+ color:var(--accent,#b4c7fc);
+ overflow:hidden;
+}
+.orbit-torbox-downloads progress::-webkit-progress-bar {background:#35353c;}
+.orbit-torbox-downloads progress::-webkit-progress-value {background:var(--accent,#b4c7fc);}
+.orbit-torbox-downloads progress::-moz-progress-bar {background:var(--accent,#b4c7fc);}
+.orbit-torbox-job-error {color:#ffc4be;}
+@media (max-width:420px) {
+ .orbit-torbox-downloads .stream-download-retention-controls {display:grid;}
+ .orbit-torbox-destination .orbit-torbox-file-actions {
+  width:100%;
+ }
+}
+
+.web-stream .orbit-torbox-downloads {
+ --download-accent:var(--orbit-live-accent,var(--orbit-accent));
+ --download-surface:color-mix(in srgb,var(--orbit-surface) 26%,var(--orbit-background));
+ --download-edge:color-mix(in srgb,var(--orbit-text) 24%,transparent);
+ container-type:inline-size;
+ background:var(--download-surface);border-color:var(--download-edge);box-shadow:none;
+}
+.orbit-download-workspace,.orbit-download-storage,.orbit-download-queue-panel {min-width:0;}
+.orbit-download-workspace {display:grid;gap:20px;}
+.orbit-download-workspace .orbit-torbox-heading {margin-bottom:16px;}
+.orbit-download-workspace .orbit-torbox-heading h2 {color:var(--orbit-text);font-size:clamp(1.5rem,2.5vw,2.1rem);font-weight:680;}
+.orbit-download-workspace .orbit-torbox-heading p {color:var(--orbit-muted);}
+.orbit-torbox-downloads .orbit-torbox-destination {
+ display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px 13px;padding:14px;
+ background:color-mix(in srgb,var(--orbit-surface) 43%,var(--orbit-background));border-color:var(--download-edge);
+}
+.orbit-download-drive-icon {align-self:center;flex:none;color:var(--download-accent);}
+.orbit-torbox-downloads .orbit-torbox-destination .orbit-torbox-file-actions {grid-column:2;}
+.orbit-download-tabs {
+ display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:13px;padding-bottom:12px;border-bottom:1px solid var(--download-edge);
+}
+.web-stream .orbit-torbox-downloads .orbit-download-tabs button {
+ min-height:44px;padding:5px 14px;border:1px solid var(--download-edge);border-radius:999px;box-shadow:none;
+ background:transparent;color:var(--orbit-text);font-weight:620;
+}
+.web-stream .orbit-torbox-downloads .orbit-download-tabs button[aria-pressed='true'] {
+ border-color:transparent;color:#071a17;background:var(--download-accent);
+}
+.orbit-torbox-downloads .orbit-torbox-row {border:0;border-bottom:1px solid var(--download-edge);border-radius:0;background:none;}
+.orbit-torbox-downloads .orbit-torbox-row .orbit-torbox-file-icon {background:transparent;color:var(--download-accent);}
+.orbit-download-empty {color:var(--orbit-muted);}
+.orbit-torbox-downloads progress::-webkit-progress-value {background:var(--download-accent);}
+.orbit-torbox-downloads progress::-moz-progress-bar {background:var(--download-accent);}
+@container (min-width:720px) {
+ .orbit-download-workspace {grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:22px;}
+ .orbit-download-queue-panel {padding-inline-start:22px;border-inline-start:1px solid var(--download-edge);}
+}

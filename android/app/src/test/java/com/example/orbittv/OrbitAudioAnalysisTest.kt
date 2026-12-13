@@ -1,0 +1,131 @@
+package com.example.orbittv
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(UnstableApi::class)
+class OrbitAudioAnalysisTest {
+    @Test fun acceptsMedia3SentinelWithoutCopyingTheBufferIntoItself() {
+        val analysis = OrbitAudioAnalysis()
+        analysis.queueInput(AudioProcessor.EMPTY_BUFFER)
+        assertEquals(0, analysis.output.remaining())
+    }
+
+    @Test fun samplesPcmAndPreservesEveryByte() {
+        val analysis = OrbitAudioAnalysis()
+        analysis.setEnabled(true)
+        analysis.configure(AudioProcessor.AudioFormat(48_000, 1, C.ENCODING_PCM_16BIT))
+        analysis.flush()
+        val pcm = ByteBuffer.allocateDirect(512).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(256) { pcm.putShort(8192) }
+        pcm.flip()
+        analysis.queueInput(pcm)
+        val output = analysis.output.order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(512, output.remaining())
+        while (output.hasRemaining()) assertEquals(8192, output.short.toInt())
+        val signal = OrbitMusicSignal()
+        analysis.copyInto(signal)
+        assertTrue(signal.active)
+        assertTrue(signal.bass > 0f)
+        assertEquals(12000, signal.sampleRate)
+        assertEquals(.25f, signal.waveform.last(), .0001f)
+        analysis.flush()
+        analysis.copyInto(signal)
+        assertTrue(!signal.active && signal.waveform.all { it == 0f })
+    }
+
+    @Test fun readsAroundPlaybackHeadInsteadOfTheQueuedTail() {
+        val analysis = OrbitAudioAnalysis()
+        analysis.setEnabled(true)
+        analysis.configure(AudioProcessor.AudioFormat(48_000, 1, C.ENCODING_PCM_16BIT))
+        analysis.flush()
+        analysis.inputPresentationUs = 1_000_000
+        for (sample in listOf(8192, -8192)) {
+            val pcm = ByteBuffer.allocateDirect(8192).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(4096) { pcm.putShort(sample.toShort()) }
+            pcm.flip()
+            analysis.queueInput(pcm)
+            analysis.output
+        }
+        val signal = OrbitMusicSignal()
+        analysis.playbackPositionUs = 1_000_000
+        analysis.copyInto(signal)
+        assertEquals(.25f, signal.waveform.last(), .0001f)
+        analysis.playbackPositionUs = 1_170_000
+        analysis.copyInto(signal)
+        assertEquals(-.25f, signal.waveform.last(), .0001f)
+    }
+
+    @Test fun nebulaKeepsEnergyFromWideStereoAndPreservesPlaybackBytes() {
+        val analysis = OrbitAudioAnalysis()
+        try {
+            analysis.setEnabled(true, nebula = true)
+            analysis.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+            analysis.flush()
+            analysis.inputPresentationUs = 1_000_000L
+            val pcm = ByteBuffer.allocateDirect(48_000 / 2 * 4).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until 48_000 / 2) {
+                val sample = (kotlin.math.sin(2.0 * Math.PI * 44 * i / 48_000) * 14000).toInt()
+                pcm.putShort(sample.toShort()).putShort((-sample).toShort())
+            }
+            pcm.flip()
+            val expected = pcm.duplicate()
+            analysis.queueInput(pcm)
+            assertEquals(expected, analysis.output)
+            analysis.playbackPositionUs = 1_400_000L
+            val output = NebulaSignal()
+            val end = System.nanoTime() + 2_000_000_000L
+            while (!output.active && System.nanoTime() < end) {
+                analysis.copyNebulaInto(output)
+                Thread.sleep(5)
+            }
+            assertTrue(output.active && output.stereo > .85f)
+            assertTrue(output.bands[0] > .12f)
+            assertEquals(1_400_000L, output.timeUs)
+            analysis.flush()
+            analysis.copyNebulaInto(output)
+            assertTrue(!output.active)
+        } finally {
+            analysis.close()
+        }
+    }
+
+    @Test fun deterministicSpectrumIdentifiesThreeFrequencyRanges() {
+        val analyser = OrbitSpectrum()
+        val sample = FloatArray(OrbitSpectrum.size)
+        val bins = FloatArray(sample.size / 2)
+        for (bin in listOf(3, 30, 135)) {
+            for (i in sample.indices) sample[i] = (kotlin.math.sin(2 * Math.PI * bin * i / sample.size) * .4).toFloat()
+            analyser.calculate(sample, bins)
+            assertEquals(bin, bins.indices.maxBy { bins[it] })
+            assertEquals(.4f, bins[bin], .004f)
+        }
+        sample.fill(0f)
+        analyser.calculate(sample, bins)
+        assertTrue(bins.all { it == 0f })
+    }
+
+    @Test fun sharedRendererClockHasDeterministicScalars() {
+        assertEquals(.42f * 540, DesktopVisualCore.scopeBaseline(540f, 0f), .0001f)
+        assertEquals(.58f * 540, DesktopVisualCore.scopeBaseline(540f, 2f), .0001f)
+        val step = DesktopVisualCore.follow(1f/60f, .1f)
+        val half = DesktopVisualCore.follow(1f/120f, .1f)
+        assertEquals(step, half + (1 - half) * half, .00001f)
+    }
+
+    @Test fun legacyModeAndSpeedDefaultsAreStable() {
+        assertEquals(MusicVisual.XBOX, MusicVisual.saved("Old visualizer"))
+        assertEquals(MusicVisual.LINES, MusicVisual.saved("Flowing Lines"))
+        assertEquals(MusicVisual.NEBULA, MusicVisual.saved("Oscilloscope"))
+        assertEquals(MusicVisual.NEBULA, MusicVisual.saved("SCOPE"))
+        assertEquals(listOf("Xbox", "Nebula", "Falling Lines"), MusicVisual.entries.map(MusicVisual::label))
+        assertEquals(75, VisualAdjustment.SPEED.default(MusicVisual.LINES))
+    }
+}

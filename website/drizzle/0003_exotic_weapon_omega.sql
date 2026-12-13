@@ -1,0 +1,1 @@
+ALTER TABLE `uploaded_tracks` ADD `artwork` text;

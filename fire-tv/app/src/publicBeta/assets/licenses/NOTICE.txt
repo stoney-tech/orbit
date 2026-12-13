@@ -1,0 +1,13 @@
+Orbit Beta third-party software notices
+
+Android playback uses AndroidX Media3 1.8.0 and mpv. Glide 4.11.0 loads artwork. The AndroidX components use Apache License 2.0. The Glide license and notices are included here.
+
+mpv and its FFmpeg libraries ship as the upstream mpv-android 2026-09-17 native binaries. Their license texts and the exact upstream release, checksum, source, and build recipe references are in assets/mpv/.
+
+Android downloads use youtubedl-android 0.18.1, published with GPL-3.0 licensing metadata. Its binaries include Python, QuickJS, FFmpeg and FFprobe. The Android wrapper and native build instructions are published at https://github.com/yausername/youtubedl-android/releases/tag/0.18.1. See GPL-3.0.txt and the runtime component notices in this directory.
+
+The Python zipapp uses yt-dlp 2026.11.23 with yt-dlp-ejs 0.8.0. The pinned sources are https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23 and https://github.com/yt-dlp/ejs. yt-dlp publishes its source under the Unlicense. Separate EJS, Python, QuickJS and Android wrapper notices apply.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. All media services retain their own terms, trademarks and copyrights.
+
+License texts in this directory apply to the named third-party components. Orbit's project license and the corresponding-source distribution package remain subject to release review.

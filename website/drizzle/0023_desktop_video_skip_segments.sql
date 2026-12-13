@@ -1,0 +1,1 @@
+ALTER TABLE `orbit_video_jobs` ADD `skip_segments` text;

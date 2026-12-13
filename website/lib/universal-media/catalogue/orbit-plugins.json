@@ -1,0 +1,71 @@
+[
+  {
+    "id": "orbit.local",
+    "name": "Local library",
+    "description": "Browse and search media already in your Orbit library.",
+    "version": "1.0.0",
+    "author": "Orbit",
+    "website": "https://orbitmedia.app",
+    "license": "LicenseRef-Orbit",
+    "minimumOrbitVersion": "1.5.0",
+    "apiVersion": 1,
+    "platforms": ["android", "linux"],
+    "category": "library",
+    "icon": "library",
+    "capabilities": ["browse", "search"],
+    "permissions": ["local-library"],
+    "dependencies": [],
+    "configuration": [],
+    "updates": {"channel": "application"},
+    "integrity": {"kind": "bundled"}
+  },
+  {
+    "id": "orbit.jellyfin",
+    "name": "Jellyfin",
+    "description": "Connect your Jellyfin server to browse and play your video library.",
+    "version": "1.0.0",
+    "author": "Orbit",
+    "website": "https://jellyfin.org",
+    "license": "LicenseRef-Orbit",
+    "minimumOrbitVersion": "1.5.0",
+    "apiVersion": 1,
+    "platforms": ["android", "linux"],
+    "category": "media-server",
+    "icon": "server",
+    "capabilities": ["authenticate", "test", "browse", "search", "metadata", "resolve", "report-progress"],
+    "permissions": ["configured-server", "plugin-credentials", "playback-progress"],
+    "dependencies": [],
+    "configuration": [
+      {"key": "name", "label": "Connection name", "kind": "text", "required": false},
+      {"key": "server", "label": "Server address", "kind": "url", "required": true},
+      {"key": "username", "label": "Username", "kind": "text", "required": true},
+      {"key": "password", "label": "Password", "kind": "secret", "required": true}
+    ],
+    "updates": {"channel": "application"},
+    "integrity": {"kind": "bundled"}
+  },
+  {
+    "id": "orbit.iptv",
+    "name": "IPTV playlists",
+    "description": "Browse and play channels from a playlist you provide.",
+    "version": "1.0.0",
+    "author": "Orbit",
+    "website": "https://orbitmedia.app",
+    "license": "LicenseRef-Orbit",
+    "minimumOrbitVersion": "1.5.0",
+    "apiVersion": 1,
+    "platforms": ["linux"],
+    "category": "live-tv",
+    "icon": "stream",
+    "capabilities": ["browse", "search", "metadata", "resolve", "live-tv", "program-guide"],
+    "permissions": ["configured-server", "stream-origins", "plugin-credentials"],
+    "dependencies": [],
+    "configuration": [
+      {"key": "name", "label": "Playlist name", "kind": "text", "required": true},
+      {"key": "source", "label": "Playlist address", "kind": "url", "required": true},
+      {"key": "guide", "label": "XMLTV guide address", "kind": "url", "required": false}
+    ],
+    "updates": {"channel": "application"},
+    "integrity": {"kind": "bundled"}
+  }
+]

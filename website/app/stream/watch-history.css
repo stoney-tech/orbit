@@ -1,0 +1,90 @@
+body:has(.orbit-watch-history[open]) {
+ overflow:hidden;
+}
+
+.orbit-watch-history {
+ margin:auto;
+ width:min(42rem,calc(100% - 24px));
+ max-height:calc(100dvh - 24px);
+ padding:0;
+ color:var(--orbit-text,#f5f5f5);
+ background:var(--stream-background,#101920);
+ border:1px solid var(--orbit-border,#fff3);
+ border-radius:14px;
+ overflow:auto;
+ overscroll-behavior:contain;
+}
+
+.orbit-watch-history::backdrop {background:#000b;}
+
+.orbit-watch-history-content {
+ display:grid;
+ gap:16px;
+ padding:clamp(12px,4vw,24px);
+}
+
+.orbit-watch-history-heading,
+.orbit-watch-history-list li {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:12px;
+}
+
+.orbit-watch-history .orbit-watch-history-heading {justify-content:flex-start;align-items:start;}
+.orbit-watch-history .orbit-watch-history-heading h2 {margin:0;font-size:clamp(1.5rem,2.3vw,2rem);font-weight:650;}
+.orbit-watch-history .orbit-watch-history-heading p {margin-top:2px;color:var(--stream-secondary);}
+.orbit-watch-history .orbit-watch-history-heading button {padding:0;border:0;background:none;box-shadow:none;}
+.orbit-watch-history-group h3 {margin:0 0 10px;}
+.orbit-watch-history-group + .orbit-watch-history-group {padding-top:16px;border-top:1px solid var(--stream-edge);}
+.orbit-watch-history button {min-height:44px;flex:none;}
+.orbit-watch-history-heading button {min-width:44px;}
+.orbit-watch-history-filter {display:flex;align-items:center;gap:12px;}
+.orbit-watch-history-filters {display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px;}
+.orbit-watch-history-filters .stream-watchlist-search {flex:1 1 12rem;}
+.orbit-watch-history-filter select {min-height:44px;padding:0 10px;}
+.orbit-watch-history-content p {margin:0;}
+
+.orbit-watch-history-list {
+ display:grid;
+ gap:8px;
+ list-style:none;
+ padding:0;
+ margin:0;
+}
+
+.orbit-watch-history-list li {
+ flex-wrap:wrap;
+ padding:9px 0;
+ border-bottom:1px solid var(--stream-edge);
+}
+
+.orbit-watch-history-art {
+ position:relative;display:grid;flex:0 0 clamp(80px,28%,175px);place-items:center;align-self:start;
+ aspect-ratio:16/9;overflow:hidden;border-radius:9px;color:var(--stream-secondary);background:var(--stream-surface);
+}
+.orbit-watch-history-art img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+.orbit-watch-history-info {
+ display:grid;
+ flex:1 1 9rem;
+ min-width:0;
+ gap:4px;
+ overflow-wrap:anywhere;
+}
+.orbit-watch-history-actions {display:flex;flex-wrap:wrap;gap:3px;}
+.orbit-watch-history-actions button:last-child {min-width:44px;}
+.orbit-watch-history-confirm {flex-basis:100%;display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;}
+.orbit-watch-history-confirm p {flex-basis:100%;}
+
+.orbit-watch-history-info span,
+.orbit-watch-history-info time {font-size:.875rem;color:#bdbdbd;}
+.orbit-watch-history-info progress {height:5px;width:100%;accent-color:var(--accent,#a1baff);}
+.orbit-watch-history-info progress {appearance:none;border:0;border-radius:4px;overflow:hidden;background:#ffffff30;color:var(--accent,#a1baff);}
+.orbit-watch-history-info progress::-webkit-progress-bar {background:#ffffff30;}
+.orbit-watch-history-info progress::-webkit-progress-value {background:var(--accent,#a1baff);}
+.orbit-watch-history-info progress::-moz-progress-bar {background:var(--accent,#a1baff);}
+
+@media (max-width:650px) {
+ .orbit-watch-history-actions {padding-inline-start:calc(clamp(80px,28%,175px) + 12px);width:100%;margin-top:-8px;}
+ .orbit-watch-history-list li {gap:12px;}
+}

@@ -1,0 +1,341 @@
+package com.example.orbittv
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import androidx.core.graphics.ColorUtils.blendARGB
+import androidx.core.graphics.ColorUtils.setAlphaComponent
+import java.util.Collections
+import java.util.WeakHashMap
+import kotlin.math.roundToInt
+
+/** API 30 transmitting face and directional reflection. View content stays sharp. */
+internal class TvGlassDrawable(
+    private val density: Float,
+    private val role: GlassRole,
+    material: GlassMaterial,
+    accent: Int,
+    private val emphasized: Boolean = false,
+    private val liveTint: Boolean = true,
+    private val edgeOnly: Boolean = false,
+) : GradientDrawable() {
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val shoulder = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val edgeBounds = RectF()
+    private val shoulderBounds = RectF()
+    private val rimWidth = density.coerceAtLeast(1f)
+    private val layered = emphasized || when (role) {
+        GlassRole.HEADER, GlassRole.DOCK, GlassRole.MENU, GlassRole.DIALOG, GlassRole.PLAYBACK -> true
+        else -> false
+    }
+    private val rimInset = rimWidth * if (layered) 1.05f else .5f
+    private val shoulderInset = 1.3f * rimWidth
+    private val highContrast = when (role) {
+        GlassRole.PLAYBACK, GlassRole.CAPTION, GlassRole.DIALOG, GlassRole.MENU -> true
+        else -> false
+    }
+    private var appliedMaterial = material
+    private var appliedAccent = if (liveTint) accent else OrbitStyle.accent
+    private var tint = 0
+    private var teal = 0
+    private var violet = 0
+    private var edgeDirty = true
+    private var vividBrowse = false
+
+    init {
+        cornerRadius = role.radius * density
+        orientation = Orientation.TL_BR
+        paintFace()
+    }
+
+    fun refresh(material: GlassMaterial, accent: Int) {
+        val color = if (liveTint) accent else OrbitStyle.accent
+        if (material == appliedMaterial && (appliedAccent == color || material.tvTintStrength == 0f)) return
+        appliedMaterial = material
+        appliedAccent = color
+        paintFace()
+    }
+
+    fun useVividBrowse() {
+        if (vividBrowse) return
+        vividBrowse = true
+        paintFace()
+    }
+
+    private fun paintFace() {
+        val material = appliedMaterial
+        val vividFace = vividBrowse && !material.reducedTransparency
+        val strength = material.tvTintStrength.coerceIn(0f, 1f)
+        val accentWash = strength * when {
+            emphasized -> .68f
+            role == GlassRole.PLAYBACK -> .30f
+            else -> .20f
+        }
+        val lightInk = blendARGB(blendARGB(material.mode.tint, 0xff164b49.toInt(), .38f), appliedAccent, accentWash)
+        val deepInk = blendARGB(blendARGB(0xff080e1c.toInt(), material.mode.tint, .27f), appliedAccent,
+            strength * if (emphasized) .28f else .08f)
+        val violetInk = blendARGB(deepInk, 0xff382752.toInt(), if (layered) .43f else .16f)
+        val highlight = blendARGB(lightInk, 0xffdbfcf7.toInt(),
+            (if (emphasized) .16f else .055f) + material.light * .075f)
+        val baseOpacity = material.surfaceOpacity(role)
+        val minimum = when {
+            role == GlassRole.MENU || role == GlassRole.DIALOG -> .955f
+            highContrast -> .89f
+            emphasized -> .83f
+            // Reserve representable color in Clear mode under the brighter ambient maximum.
+            else -> .61f
+        }
+        fun shade(color: Int, depth: Float): Int {
+            val opacity = if (material.reducedTransparency) 1f else (baseOpacity + depth).coerceIn(minimum, .96f)
+            // Scale the face colors, not the opacity, as tint is increased. Keep a safety margin
+            // over white artwork/video, or over the brighter parts of the bounded ambient palette.
+            val backdropMaximum = if (highContrast) 255f else 138f
+            val faceMaximum = (if (emphasized) 72f else 60f) - (if (vividFace) 1f else 0f)
+            val channelLimit = (faceMaximum - backdropMaximum * (1f - opacity)) / opacity
+            val maximum = maxOf(Color.red(color), Color.green(color), Color.blue(color), 1)
+            val scale = (channelLimit / maximum).coerceIn(0f, 1f)
+            val ink = if (scale == 1f) color else Color.rgb((Color.red(color) * scale).roundToInt(),
+                (Color.green(color) * scale).roundToInt(), (Color.blue(color) * scale).roundToInt())
+            return setAlphaComponent(ink, (opacity * 255).roundToInt())
+        }
+
+        if (edgeOnly) {
+            setColor(Color.TRANSPARENT)
+        } else if (vividFace) {
+            val shadedBody = blendARGB(deepInk, Color.BLACK, .30f)
+            val returnLight = blendARGB(violetInk, appliedAccent, strength * .13f)
+            setColors(intArrayOf(shade(highlight, -.025f), shade(lightInk, 0f), shade(shadedBody, .04f),
+                shade(deepInk, .055f), shade(returnLight, .075f)), floatArrayOf(0f, .17f, .53f, .76f, 1f))
+        } else {
+            setColors(intArrayOf(shade(highlight, -.075f), shade(lightInk, -.025f),
+                shade(deepInk, .055f), shade(violetInk, .075f)), floatArrayOf(0f, .24f, .64f, 1f))
+        }
+        tint = blendARGB(0xffe0f4f5.toInt(), appliedAccent, strength * .20f)
+        teal = blendARGB(0xff79d5d0.toInt(), appliedAccent, strength * if (emphasized) .76f else .28f)
+        violet = blendARGB(0xffa795da.toInt(), appliedAccent, strength * .16f)
+        edgeDirty = true
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        edgeBounds.set(bounds)
+        edgeBounds.inset(rimInset, rimInset)
+        shoulderBounds.set(edgeBounds)
+        shoulderBounds.inset(shoulderInset, shoulderInset)
+        edgeDirty = true
+    }
+
+    override fun draw(canvas: Canvas) {
+        super.draw(canvas)
+        if (bounds.width() < 6 || bounds.height() < 6 || edgeBounds.isEmpty || alpha == 0) return
+        if (edgeDirty) {
+            val material = appliedMaterial
+            val vividEdge = vividBrowse && !material.reducedTransparency
+            val light = if (material.reducedTransparency) 68f else when {
+                vividEdge && edgeOnly -> 43f + material.edge * 42f
+                vividEdge && emphasized -> 166f + material.edge * 76f
+                vividEdge && layered -> 112f + material.edge * 74f
+                emphasized -> 147f + material.edge * 77f
+                layered -> 94f + material.edge * 73f
+                edgeOnly -> 68f + material.edge * 48f
+                else -> 49f + material.edge * 56f
+            }
+            val left = bounds.left.toFloat()
+            val top = bounds.top.toFloat()
+            val right = bounds.right.toFloat()
+            val bottom = bounds.bottom.toFloat()
+            val middleReflection = if (vividEdge) .14f else .20f
+            rim.shader = LinearGradient(left, top, right, bottom,
+                intArrayOf(setAlphaComponent(tint, (light * .65f).roundToInt()),
+                    setAlphaComponent(teal, light.roundToInt()),
+                    setAlphaComponent(tint, (light * middleReflection).roundToInt()),
+                    setAlphaComponent(violet, (light * .86f).roundToInt()),
+                    setAlphaComponent(violet, (light * .54f).roundToInt())),
+                if (vividEdge) floatArrayOf(0f, .15f, .55f, .89f, 1f) else floatArrayOf(0f, .18f, .58f, .91f, 1f),
+                Shader.TileMode.CLAMP)
+            if (layered && !material.reducedTransparency) {
+                val keyReflection = if (vividEdge) .43f else .32f
+                val returnReflection = if (vividEdge) .34f else .26f
+                shoulder.shader = LinearGradient(left, top, right, bottom,
+                    intArrayOf(Color.TRANSPARENT, setAlphaComponent(teal, (light * keyReflection).roundToInt()),
+                        Color.TRANSPARENT, setAlphaComponent(violet, (light * returnReflection).roundToInt())),
+                    floatArrayOf(0f, .17f, .51f, 1f), Shader.TileMode.CLAMP)
+            } else shoulder.shader = null
+            edgeDirty = false
+        }
+        val radius = (cornerRadius - rimInset).coerceIn(0f, minOf(edgeBounds.width(), edgeBounds.height()) / 2)
+        if (shoulder.shader != null && !shoulderBounds.isEmpty) {
+            val shoulderRadius = (radius - shoulderInset).coerceAtLeast(0f)
+            shoulder.strokeWidth = rimWidth * 1.45f
+            shoulder.alpha = alpha
+            canvas.drawRoundRect(shoulderBounds, shoulderRadius, shoulderRadius, shoulder)
+        }
+        rim.strokeWidth = rimWidth
+        rim.alpha = alpha
+        canvas.drawRoundRect(edgeBounds, radius, radius, rim)
+    }
+}
+
+/** A single bottom fade protects captions while leaving the top of the artwork untouched. */
+internal fun orbitTvArtworkScrim(context: Context, radius: Int) = GradientDrawable().apply {
+    orientation = GradientDrawable.Orientation.TOP_BOTTOM
+    cornerRadius = radius * context.resources.displayMetrics.density
+    setColors(
+        intArrayOf(0x00060912, 0x00060912, 0xbc060912.toInt(), 0xf0060912.toInt()),
+        floatArrayOf(0f, .39f, .61f, 1f),
+    )
+}
+
+internal fun orbitTvArtworkEdge(context: Context, radius: Int): GradientDrawable =
+    TvGlassDrawable(context.resources.displayMetrics.density, GlassRole.CARD, GlassMaterial(), OrbitStyle.accent,
+        liveTint = false, edgeOnly = true).apply {
+        if (tvGlassOwner(context) is MainActivity) useVividBrowse()
+        cornerRadius = radius * context.resources.displayMetrics.density
+    }
+
+private fun tvGlassOwner(context: Context): Context {
+    var owner = context
+    while (owner is ContextWrapper && owner !is Activity && owner.baseContext !== owner) {
+        owner = owner.baseContext
+    }
+    return owner
+}
+
+/** Activity-local refresh on the UI thread. Neither an unattached surface nor its activity is retained. */
+internal object TvGlassSurfaces {
+    private val byContext = WeakHashMap<Context, MutableSet<TvGlassDrawable>>()
+    private val focusPalettes = WeakHashMap<Context, TvFocusPalette>()
+
+    fun register(context: Context, drawable: TvGlassDrawable) {
+        if (tvGlassOwner(context) is MainActivity) drawable.useVividBrowse()
+        val surfaces = byContext.getOrPut(context) { Collections.newSetFromMap(WeakHashMap()) }
+        surfaces.add(drawable)
+    }
+
+    fun refresh(context: Context, material: GlassMaterial, accent: Int) {
+        updateFocusAccent(context, accent)
+        byContext[context]?.forEach { surface ->
+            if (surface.callback != null) surface.refresh(material, accent)
+        }
+    }
+
+    fun updateFocusAccent(context: Context, accent: Int) = focusPalette(context).updateAccent(accent)
+
+    fun focusForeground(context: Context, radius: Int, preview: Boolean = false): Drawable {
+        val owner = tvGlassOwner(context)
+        return TvFocusDrawable(context.resources.displayMetrics.density, radius, focusPalette(owner), preview,
+            vividBrowse = owner is MainActivity)
+    }
+
+    private fun focusPalette(context: Context): TvFocusPalette =
+        focusPalettes.getOrPut(tvGlassOwner(context), ::TvFocusPalette)
+}
+
+private class TvFocusPalette {
+    private val showing = Collections.newSetFromMap(WeakHashMap<TvFocusDrawable, Boolean>())
+    private var accent = OrbitStyle.accent
+    private var readable: Int? = null
+
+    fun edgeColor(): Int = readable ?: OrbitGlass.readableAccent(accent).also { readable = it }
+
+    fun updateAccent(color: Int) {
+        if (accent == color) return
+        accent = color
+        readable = null
+        for (edge in showing) if (edge.isVisible) edge.invalidateSelf()
+    }
+
+    fun show(edge: TvFocusDrawable, visible: Boolean) {
+        if (visible) showing.add(edge) else showing.remove(edge)
+    }
+}
+
+/** Full card edge, with contrast on both light artwork and dark glass. */
+private class TvFocusDrawable(
+    private val density: Float,
+    private val radius: Int,
+    private val palette: TvFocusPalette,
+    private val preview: Boolean,
+    private val vividBrowse: Boolean,
+) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val frame = RectF()
+    private var showing = preview
+    private var pressed = false
+    private var drawableAlpha = 255
+
+    init {
+        if (preview) palette.show(this, true)
+    }
+
+    override fun isStateful() = true
+
+    override fun onStateChange(state: IntArray): Boolean {
+        val enabled = android.R.attr.state_enabled in state
+        val pressing = enabled && android.R.attr.state_pressed in state
+        val visible = preview || pressing || (enabled && android.R.attr.state_focused in state)
+        if (showing == visible && pressed == pressing) return false
+        if (showing != visible) palette.show(this, visible)
+        showing = visible
+        pressed = pressing
+        invalidateSelf()
+        return true
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (!showing || drawableAlpha == 0) return
+        val inset = 2.4f * density
+        frame.set(bounds)
+        frame.inset(inset, inset)
+        if (frame.isEmpty) return
+        val curve = (radius * density - inset).coerceIn(0f, minOf(frame.width(), frame.height()) / 2)
+        val tone = palette.edgeColor()
+        // The contrast separator and graded reflection fit within the original card bounds.
+        stroke(canvas, curve, 4.8f, 0xef04080d.toInt())
+        if (vividBrowse) {
+            stroke(canvas, curve, 4.1f, setAlphaComponent(tone, if (pressed) 103 else 70))
+            stroke(canvas, curve, 2.9f, setAlphaComponent(tone, if (pressed) 184 else 132))
+            stroke(canvas, curve, if (pressed) 2.1f else 1.75f, tone)
+        } else {
+            stroke(canvas, curve, 4.1f, setAlphaComponent(tone, if (pressed) 76 else 50))
+            stroke(canvas, curve, 2.9f, setAlphaComponent(tone, if (pressed) 156 else 105))
+            stroke(canvas, curve, if (pressed) 2.1f else 1.6f, tone)
+        }
+    }
+
+    private fun stroke(canvas: Canvas, curve: Float, width: Float, color: Int) {
+        paint.strokeWidth = width * density
+        paint.color = color
+        paint.alpha = (Color.alpha(color) * drawableAlpha + 127) / 255
+        canvas.drawRoundRect(frame, curve, curve, paint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        if (drawableAlpha == alpha) return
+        drawableAlpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+internal fun GradientDrawable.refreshTvGlass(material: GlassMaterial, accent: Int) {
+    (this as? TvGlassDrawable)?.refresh(material, accent)
+}

@@ -1,0 +1,4 @@
+<resources>
+    <item name="video_container" type="id" />
+    <item name="video_duration" type="id" />
+</resources>

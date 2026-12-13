@@ -1,0 +1,105 @@
+package com.example.orbittv
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class PlaybackLookupTest {
+    @Test fun missingDiscoveryCredentialsExplainACompletedLibraryMiss() {
+        val checked = listOf(ProviderSearchMethod.TORBOX, ProviderSearchMethod.TORBOX_API, ProviderSearchMethod.LOCAL)
+        val external = listOf(SearchStep(ProviderSearchMethod.TORZNAB, SearchAvailability.DISABLED),
+            SearchStep(ProviderSearchMethod.ORION, SearchAvailability.CREDENTIALS_MISSING),
+            SearchStep(ProviderSearchMethod.AVAILABILITY, SearchAvailability.DISABLED))
+        assertEquals("No matching file exists in your TorBox or device library. Discovery credentials are missing for Orion.",
+            discoveryMissMessage(checked, external, configured = false))
+        assertEquals("Orion skipped · Credentials missing", external[1].diagnostic)
+    }
+
+    @Test fun configuredButDisabledSourcesDoNotReadAsAnUnconfiguredSearch() {
+        val checked = listOf(ProviderSearchMethod.LOCAL)
+        val external = listOf(SearchStep(ProviderSearchMethod.TORZNAB, SearchAvailability.DISABLED))
+        assertEquals("No matching file exists in your device library. External discovery is disabled.",
+            discoveryMissMessage(checked, external, configured = true))
+        assertEquals("No matching file exists in your device library. External discovery is disabled.",
+            discoveryMissMessage(checked, external, configured = false))
+    }
+
+    @Test fun localCatalogueRejectionDoesNotCountAsACompletedExternalQuery() {
+        val external = listOf(SearchStep(ProviderSearchMethod.BLENDER, SearchAvailability.READY))
+        assertEquals("This title is outside the supported discovery catalogue.",
+            discoveryMissMessage(emptyList(), external, configured = true, activity = setOf(DiscoveryActivity.OUTSIDE_CATALOGUE)))
+        assertEquals("Search completed with zero matching discovery results.",
+            discoveryMissMessage(emptyList(), external, configured = true,
+                activity = setOf(DiscoveryActivity.OUTSIDE_CATALOGUE, DiscoveryActivity.QUERY_COMPLETED)))
+    }
+
+    @Test fun savedCatalogueMissReportsTheLocalSearch() {
+        val external = listOf(SearchStep(ProviderSearchMethod.TORZNAB, SearchAvailability.READY))
+        assertEquals("No matching references were found in the saved discovery catalogues.",
+            discoveryMissMessage(emptyList(), external, configured = true, activity = setOf(DiscoveryActivity.SAVED_CATALOGUE_SEARCHED)))
+    }
+
+    @Test fun aMatchingFolderCanSupplyTheMissingYear() {
+        val target = TitleIdentity("Orbit Archive", 2026, null, null, null)
+        val found = requireNotNull(fileIdentity("Orbit.Archive.1080p.mp4", "Orbit Archive (2026)"))
+        assertEquals(PlayMatch.VERIFIED, target.playMatch(found))
+        assertEquals(PlayMatch.POSSIBLE, target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.1080p.mp4"))))
+        assertNull(target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.2002.1080p.mp4", "Orbit Archive (2026)"))))
+    }
+
+    @Test fun episodeFileVariantsIncludeSeasonPacksAndRejectAdjacentEpisodes() {
+        val target = TitleIdentity("Orbit Archive", 2026, 2, 8, null)
+        assertEquals(PlayMatch.VERIFIED, target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.2x08.mp4"))))
+        assertEquals(PlayMatch.VERIFIED, target.playMatch(requireNotNull(fileIdentity("S02E08.mp4", "Orbit Archive Season 02"))))
+        assertEquals(PlayMatch.VERIFIED, target.playMatch(requireNotNull(
+            fileIdentity("Episode 08.mp4", "Orbit Archive (2026)", "Season 02"))))
+        assertNull(target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.2x07.mp4"))))
+        assertNull(fileIdentity("Orbit.Archive.S02E08E09.1080p.mp4"))
+        assertNull(fileIdentity("Orbit.Archive.S02E08.Sample.1080p.mp4"))
+    }
+
+    @Test fun normalizedTitlesDoNotOverrideAnExplicitIdentityConflict() {
+        val first = TitleIdentity("L’été d’Orbit", 2026, null, null, "tt0123456")
+        val second = TitleIdentity("Lete dOrbit", 2026, null, null, null)
+        assertEquals(PlayMatch.VERIFIED, first.playMatch(second))
+        assertNull(first.playMatch(second.copy(imdb = "tt1111111")))
+        assertNull(first.playMatch(second.copy(year = 2021)))
+    }
+
+    @Test fun catalogueIdsKeepAnAlreadyLinkedFilePlayableAfterDisplayNameChanges() {
+        val expected = VideoIdentity("Localized Title", 2026, 2, 8, tmdb = 520)
+        val saved = VideoIdentity("Earlier Name", 2026, 2, 8, tmdb = 520)
+        assertEquals(PlayMatch.VERIFIED, expected.playMatch(saved))
+        assertNull(expected.playMatch(saved.copy(episode = 9)))
+        assertNull(expected.playMatch(saved.copy(tmdb = 521)))
+    }
+
+    @Test fun continueWatchingGroupsOldFilesByWorkAndKeepsConflictingIdsSeparate() {
+        val old = MediaEntry("content://fixture/1", "Orbit Film (2026)", false,
+            originalName = "Orbit.Film.2026.1080p.WEBRip.mp4")
+        val otherCopy = old.copy(uri = "content://fixture/2", originalName = "Orbit Film 2026 2160p REMUX.mkv")
+        val movie = old.copy(uri = "content://fixture/3",
+            videoIdentity = VideoIdentity("Orbit Film", 2026, imdb = "tt0123456"))
+        val different = movie.copy(uri = "content://fixture/4",
+            videoIdentity = VideoIdentity("Orbit Film", 2026, imdb = "tt0654321"))
+        val original = continueWatchingKeys(listOf(old, otherCopy, movie))
+        assertEquals(original[old.id], original[otherCopy.id])
+        assertEquals(original[old.id], original[movie.id])
+        val conflict = continueWatchingKeys(listOf(old, movie, different))
+        assertEquals(old.id, conflict[old.id])
+        assertEquals("tt0123456:movie", conflict[movie.id])
+        assertEquals("tt0654321:movie", conflict[different.id])
+    }
+
+    @Test fun continueWatchingLinksCatalogueIdsAcrossEpisodesOnlyWithAnExplicitAssociation() {
+        val seasonOne = MediaEntry("content://fixture/1", "Orbit Show", false,
+            videoIdentity = VideoIdentity("Orbit Show", 2026, 1, 1, "tt0123456", 19))
+        val seasonTwo = MediaEntry("content://fixture/2", "Renamed Show", false,
+            videoIdentity = VideoIdentity("Renamed Show", 2026, 2, 1, tmdb = 19))
+        val movie = MediaEntry("content://fixture/3", "Renamed Show", false,
+            videoIdentity = VideoIdentity("Renamed Show", 2026, tmdb = 19))
+        val matched = continueWatchingKeys(listOf(seasonOne, seasonTwo, movie))
+        assertEquals("tt0123456:show", matched[seasonTwo.id])
+        assertEquals("tmdb:19:movie", matched[movie.id])
+    }
+}

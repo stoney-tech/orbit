@@ -1,0 +1,1 @@
+ALTER TABLE `orbit_stream_items` ADD `catalog_key` text;

@@ -1,0 +1,578 @@
+package com.example.orbittv
+
+import android.app.ActivityManager
+import android.app.Activity
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.RuntimeShader
+import android.os.PowerManager
+import android.os.Handler
+import android.os.Looper
+import android.view.FrameMetrics
+import android.view.View
+import android.view.Window
+import android.widget.FrameLayout
+import androidx.core.graphics.ColorUtils
+import kotlin.math.roundToInt
+
+internal enum class GlassAppearance(val label: String, val opacity: Float, val diffusion: Float, val tint: Int) {
+    NEUTRAL("Neutral Dark", .64f, 1f, 0xff111819.toInt()),
+    CLEAR("Clear", .47f, .60f, 0xff101819.toInt()),
+    FROSTED("Frosted", .69f, 1.8f, 0xff151a1d.toInt()),
+    TINTED("Tinted", .62f, .95f, 0xff171826.toInt()),
+    RGB("RGB", .59f, 1f, 0xff14191d.toInt()),
+    ADAPTIVE("Adaptive", .52f, 1.25f, 0xff111819.toInt()),
+}
+
+internal enum class GlassAdjustment(val label: String) {
+    TRANSPARENCY("Transparency"), DIFFUSION("Blur intensity"), REFRACTION("Refraction strength"),
+    THICKNESS("Optical thickness"), ROUGHNESS("Surface roughness"), EDGE("Edge reflection"),
+    LIGHT("Internal illumination"), SATURATION("Tint saturation"), SHADOW("Shadow"),
+    RGB("RGB intensity"), MOTION("Animation intensity"),
+}
+
+internal data class GlassMaterial(
+    val mode: GlassAppearance = GlassAppearance.NEUTRAL,
+    val quality: VisualQuality = VisualQuality.AUTO,
+    val reducedTransparency: Boolean = false,
+    val transmission: Float = .5f,
+    val diffusion: Float = .5f,
+    val refraction: Float = .5f,
+    val thickness: Float = .5f,
+    val roughness: Float = .5f,
+    val edge: Float = .5f,
+    val light: Float = .5f,
+    val saturation: Float = .5f,
+    val shadow: Float = .5f,
+    val rgb: Float = .5f,
+    val tint: Int = 0xffaeb8ff.toInt(),
+    val motion: Float = .5f,
+) {
+    val opacity get() = (mode.opacity + (.5f - transmission) * .45f).coerceIn(.36f, .93f)
+    val glassTint get() = if (mode == GlassAppearance.TINTED) ColorUtils.blendARGB(mode.tint, tint, saturation * .28f)
+        else mode.tint
+    fun animationMillis(normal: Long) = (normal * (.65 + .7 * motion)).toLong()
+}
+
+internal class GlassPreferences(private val settings: SharedPreferences) {
+    private fun key(control: GlassAdjustment) = "glass-${control.name.lowercase(java.util.Locale.ROOT)}"
+    fun value(control: GlassAdjustment) = settings.getInt(key(control), 50).coerceIn(0, 100)
+    fun adjust(control: GlassAdjustment, value: Int) = settings.edit().putInt(key(control), value).apply()
+    var mode: GlassAppearance
+        get() = GlassAppearance.entries.firstOrNull { it.name == settings.getString("glass-mode", null) }
+            ?: GlassAppearance.NEUTRAL
+        set(value) = settings.edit().putString("glass-mode", value.name).apply()
+    var quality: VisualQuality
+        get() = VisualQuality.entries.firstOrNull { it.name == settings.getString("glass-quality", null) }
+            ?: VisualQuality.AUTO
+        set(value) = settings.edit().putString("glass-quality", value.name).apply()
+    var reducedTransparency: Boolean
+        get() = settings.getBoolean("glass-reduced-transparency", false)
+        set(value) = settings.edit().putBoolean("glass-reduced-transparency", value).apply()
+    var tint: Int
+        get() = settings.getInt("glass-tint", 0xffaeb8ff.toInt())
+        set(value) = settings.edit().putInt("glass-tint", value).apply()
+
+    fun material(): GlassMaterial {
+        fun fraction(adjustment: GlassAdjustment) = value(adjustment) / 100f
+        return GlassMaterial(mode, quality, reducedTransparency, fraction(GlassAdjustment.TRANSPARENCY),
+            fraction(GlassAdjustment.DIFFUSION), fraction(GlassAdjustment.REFRACTION), fraction(GlassAdjustment.THICKNESS),
+            fraction(GlassAdjustment.ROUGHNESS), fraction(GlassAdjustment.EDGE), fraction(GlassAdjustment.LIGHT),
+            fraction(GlassAdjustment.SATURATION), fraction(GlassAdjustment.SHADOW), fraction(GlassAdjustment.RGB), tint,
+            fraction(GlassAdjustment.MOTION))
+    }
+
+    fun restore() {
+        settings.edit().apply {
+            GlassAdjustment.entries.forEach { remove(key(it)) }
+            remove("glass-mode")
+            remove("glass-quality")
+            remove("glass-reduced-transparency")
+            remove("glass-tint")
+        }.apply()
+    }
+}
+
+internal enum class GlassRole(val radius: Float, val tintLift: Float = 0f, val bevel: Float = 1f) {
+    DOCK(24f), HEADER(21f, -.04f), INPUT(16f, -.06f), CONTROL(22f, -.03f),
+    MENU(25f, .13f, 1.25f), DIALOG(25f, .17f), SIDEBAR(20f, .06f), PLAYBACK(21f, .10f),
+}
+
+internal fun GlassMaterial.surfaceOpacity(role: GlassRole) = (opacity + role.tintLift).coerceIn(.28f, .94f)
+
+internal fun GlassMaterial.fallbackSurface(context: Context, role: GlassRole,
+                                            accent: Int = Color.TRANSPARENT): android.graphics.drawable.GradientDrawable {
+    val density = context.resources.displayMetrics.density
+    val overlay = if (mode == GlassAppearance.RGB) ColorUtils.blendARGB(glassTint, accent, rgb * .16f)
+        else glassTint
+    val alpha = if (reducedTransparency) 255 else ((surfaceOpacity(role) + .23f).coerceAtMost(.98f) * 255).roundToInt()
+    return android.graphics.drawable.GradientDrawable().apply {
+        cornerRadius = role.radius * density
+        colors = intArrayOf(
+            ColorUtils.setAlphaComponent(ColorUtils.blendARGB(overlay, Color.WHITE, light * .11f), alpha),
+            ColorUtils.setAlphaComponent(overlay, alpha))
+        orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR
+        setStroke(density.roundToInt().coerceAtLeast(1),
+            ColorUtils.setAlphaComponent(Color.WHITE, if (reducedTransparency) 79 else (26 + 57 * edge).roundToInt()))
+    }
+}
+
+/** Retains one view display list for the normal scene and all visible, bounded optical tiles. */
+internal class OrbitGlassScene(context: Context, private val monitorPacing: Boolean = true) : FrameLayout(context) {
+    val underlay = FrameLayout(context)
+    val foreground = FrameLayout(context)
+    internal val menus = FrameLayout(context).apply { visibility = GONE }
+    internal var menuDismiss: (() -> Unit)? = null
+    internal var menuRequestClose: (() -> Unit)? = null
+    var reducedMotion = false
+    var allowMenus = true
+    var opticalBackdrop = true
+        set(value) {
+            if (field == value) return
+            field = value
+            observePacing()
+            invalidate()
+        }
+
+    var material = GlassMaterial()
+        set(value) {
+            if (field == value) return
+            field = value
+            observePacing()
+            invalidate()
+        }
+    var backdrop = OrbitStyle.background
+        set(value) {
+            if (field == value) return
+            field = value
+            setBackgroundColor(value)
+            sceneDirty = true
+            invalidate()
+        }
+    var accent = 0xff62dfbf.toInt()
+        set(value) {
+            if (field == value) return
+            field = value
+            if (material.mode == GlassAppearance.RGB && hasSurfaces()) invalidate()
+        }
+
+    private val px = context.resources.displayMetrics.density
+    private val dock = Lens(GlassRole.DOCK)
+    private val header = Lens(GlassRole.HEADER)
+    private val input = Lens(GlassRole.INPUT)
+    private val menu = Lens(GlassRole.MENU)
+    private val surfaces = arrayOf(menu, dock, header, input)
+    private val scene = RenderNode("Orbit backdrop")
+    private var sceneDirty = true
+    private var shaderUnavailable = false
+    private var showingOptics = false
+    private val rootMatrix = android.graphics.Matrix()
+    private val inverse = android.graphics.Matrix()
+    private val mapping = android.graphics.Matrix()
+    private val transform = android.graphics.Matrix()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var dim = false
+    private val power = context.getSystemService(PowerManager::class.java)
+    private val lowRam = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+    private val window = (context as? Activity)?.window
+    private var pacingObserved = false
+    private var sampledFrames = 0
+    private var slowSamples = 0
+    private var steadySamples = 0
+    private var runningLow = false
+    private val pacing = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+        if (++sampledFrames % 8 == 0) {
+            val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+            if (total > 0) {
+                slowSamples = if (total > 24_000_000L) slowSamples + 1 else 0
+                steadySamples = if (total < 13_000_000L) steadySamples + 1 else 0
+                if (if (runningLow) steadySamples >= 15 else slowSamples >= 5) {
+                    runningLow = !runningLow
+                    slowSamples = 0
+                    steadySamples = 0
+                    invalidate()
+                }
+            }
+        }
+    }
+    private val thermal = PowerManager.OnThermalStatusChangedListener { status ->
+        val severe = status >= PowerManager.THERMAL_STATUS_SEVERE
+        if (dim != severe) {
+            dim = severe
+            invalidate()
+        }
+    }
+    private var listening = false
+
+    init {
+        setBackgroundColor(backdrop)
+        addView(underlay, LayoutParams(-1, -1))
+        addView(foreground, LayoutParams(-1, -1))
+        addView(menus, LayoutParams(-1, -1))
+    }
+
+    fun glassSurface(surface: View?, radius: Float = 24f) = bind(dock, surface, GlassRole.DOCK, radius)
+    fun playbackSurface(surface: View?) = bind(dock, surface, GlassRole.PLAYBACK, GlassRole.PLAYBACK.radius)
+    fun headerSurface(surface: View?) = bind(header, surface, GlassRole.HEADER, GlassRole.HEADER.radius)
+    fun inputSurface(surface: View?) = bind(input, surface, GlassRole.INPUT, GlassRole.INPUT.radius)
+    fun menuSurface(surface: View?) = bind(menu, surface, GlassRole.MENU, GlassRole.MENU.radius)
+
+    private fun bind(lens: Lens, surface: View?, role: GlassRole, radius: Float) {
+        if (lens.surface === surface && lens.role == role && lens.radius == radius) return
+        lens.surface = surface
+        lens.updateRole(role)
+        lens.radius = radius
+        listenForThermalStatus()
+        observePacing()
+        invalidate()
+    }
+
+    internal fun dismissMenu(): Boolean {
+        val close = menuRequestClose ?: return false
+        close()
+        return true
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (menuRequestClose != null && event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) dismissMenu()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    internal fun clearGlassSurfaces() {
+        menuDismiss?.invoke()
+        glassSurface(null)
+        headerSurface(null)
+        inputSurface(null)
+    }
+
+    private fun hasSurfaces() = dock.surface != null || header.surface != null || input.surface != null || menu.surface != null
+
+    private fun observePacing() {
+        val target = window ?: return
+        val needed = monitorPacing && isAttachedToWindow && windowVisibility == VISIBLE && hasSurfaces() &&
+            opticalBackdrop && material.quality == VisualQuality.AUTO && !material.reducedTransparency && !lowRam
+        if (pacingObserved == needed) return
+        if (needed) target.addOnFrameMetricsAvailableListener(pacing, Handler(Looper.getMainLooper()))
+        else target.removeOnFrameMetricsAvailableListener(pacing)
+        pacingObserved = needed
+    }
+
+    private fun listenForThermalStatus() {
+        val needed = monitorPacing && isAttachedToWindow && windowVisibility == VISIBLE && hasSurfaces()
+        if (listening == needed || power == null) return
+        if (needed) {
+            dim = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+            power.addThermalStatusListener(context.mainExecutor, thermal)
+        } else power.removeThermalStatusListener(thermal)
+        listening = needed
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        listenForThermalStatus()
+        observePacing()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) releaseBackdrop()
+        listenForThermalStatus()
+        observePacing()
+    }
+
+    override fun onDetachedFromWindow() {
+        menuDismiss?.invoke()
+        if (listening) power?.removeThermalStatusListener(thermal)
+        listening = false
+        if (pacingObserved) window?.removeOnFrameMetricsAvailableListener(pacing)
+        pacingObserved = false
+        releaseBackdrop()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        sceneDirty = true
+    }
+
+    override fun onDescendantInvalidated(child: View, target: View) {
+        super.onDescendantInvalidated(child, target)
+        if (child === underlay) {
+            sceneDirty = true
+            if (showingOptics) invalidate()
+        } else if (child === menus || child === foreground) {
+            // The position of a transforming surface also determines its optical geometry.
+            if (showingOptics) invalidate()
+        }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (!hasSurfaces()) {
+            if (showingOptics) releaseBackdrop()
+            super.dispatchDraw(canvas)
+            return
+        }
+        rootMatrix.reset()
+        transformMatrixToGlobal(rootMatrix)
+        if (!rootMatrix.invert(inverse)) {
+            super.dispatchDraw(canvas)
+            return
+        }
+        val quality = when {
+            !opticalBackdrop || material.reducedTransparency || dim || !canvas.isHardwareAccelerated -> VisualQuality.LOW
+            material.quality == VisualQuality.AUTO -> if (lowRam || runningLow) VisualQuality.LOW else VisualQuality.BALANCED
+            else -> material.quality
+        }
+        var pixelsLeft = MAX_LENS_PIXELS
+        showingOptics = false
+        for (lens in surfaces) {
+            lens.locate()
+            val used = if (quality != VisualQuality.LOW && lens.visible) lens.prepare(canvas, quality, pixelsLeft) else 0
+            if (used > 0) {
+                pixelsLeft -= used
+                showingOptics = true
+            } else lens.release()
+        }
+        val time = drawingTime
+        if (showingOptics) {
+            canvas.drawRenderNode(scene)
+        } else {
+            if (scene.hasDisplayList()) scene.discardDisplayList()
+            drawChild(canvas, underlay, time)
+        }
+        dock.draw(canvas)
+        header.draw(canvas)
+        input.draw(canvas)
+        drawChild(canvas, foreground, time)
+        if (menus.visibility == VISIBLE) {
+            if (menu.visible) canvas.drawColor(0x2c000000)
+            menu.draw(canvas)
+            drawChild(canvas, menus, time)
+        }
+    }
+
+    private fun recordBackdrop() {
+        scene.setPosition(0, 0, width, height)
+        val capture = scene.beginRecording()
+        try {
+            capture.drawColor(backdrop)
+            capture.clipRect(underlay.left, underlay.top, underlay.right, underlay.bottom)
+            drawChild(capture, underlay, drawingTime)
+        } finally {
+            scene.endRecording()
+        }
+        sceneDirty = false
+    }
+
+    private fun releaseBackdrop() {
+        showingOptics = false
+        surfaces.forEach { it.release() }
+        if (scene.hasDisplayList()) scene.discardDisplayList()
+        sceneDirty = true
+    }
+
+    private inner class Lens(role: GlassRole) {
+        var role = role
+            private set
+        var surface: View? = null
+        var radius = role.radius
+        var visible = false
+            private set
+        private val node = RenderNode("Orbit optical tile")
+        private val shape = RectF()
+        private val area = RectF()
+        private val relative = RectF()
+        private var corner = 0f
+        private var alpha = 1f
+        private var shader: RuntimeShader? = null
+        private var applied: GlassMaterial? = null
+        private var appliedQuality = VisualQuality.LOW
+        private var appliedCorner = -1f
+
+        fun updateRole(value: GlassRole) {
+            if (role == value) return
+            role = value
+            applied = null
+        }
+
+        fun locate() {
+            val view = surface
+            visible = false
+            if (view == null || !view.isShown || view.alpha < .02f || view.width == 0 || view.height == 0) return
+            mapping.reset()
+            view.transformMatrixToGlobal(mapping)
+            transform.setConcat(inverse, mapping)
+            shape.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+            transform.mapRect(shape)
+            area.set(shape)
+            if (!area.intersect(paddingLeft.toFloat(), paddingTop.toFloat(),
+                    (width - paddingRight).toFloat(), (height - paddingBottom).toFloat())) return
+            corner = (radius * px * view.scaleX.coerceIn(.65f, 1f))
+                .coerceAtMost(minOf(shape.width(), shape.height()) * .5f)
+            alpha = view.alpha
+            visible = true
+        }
+
+        fun prepare(canvas: Canvas, quality: VisualQuality, budget: Int): Int {
+            if (shaderUnavailable) return 0
+            val margin = (24 * px).roundToInt()
+            val left = (area.left.toInt() - margin).coerceAtLeast(0)
+            val top = (area.top.toInt() - margin).coerceAtLeast(0)
+            val right = (area.right.toInt() + margin).coerceAtMost(width)
+            val bottom = (area.bottom.toInt() + margin).coerceAtMost(height)
+            val w = right - left
+            val h = bottom - top
+            if (w !in 1..canvas.maximumBitmapWidth || h !in 1..canvas.maximumBitmapHeight ||
+                w.toLong() * h > budget) return 0
+            // A recording canvas can only reference a node with a valid display list.
+            if (sceneDirty || !scene.hasDisplayList()) recordBackdrop()
+            val tileChanged = node.setPosition(left, top, right, bottom)
+            node.alpha = alpha
+            if (tileChanged || !node.hasDisplayList()) {
+                val tile = node.beginRecording()
+                try {
+                    tile.translate(-left.toFloat(), -top.toFloat())
+                    tile.drawRenderNode(scene)
+                } finally {
+                    node.endRecording()
+                }
+            }
+            val x = shape.left - left
+            val y = shape.top - top
+            if (tileChanged || applied != material || appliedQuality != quality || appliedCorner != corner ||
+                relative.left != x || relative.top != y || relative.right != shape.width() || relative.bottom != shape.height()) {
+                try {
+                    val program = shader ?: RuntimeShader(OPTICS).also { shader = it }
+                    val strength = when (quality) {
+                        VisualQuality.ULTRA -> 1.28f
+                        VisualQuality.HIGH -> 1.10f
+                        else -> .91f
+                    }
+                    val shift = minOf(15f * px, shape.height() * .19f) * material.refraction * strength
+                    val scatter = px * material.mode.diffusion * (1.1f + 3.2f * material.diffusion) *
+                        (.6f + .8f * material.roughness)
+                    val bevel = minOf((5f + 16f * material.thickness) * px * role.bevel,
+                        minOf(shape.height(), shape.width()) * .48f).coerceAtLeast(1f)
+                    program.setFloatUniform("panel", x, y, shape.width(), shape.height())
+                    program.setFloatUniform("tile", w.toFloat(), h.toFloat())
+                    program.setFloatUniform("corner", corner)
+                    program.setFloatUniform("optics", shift, scatter, bevel, material.surfaceOpacity(role))
+                    program.setFloatUniform("light", material.edge, material.light,
+                        if (material.mode == GlassAppearance.ADAPTIVE) 1f else 0f,
+                        if (quality > VisualQuality.BALANCED) 1f else 0f)
+                    program.setColorUniform("tint", material.glassTint)
+                    node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(program, "scene"))
+                    applied = material
+                    appliedQuality = quality
+                    appliedCorner = corner
+                    relative.set(x, y, shape.width(), shape.height())
+                } catch (failure: IllegalArgumentException) {
+                    android.util.Log.w("OrbitGlass", "Optical shader unavailable on this graphics pipeline", failure)
+                    shaderUnavailable = true
+                    return 0
+                }
+            }
+            return w * h
+        }
+
+        fun draw(canvas: Canvas) {
+            if (!visible) return
+            val state = canvas.save()
+            if (material.shadow > 0f && role != GlassRole.INPUT) {
+                paint.color = ColorUtils.setAlphaComponent(0x24000000, (36 * alpha).roundToInt())
+                paint.setShadowLayer((3 + 10 * material.shadow) * px, 0f, 2 * px, 0x53000000)
+                canvas.drawRoundRect(shape, corner, corner, paint)
+                paint.clearShadowLayer()
+            }
+            canvas.clipRect(area)
+            if (node.hasDisplayList()) canvas.drawRenderNode(node)
+            else {
+                val fill = if (material.reducedTransparency) 1f else (material.surfaceOpacity(role) + .23f).coerceAtMost(.98f)
+                paint.color = ColorUtils.setAlphaComponent(material.glassTint, (255 * fill * alpha).roundToInt())
+                canvas.drawRoundRect(shape, corner, corner, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = px
+                paint.color = ColorUtils.setAlphaComponent(Color.WHITE,
+                    ((if (material.reducedTransparency) 82f else 27f + material.edge * 45f) * alpha).roundToInt())
+                canvas.drawRoundRect(shape, corner, corner, paint)
+                paint.style = Paint.Style.FILL
+            }
+            if (material.mode == GlassAppearance.RGB && !material.reducedTransparency && material.rgb > 0f) {
+                paint.color = ColorUtils.setAlphaComponent(accent, (25f * material.rgb * alpha).roundToInt())
+                canvas.drawRoundRect(shape, corner, corner, paint)
+            }
+            canvas.restoreToCount(state)
+        }
+
+        fun release() {
+            if (node.hasDisplayList()) {
+                node.setRenderEffect(null)
+                node.discardDisplayList()
+            }
+            applied = null
+        }
+    }
+
+    private companion object {
+        // All visible RGBA8 tiles share up to 4.6 MiB before HWUI intermediates.
+        const val MAX_LENS_PIXELS = 1_200_000
+        const val OPTICS = """
+            uniform shader scene;
+            uniform float4 panel;
+            uniform float2 tile;
+            uniform float corner;
+            uniform float4 optics;
+            uniform float4 light;
+            layout(color) uniform half4 tint;
+
+            half3 sampleScene(float2 xy) {
+                return scene.eval(clamp(xy, float2(0.5), tile - 0.5)).rgb;
+            }
+            half4 main(float2 xy) {
+                float2 halfSize = panel.zw * 0.5;
+                float2 local = xy - panel.xy - halfSize;
+                float2 q = abs(local) - (halfSize - corner);
+                float2 curved = max(q, 0.0);
+                float curveLength = length(curved);
+                float edge = curveLength + min(max(q.x, q.y), 0.0) - corner;
+                if (edge > 0.75) return half4(0.0);
+                float rim = 1.0 - smoothstep(0.0, optics.z, -edge);
+                float2 straight = q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+                float2 normal = sign(local) * (curveLength > 0.001 ? curved / curveLength : straight);
+                float2 samplePoint = xy - normal * (optics.x * rim * rim);
+                float diffusion = optics.y * (1.0 - 0.42 * rim);
+                half3 background = sampleScene(samplePoint) * 0.40;
+                background += 0.15 * (sampleScene(samplePoint + float2(diffusion, 0.0)) +
+                                      sampleScene(samplePoint - float2(diffusion, 0.0)) +
+                                      sampleScene(samplePoint + float2(0.0, diffusion)) +
+                                      sampleScene(samplePoint - float2(0.0, diffusion)));
+                if (light.w > 0.5) {
+                    float2 diagonal = float2(diffusion * 0.72);
+                    background = 0.68 * background + 0.08 * (sampleScene(samplePoint + diagonal) +
+                        sampleScene(samplePoint - diagonal) + sampleScene(samplePoint + diagonal * float2(-1.0, 1.0)) +
+                        sampleScene(samplePoint + diagonal * float2(1.0, -1.0)));
+                }
+                float luminance = dot(background, half3(0.2126, 0.7152, 0.0722));
+                float opacity = clamp(optics.w + light.z * smoothstep(0.18, 0.68, luminance) * 0.24, 0.0, 0.93);
+                half3 transmitted = mix(background, tint.rgb, opacity);
+                transmitted *= min(1.0, 0.35 / max(dot(transmitted, half3(0.2126, 0.7152, 0.0722)), 0.001));
+                float facing = 0.36 + 0.64 * max(0.0, dot(normal, normalize(float2(-0.57, -0.82))));
+                float glint = exp(-abs(edge + 0.9) * 0.68) * (0.06 + light.x * 0.20) * facing;
+                float reflection = rim * rim * (0.026 + luminance * 0.19) * light.y;
+                transmitted += glint * mix(half3(0.76, 0.82, 0.85), background, 0.36);
+                transmitted += reflection * (half3(0.31) + background) * facing;
+                float mask = 1.0 - smoothstep(-0.75, 0.75, edge);
+                return half4(clamp(transmitted, 0.0, 1.0) * mask, mask);
+            }
+        """
+    }
+}
