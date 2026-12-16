@@ -2,13 +2,13 @@
 
 This local source packet prepares the regular Fire TV release variant, package `com.example.orbittv.firetv`, version `1.9.17-firetv-preview.51`, code `28`, minimum API 30, `armeabi-v7a`. It derives from the reviewed Orbit source commit `b267c535eeadb0d541be36acd292ee22be816e28` and the package-only delta in `fire-tv/`. The existing `fireTvDebug` and mobile variants retain their earlier identities. The normal launcher label is Orbit. The eleven Fire TV reference rasters remain with the private recovery checkpoint. The same named backdrop choices use their existing procedural rendering fallback in this source.
 
-Use JDK 25, Android SDK Platform 37, Android Build Tools 36.0.0, Node.js 24, Python 3 and the checked-in Gradle 9.6.0 wrapper. Install the shared website package dependencies from `website/package-lock.json`. The Fire TV Xbox and shared media generators read their existing website files during the build.
+Use JDK 25, Android SDK Platform 37, Android Build Tools 36.0.0, Node.js 24, Python 3 and the checked-in Gradle 9.6.0 wrapper. Install the shared package dependencies from `shared-app-inputs/package-lock.json`. The Fire TV Xbox and shared media generators read their existing shared input files during the build.
 
 Download the original [yt-dlp 2026.11.23 zipapp](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23) and [mpv-android 2026-09-17 universal APK](https://github.com/mpv-android/mpv-android/releases/tag/2026-09-17). The staging commands verify their exact expected digests. Gradle resolves the remaining pinned Maven artifacts, including youtubedl-android 0.18.1. Signing material and owner configuration live outside this source packet.
 
 ```sh
-site_source="$(pwd)/website"
-(cd website && npm run install:ci)
+site_source="$(pwd)/shared-app-inputs"
+(cd shared-app-inputs && npm ci --workspaces=false --include=dev --no-audit --no-fund)
 python3 scripts/stage-android-download-input.py /path/to/yt-dlp
 python3 scripts/stage-android-native.py /path/to/app-default-universal-release.apk fire-tv
 (cd fire-tv && ./gradlew -PorbitWebsite="$site_source" \

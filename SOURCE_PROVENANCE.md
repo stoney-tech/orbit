@@ -11,6 +11,8 @@ This is a staged initial snapshot of distinct Orbit projects. Each published ass
 
 The website Source on GitHub and license-link update mirrors hosted site source commit `a65759d622e98a05389872ad7ef23f700a3adc0a` on top of the reviewed website baseline.
 
+The `website` directory was later moved to a separate website repository with its history preserved. The Android and Fire TV build inputs it supplied stay here in `shared-app-inputs/`, and the release readback files stay in `release-manifest/`.
+
 The Fire TV renderer and its ten scene definitions are included. Eleven optional raster files derived from the private reference pack are excluded pending redistribution clearance. The existing fallback renders the scenes without those files. Private packaged previews retain their archived identities.
 
 [Build instructions](BUILDING.md) identify the executable inputs supplied outside this source tree. [Third-party notices](THIRD_PARTY_NOTICES.md) record current attribution scope. The [Downloads page](https://orbitmedia.app/downloads) reports what is actually available.

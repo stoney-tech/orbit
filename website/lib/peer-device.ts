@@ -1,4 +1,0 @@
-import {env} from 'cloudflare:workers';
-import {digest,session} from './accounts';
-export async function deviceTable(){await env.DB!.prepare('CREATE TABLE IF NOT EXISTS orbit_peer_devices (id TEXT PRIMARY KEY,hash TEXT UNIQUE NOT NULL,code_hash TEXT UNIQUE,owner TEXT,expires INTEGER NOT NULL)').run();}
-export async function peerIdentity(request:Request){const bearer=request.headers.get('Authorization');if(!bearer)return {user:await session(request),deviceId:null};if(!/^Bearer [a-f0-9]{64}$/.test(bearer))return {user:null,deviceId:null};await deviceTable();const row=await env.DB!.prepare('SELECT d.id,d.owner FROM orbit_peer_devices d JOIN orbit_users u ON u.id=d.owner LEFT JOIN orbit_user_access a ON a.user_id=u.id WHERE d.hash=? AND d.expires>? AND COALESCE(a.blocked,0)=0').bind(await digest(bearer.slice(7)),Date.now()).first<{id:string;owner:string}>();return {user:row?{id:row.owner}:null,deviceId:row?.id||null};}

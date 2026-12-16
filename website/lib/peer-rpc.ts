@@ -1,8 +1,0 @@
-type Transport={readyState:string;bufferedAmount:number;send:(text:string)=>void};
-export class PeerRPC {
- private serial=0;private pending=new Map<string,{resolve:(value:unknown)=>void;reject:(reason:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
- constructor(private channel:Transport){}
- request<T=unknown>(op:string,args:unknown={},timeout=20000):Promise<T>{if(this.channel.readyState!=='open')return Promise.reject(Error('Connect to your Windows PC first.'));if(this.pending.size>=8||this.channel.bufferedAmount>262144)return Promise.reject(Error('Connection is busy; try again.'));const rid=String(++this.serial),text=JSON.stringify({rid,op,args});if(new TextEncoder().encode(text).length>50000)return Promise.reject(Error('Command is too large.'));return new Promise<T>((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(rid);reject(Error('The Windows PC did not respond.'));},timeout);this.pending.set(rid,{resolve:value=>resolve(value as T),reject,timer});try{this.channel.send(text);}catch(error){clearTimeout(timer);this.pending.delete(rid);reject(error);}});}
- accept(message:{type?:string;rid?:string;ok?:boolean;result?:unknown;error?:string}){if(message.type!=='reply'||!message.rid)return false;const pending=this.pending.get(message.rid);if(!pending)return true;clearTimeout(pending.timer);this.pending.delete(message.rid);if(message.ok)pending.resolve(message.result);else pending.reject(Error(message.error||'The PC could not complete that action.'));return true;}
- close(){for(const pending of this.pending.values()){clearTimeout(pending.timer);pending.reject(Error('PC connection closed.'));}this.pending.clear();}
-}

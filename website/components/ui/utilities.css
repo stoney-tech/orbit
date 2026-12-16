@@ -1,3 +1,0 @@
-/* Shadcn utilities. Imported by the component library so media routes that
-   do not render these components do not download the utility sheet. */
-@import "tailwindcss/utilities";

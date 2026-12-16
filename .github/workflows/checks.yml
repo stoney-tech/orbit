@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  website-and-desktop:
+  # The website moved to its own repository, which runs its manifest tests and build.
+  desktop-overlay:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -19,17 +20,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
-      - name: Install locked website dependencies
-        run: npm run install:ci
-        working-directory: website
-      - name: Test the release manifest
-        run: node --test scripts/project-releases.test.cjs
-        working-directory: website
-      - name: Build the website with development bindings
-        run: |
-          cp .openai/hosting.example.json .openai/hosting.json
-          npm run build
-        working-directory: website
       - name: Test standalone desktop overlay modules
         run: node --test linux-overlay/tests/audio-policy.test.cjs linux-overlay/tests/catalogue-spelling.test.cjs
 
@@ -54,8 +44,8 @@ jobs:
             exit 1
           fi
       - name: Install the shared asset generator dependencies
-        run: npm run install:ci
-        working-directory: website
+        run: npm ci --workspaces=false --include=dev --no-audit --no-fund
+        working-directory: shared-app-inputs
       - name: Stage the existing pinned Android resource
         run: |
           input="$RUNNER_TEMP/yt-dlp"
@@ -63,8 +53,8 @@ jobs:
             --output "$input" https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp
           python3 scripts/stage-android-download-input.py "$input"
       - name: Test Android
-        run: ./gradlew --no-daemon -PorbitWebsite="$GITHUB_WORKSPACE/website" :app:testDebugUnitTest
+        run: ./gradlew --no-daemon -PorbitWebsite="$GITHUB_WORKSPACE/shared-app-inputs" :app:testDebugUnitTest
         working-directory: android
       - name: Test Fire TV and mobile variants
-        run: ./gradlew --no-daemon -PorbitWebsite="$GITHUB_WORKSPACE/website" :app:testFireTvDebugUnitTest :app:testMobileDebugUnitTest
+        run: ./gradlew --no-daemon -PorbitWebsite="$GITHUB_WORKSPACE/shared-app-inputs" :app:testFireTvDebugUnitTest :app:testMobileDebugUnitTest
         working-directory: fire-tv
