@@ -936,7 +936,7 @@ export default function WebStream() {
         {sourceSearch ? <div className="stream-source-actions">
           {sourceSearch === computerReconnectMessage && <button type="button"
             onClick={() => computerLookupRequest.current?.abort()}>Try web sources</button>}
-          <button type="button" onClick={cancelSourceSearch}>Cancel</button>
+          <button type="button" onClick={cancelSourceSearch}>Cancel search</button>
         </div> : sourceFailure && <div className="stream-source-actions">
           {user && sourceFailure.needsComputer && <BrowserSessionLink className="button secondary"
             href="/settings/connections">Connect your computer</BrowserSessionLink>}

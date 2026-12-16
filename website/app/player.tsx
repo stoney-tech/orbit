@@ -661,7 +661,7 @@ export default function Player({tracks:initialTracks,canUpload=false,onSettings,
     <div className="music-player-actions">
      <button type="button" onClick={()=>setShowQueue(true)}><ListMusic size={20}/>Queue</button>
      <button type="button" aria-pressed={visualize} onClick={()=>visualize?setVisualize(false):openVisualizer()}>
-      <Waves size={20}/>{visualize?'Hide visualizer':'Visualize'}
+      <Waves size={20}/>{visualize?'Hide visualizer':'Visualizer'}
      </button>
     </div>
    </div>

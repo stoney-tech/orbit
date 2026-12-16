@@ -88,25 +88,40 @@
  --appearance-edge:color-mix(in srgb,var(--orbit-text) 26%,transparent);
 }
 .appearance-theme-options {
- display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:2px;
- border:1px solid var(--appearance-edge);border-radius:16px;
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;
+ border:1px solid var(--appearance-edge);border-radius:999px;
+ background:color-mix(in srgb,var(--liquid-panel,#233933) 35%,transparent);
 }
 .orbit-theme .appearance-theme-options button {
  display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;
  padding:5px;border:0;border-radius:14px;background:none;box-shadow:none;color:var(--orbit-text);
 }
 .orbit-theme .appearance-theme-options button[aria-pressed='true'] {
- color:#071b18;background:var(--appearance-accent);font-weight:700;
+ color:#071b18;background:var(--appearance-accent);font-weight:700;border-radius:999px;
+}
+.orbit-theme .appearance-accent-presets {
+ justify-content:space-between;
 }
 .orbit-theme .appearance-accent-presets button {
- min-height:40px;padding-inline:10px;border-radius:999px;
- border:1px solid var(--appearance-edge);background:transparent;box-shadow:none;
+ flex-direction:column;justify-content:flex-start;min-height:0;padding:4px 2px;border-radius:12px;
+ border:0;background:transparent;box-shadow:none;font-size:.78rem;color:var(--orbit-muted);
 }
 .orbit-theme .appearance-accent-presets button[aria-pressed='true'] {
- border-color:var(--appearance-accent);color:var(--appearance-accent);
+ border-color:transparent;color:var(--orbit-text);background:transparent;
 }
 .orbit-theme .appearance-accent-presets legend {font-size:1.24rem;font-weight:640;}
-.orbit-theme .appearance-accent-presets button span {width:16px;height:16px;}
+.orbit-theme .appearance-accent-presets button span {width:52px;height:52px;}
+.orbit-theme .theme-editor .theme-toggle,
+.orbit-theme .orbit-background-settings .theme-toggle {
+ justify-content:space-between;width:100%;min-height:56px;margin:10px 0;padding:10px 14px;
+ border:1px solid color-mix(in srgb,#fff 16%,transparent);border-radius:16px;
+ background:color-mix(in srgb,var(--liquid-panel,#233933) 42%,transparent);
+}
+.orbit-theme .theme-editor input[type=range],
+.orbit-theme .orbit-background-settings input[type=range],
+.orbit-theme .orbit-rgb-settings input[type=range] {
+ accent-color:var(--liquid-primary);height:28px;
+}
 .appearance-editor-preview > div:first-child {justify-self:stretch;}
 .appearance-editor-preview h2,.appearance-editor-preview p {margin:0;}
 .appearance-editor-preview p {margin-top:5px;color:var(--orbit-muted);}

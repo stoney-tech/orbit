@@ -49,6 +49,10 @@ None of those eight videos is an Orbit aurora mockup or a capture of the live bl
 | Linux desktop | 1.5.3-beta.1.stability.3 installer; overlay in `linux-overlay` | Needs the npm companion and Electron | Not built here |
 | PS4 | Not in this repository | None | No |
 
+## Third pass on the same branch
+
+Album art, the Now Playing transport, the phone mini-player progress, search-result cards, the source-search cancel control, the desktop stream sidebar, Appearance circles and switch rows, and provider key forms use the same frosted surfaces. The finding-source spinner is unchanged.
+
 ## Second pass on the same branch
 
 Floating bottom bars, segmented library tabs, search fields, sidebar active rows, and the Now Playing transport use the same frosted pill treatment. Violet `#9a7dff` is an accent preset, and the Appearance checkbox uses a shared switch. Provider and stream-home rows use the shared glass row.

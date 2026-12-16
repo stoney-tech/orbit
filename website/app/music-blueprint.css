@@ -297,6 +297,7 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
  text-overflow:ellipsis;
  white-space:nowrap;
 }
+.music-cover-card .art {border-radius:16px;box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 28%,transparent),0 10px 24px #0005;}
 .music-cover-card strong {font-size:clamp(.96rem,1.5vw,1.22rem);font-weight:650;}
 .music-cover-card span,.music-playlist-summary small,.music-library-title p {font-size:.89rem;color:var(--music-muted);}
 .music-playlist-summary {
@@ -429,7 +430,9 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
 .orbit-music-shell input[type=range]::-moz-range-thumb {width:12px;height:12px;border:0;border-radius:50%;background:var(--music-accent);}
 .orbit-music-shell input[type=range]:disabled {cursor:default;opacity:.5;}
 .orbit-theme .orbit-music-shell .now-playing:not(.visualizing) .now-artwork .art {
- width:min(100%,36svh,380px);height:auto;aspect-ratio:1;border-radius:14px;
+ width:min(100%,36svh,380px);height:auto;aspect-ratio:1;border-radius:18px;
+ border:1px solid color-mix(in srgb,#fff 18%,transparent);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 28%,transparent),0 16px 36px #0007;
 }
 .orbit-music-shell .now-artwork .album-sleeve {width:100%;height:100%;object-fit:cover;}
 .music-mini-progress,.music-mobile-nav {display:none;}
@@ -518,8 +521,8 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
  .orbit-music-shell .player-bar .desktop-transport,.orbit-music-shell .player-extras {display:none;}
  .orbit-music-shell .player-bar .mini-track .art {height:43px;width:43px;border-radius:7px;}
  .orbit-music-shell .player-bar .mobile-controls .icon-button {width:44px;height:44px;color:var(--music-text);}
- .music-mini-progress {display:block;position:absolute;inset:0 0 auto;height:3px;background:var(--music-border);pointer-events:none;}
- .music-mini-progress span {display:block;height:100%;background:var(--music-accent);}
+ .music-mini-progress {display:block;position:absolute;inset:auto 14px 0;height:3px;background:color-mix(in srgb,var(--music-border) 70%,transparent);pointer-events:none;border-radius:0 0 12px 12px;overflow:hidden;}
+ .music-mini-progress span {display:block;height:100%;background:var(--music-accent);box-shadow:0 0 8px color-mix(in srgb,var(--music-accent) 70%,transparent);}
  .music-mobile-nav {
   display:grid;
   grid-template-columns:repeat(3,minmax(0,1fr));
@@ -615,12 +618,15 @@ html[data-orbit-interface=tv] .orbit-music-shell :is(button,a,input,select):focu
  display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
  padding-inline:6px;border:0;background:transparent;box-shadow:none;color:var(--music-text);
 }
-.orbit-theme .orbit-music-shell .music-player-actions button+button {border-inline-start:1px solid var(--music-border);border-radius:0;}
+.orbit-theme .orbit-music-shell .music-player-actions button+button {border-inline-start:0;border-radius:0;}
 .orbit-theme .orbit-music-shell .music-player-actions button[aria-pressed=true] {color:var(--music-focus);}
 .orbit-music-shell .now-content .large-transport {
+ display:flex;
+ align-items:center;
+ justify-content:space-evenly;
  width:min(100%,440px);
  margin-inline:auto;
- padding:8px 18px;
+ padding:8px 16px;
  border:1px solid color-mix(in srgb,#fff 22%,transparent);
  border-radius:999px;
  background:color-mix(in srgb,var(--liquid-panel,var(--music-surface)) 34%,transparent);
@@ -628,9 +634,23 @@ html[data-orbit-interface=tv] .orbit-music-shell :is(button,a,input,select):focu
  backdrop-filter:blur(18px) saturate(150%);
 }
 .orbit-theme .orbit-music-shell .large-transport .play-main {
- box-shadow:0 0 18px color-mix(in srgb,var(--music-accent) 72%,transparent),inset 0 1px 0 color-mix(in srgb,#fff 60%,transparent);
+ width:58px;
+ height:58px;
+ box-shadow:0 0 22px color-mix(in srgb,var(--music-accent) 78%,transparent),inset 0 1px 0 color-mix(in srgb,#fff 60%,transparent);
+}
+.orbit-theme .orbit-music-shell .now-content .large-transport .icon-button {
+ background:transparent;
+ border:0;
+ box-shadow:none;
+}
+.music-player-actions {
+ border-top:0;
+ margin-top:8px;
 }
 @media(max-width:760px) {
  .music-cover-row {scrollbar-width:none;}
- .orbit-theme .orbit-music-shell .now-playing {scrollbar-width:none;padding-top:max(14px,env(safe-area-inset-top,0px));}
+ .orbit-theme .orbit-music-shell .now-playing {scrollbar-width:none;padding-top:max(8px,env(safe-area-inset-top,0px));}
+ .orbit-theme .orbit-music-shell .now-playing:not(.visualizing) .now-artwork .art {width:min(62vw,220px);height:auto;}
+ .orbit-theme .orbit-music-shell .now-playing .now-content {margin-top:8px;}
+ .orbit-theme .orbit-music-shell .now-info {margin:12px 0 10px;}
 }

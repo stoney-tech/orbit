@@ -149,7 +149,7 @@ html[data-liquid="light"] .orbit-theme .web-stream :is(.stream-feature,.stream-t
  max-width:50ch;margin:12px 0 21px;color:#e4e4e7;font-size:clamp(.92rem,1.24vw,1.1rem);line-height:1.55;
 }
 .stream-feature-actions {display:flex;gap:10px;flex-wrap:wrap;margin-top:17px;}
-.web-stream .stream-feature-actions button {min-height:48px;padding:0 18px;border-radius:10px;font-weight:650;}
+.web-stream .stream-feature-actions button {min-height:48px;padding:0 18px;border-radius:999px;font-weight:650;}
 .web-stream button.stream-primary {background:var(--stream-primary);color:#101619;border-color:transparent;}
 .web-stream .stream-feature-secondary {background:#11181a5c;color:#fff;border:1px solid #ffffff67;backdrop-filter:blur(8px);}
 .stream-feature-controls {display:flex;align-items:center;gap:0;justify-self:end;}
@@ -281,7 +281,7 @@ html[data-liquid="light"] .orbit-theme .web-stream :is(.stream-feature,.stream-t
 .stream-source-search-status p {display:flex;align-items:center;gap:9px;min-width:0;margin:0;overflow-wrap:anywhere;}
 .stream-source-search-status p svg {flex:none;color:var(--accent,#a1caff);}
 .stream-source-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
-.stream-source-search-status button {min-height:44px;flex:none;}
+.stream-source-search-status button {min-height:40px;flex:none;padding-inline:14px;border-radius:999px;border:1px solid color-mix(in srgb,#fff 22%,transparent);background:color-mix(in srgb,var(--stream-surface) 55%,transparent);}
 .stream-source-search-status[data-loading="true"] p svg {animation:stream-source-spin 1s linear infinite;}
 @keyframes stream-source-spin {to {transform:rotate(1turn);}}
 @media (prefers-reduced-motion:reduce) {
@@ -336,10 +336,17 @@ html[data-liquid="light"] .orbit-theme .web-stream :is(.stream-feature,.stream-t
   padding:8px;
  }
  .web-stream .stream-search-results .stream-poster {
-  display:grid;grid-template-columns:minmax(92px,58%) minmax(0,1fr);grid-template-rows:1fr 1fr;
-  column-gap:12px;align-items:start;
+  display:grid;grid-template-columns:108px minmax(0,1fr) 16px;grid-template-rows:1fr 1fr;
+  column-gap:12px;align-items:center;
+  backdrop-filter:blur(16px) saturate(140%);
  }
- .stream-search-results .stream-poster-art {grid-row:1 / span 2;}
+ .web-stream .stream-search-results .stream-poster::after {
+  content:"";grid-column:3;grid-row:1 / span 2;justify-self:end;width:8px;height:8px;
+  border-top:2px solid color-mix(in srgb,#fff 55%,transparent);
+  border-right:2px solid color-mix(in srgb,#fff 55%,transparent);
+  transform:rotate(45deg);
+ }
+ .stream-search-results .stream-poster-art {grid-row:1 / span 2;border-radius:12px;}
  .stream-search-results .stream-poster strong {align-self:end;}
  .stream-search-results .stream-poster small {align-self:start;}
 }
@@ -376,7 +383,9 @@ html[data-liquid="light"] .orbit-theme .web-stream :is(.stream-feature,.stream-t
  .stream-dock {
   position:fixed;inset:0 auto 0 0;z-index:11;display:flex;flex-direction:column;
   width:var(--stream-sidebar);padding:161px 12px 73px;
-  border-right:1px solid var(--stream-edge);
+  border-right:1px solid color-mix(in srgb,#fff 14%,transparent);
+  background:color-mix(in srgb,var(--stream-background) 42%,transparent);
+  backdrop-filter:blur(24px) saturate(150%);
  }
  .stream-dock::before {content:"";margin:0 10px 12px;border-top:1px solid var(--stream-edge);}
  .web-stream .stream-dock :is(a,button) {position:relative;width:100%;justify-content:flex-start;min-width:0;}
@@ -390,7 +399,7 @@ html[data-liquid="light"] .orbit-theme .web-stream :is(.stream-feature,.stream-t
  .web-stream .stream-dock .stream-dock-search {
   position:fixed;top:calc(var(--stream-header-top) + 2px);left:calc(var(--stream-sidebar) + var(--stream-gutter));
   width:calc(min(100vw - var(--stream-sidebar) - 2 * var(--stream-gutter),1760px) - 62px);
-  padding-inline:14px;border:1px solid var(--stream-edge);border-radius:15px;background:var(--stream-surface);
+  padding-inline:14px;border:1px solid color-mix(in srgb,#fff 20%,transparent);border-radius:999px;background:color-mix(in srgb,var(--stream-surface) 46%,transparent);backdrop-filter:blur(16px) saturate(140%);
  }
  .stream-dock-search .stream-search-long-label {display:inline;}
  .stream-dock-search .stream-search-short-label {display:none;}
