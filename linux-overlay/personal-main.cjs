@@ -197,13 +197,29 @@ app.whenReady().then(async()=>{
    const {imdb,tmdb,kind,title}=record.identity;
    return {id,imdbId:imdb,tmdbId:tmdb,type:kind==='episode'?'tv':'movie',title,external:true};
   }
-  const notifySyncChange=()=>{if(!win.isDestroyed())win.webContents.send('personal-library-change');};
+  let syncTimer=null;
+  let syncQuitting=false;
+  function updateSyncTimer(){
+   if(syncQuitting||!accountSync.status().connected){
+    clearInterval(syncTimer);
+    syncTimer=null;
+   }else if(syncTimer===null){
+    syncTimer=setInterval(()=>void accountSync.sync(),15000);
+   }
+  }
+  const notifySyncChange=()=>{
+   updateSyncTimer();
+   if(!win.isDestroyed())win.webContents.send('personal-library-change');
+  };
   const accountSync=require('./account-sync.cjs')({
    folder:app.getPath('userData'),safeStorage,openExternal:url=>shell.openExternal(url),changed:notifySyncChange
   });
-  const syncTimer=setInterval(()=>void accountSync.sync(),15000);
-  app.once('will-quit',()=>clearInterval(syncTimer));
-  void accountSync.sync();
+  app.once('will-quit',()=>{
+   syncQuitting=true;
+   updateSyncTimer();
+  });
+  updateSyncTimer();
+  if(accountSync.status().connected)void accountSync.sync();
   function syncedTitles(){
    return accountSync.items().map(({key,title})=>{
     const [,type,imdbId]=key.split(':');
