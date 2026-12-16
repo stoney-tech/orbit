@@ -1,0 +1,33 @@
+title	year	season	episode	imdb	folder	filename	decision
+The Office	2005	2	1	-	-	The.Office.S02E01.2005.1080p.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.1080p.mkv	possible
+Show	1999	1	1	-	-	Show.S01E01.1999.Revisited.2005.mkv	possible
+Show	1999	1	1	-	-	Show.1999.S01E01.2005.mkv	possible
+Show	2005	1	1	-	-	Show.2005.S01E01.1999.1080p.mkv	possible
+Show	1999	1	1	-	Show	S01E01.(1999).mkv	possible
+Show	1999	1	1	-	-	Show.S01E01 - 1999.mkv	possible
+The Office	2005	2	1	-	-	The.Office.2005.S02E01.1080p.mkv	verified
+The Office	2005	2	1	-	-	The.Office.2001.S02E01.1080p.mkv	reject
+The Office	2005	2	1	-	-	The.Office.S02E01.1984.mkv	possible
+The Office	2005	2	1	-	-	The.Office.2005.S02E01 - 1984.mkv	verified
+The Office	2005	2	1	tt0386676	-	The.Office.S02E01.2005.tt0386676.mkv	verified
+The Office	2005	2	1	tt0386676	-	The.Office.S02E01.2005.tt0290978.mkv	reject
+The Office	2005	2	1	-	-	The.Office.S02E01-02.mkv	reject
+Show	1917	1	1	-	-	Show.S01E01.1917.AV1.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.HDTV.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.HDR10.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.BDRip.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.1080i.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.WEB.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.Blu.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.4320p.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.360p.mkv	possible
+The Office	2005	2	1	-	The Office	S02E01.2005.mkv	possible
+The Office	2005	2	1	tt0386676	The Office (2005)	The.Office.S02E01.2001.tt0386676.mkv	verified
+The Office	2005	2	1	tt0386676	The Office (2005)	The.Office.2005.S02E01.2001.mkv	possible
+The Office	2005	2	1	tt0386676	The Office (2005)	S02E01.2001.mkv	possible
+The Office	2005	2	1	tt0386676	The Office (2005)	The.Office.S02E01.2005.2001.mkv	possible
+The Office	2005	2	1	-	-	The.Office.S02E01 - 1984.1080p.mkv	possible
+The Office	2005	2	1	-	-	The.Office.S02E01 - 2001.1080p.mkv	possible
+Show	1917	1	1	-	-	Show.S01E01.1917.WEB-DL.mkv	possible

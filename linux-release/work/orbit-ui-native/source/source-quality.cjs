@@ -52,14 +52,16 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
    incomplete||=discovery.incomplete===true;
    unconfigured=discovery.unconfigured===true;
    cacheMiss=discovery.cacheMiss===true;
-   for(const {hash,name,source,cachedFiles} of rows){
+   for(const {hash,name,source,cachedFiles,requiresChoice} of rows){
     const matching=Array.isArray(cachedFiles)?cachedFiles.filter(file=>match(file,name,lookup,cachedFiles.length===1)):null;
     if(matching?.length===0)continue;
     // Only an individual title/episode can supply a provisional release tag.
     const exactListing=match(name+'.mkv','',lookup)>0;
     const quality=matching?matching.map(resolutionTag).sort((a,b)=>height(b)-height(a))[0]:
      exactListing?resolutionTag(name):null;
-    all.set(hash,{id:randomUUID(),hash,source,quality,confidence:1,
+    const {hasEpisodeYear}=require('./connector-video-match.cjs');
+    const review=lookup.episode!==undefined && (requiresChoice||hasEpisodeYear(name)||matching?.some(hasEpisodeYear));
+    all.set(hash,{id:randomUUID(),hash,source,quality,confidence:1,requiresChoice:review,
      resolutionEvidence:quality?(matching?'cache-file-name':'listing-name'):'unknown',
      label:`${source} · ${quality??'Resolution unknown'} · Verify on selection`});
    }
@@ -74,7 +76,8 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
   if(filesById.length&&!confirmed.length)throw Object.assign(Error('No matching releases were found.'),{reason:'not-found'});
   signal.throwIfAborted();
   const confidence=confirmed.reduce((best,file)=>Math.max(best,file.confidence),0);
-  const exact=confirmed.filter(file=>file.confidence===confidence);
+  const exact=confirmed.filter(file=>file.confidence===confidence)
+   .map(file=>candidate.requiresChoice&&confidence===1?{...file,requiresChoice:true}:file);
   remember(exact);
   return exact;
  }

@@ -11,6 +11,7 @@ internal data class PlaybackCandidate(
     val onDevice: Boolean,
     val listedByTorBox: Boolean = false,
     val bytes: Long? = null,
+    val requiresChoice: Boolean = false,
 )
 
 internal data class OpenedVideo(val entry: MediaEntry, val uri: String,
@@ -24,11 +25,21 @@ private data class CachedPlaybackReference(val source: DiscoveredSource, val met
 internal class ChooseFile(val target: VideoIdentity, val files: List<PlaybackCandidate>) : IOException("Choose a file")
 
 // Resolve identity before ranking by resolution. Never promote a weaker file after a link fails.
+private fun MediaEntry.hasEpisodeYear() = episodeYears(originalName.ifBlank { title }).isNotEmpty()
+
+// Cached identities may have discarded sequel metadata after the first release tag.
+private fun PlaybackCandidate.checkMovieSuffix(target: VideoIdentity): PlaybackCandidate =
+    if (target.episode == null && movieSequel(entry.originalName.ifBlank { entry.title }, target.title))
+        copy(match = PlayMatch.POSSIBLE, requiresChoice = true)
+    else this
+
 internal fun scopedFiles(target: VideoIdentity, files: List<PlaybackCandidate>, catalogueYears: Set<Int>,
                          complete: Boolean = true): List<PlaybackCandidate> {
-    val distinct = files.distinctBy { it.entry.uri }
+    val distinct = files.distinctBy { it.entry.uri }.map { it.checkMovieSuffix(target) }
     val confirmed = distinct.filter { it.match == PlayMatch.VERIFIED }
     if (confirmed.isNotEmpty()) return confirmed
+    // Episode coordinates, file size and uniqueness cannot settle a numeric episode title.
+    if (distinct.any { it.requiresChoice || target.episode != null && it.entry.hasEpisodeYear() }) return distinct
     val years = catalogueYears + listOfNotNull(target.year) + distinct.mapNotNull { it.entry.playbackIdentity()?.year }
     if (years.size > 1) return distinct
     // Size is supporting evidence only after exact title, type and year checks.
@@ -131,7 +142,8 @@ internal class PlaybackLookup(
         var reportStep: (String) -> Unit = status
 
         fun remember(matches: List<PlaybackCandidate>) {
-            for (candidate in matches) {
+            for (file in matches) {
+                val candidate = file.checkMovieSuffix(target)
                 if (candidate.match != PlayMatch.VERIFIED) {
                     uncertain += candidate
                     continue
@@ -198,7 +210,8 @@ internal class PlaybackLookup(
                         PlaybackCandidate(entry, PlayMatch.VERIFIED, downloads.savedUri(entry.id) != null, listedByTorBox = true)
                     })
                 }
-                remember(matched)
+                val review = target.episode != null && episodeYears(source.title).isNotEmpty()
+                remember(if (review) matched.map { it.copy(requiresChoice = true) } else matched)
                 if (files.isNotEmpty() && matched.isEmpty()) {
                     rejectedFiles = true
                     details += "$label · no matching file for this title or episode"
@@ -615,7 +628,14 @@ internal class PlaybackLookup(
 
     private fun libraryMatches(target: VideoIdentity): List<PlaybackCandidate> =
         library.entries().asSequence().filterNot(MediaEntry::music).mapNotNull { entry ->
-            val match = target.playMatch(entry.playbackIdentity() ?: return@mapNotNull null) ?: return@mapNotNull null
+            val identity = entry.playbackIdentity() ?: return@mapNotNull null
+            val match = if (target.episode != null && entry.hasEpisodeYear() && (identity.tmdb == null || target.tmdb == null)) {
+                // A cached identity may contain a year inferred by the older suffix parser.
+                val raw = entry.originalName.ifBlank { entry.title }
+                val file = fileIdentity(raw) ?: identity.match.copy(year = null)
+                target.match.playMatch(file.copy(imdb = file.imdb ?: identity.imdb))
+            } else target.playMatch(identity)
+            if (match == null) return@mapNotNull null
             val onDevice = Uri.parse(entry.uri).scheme in setOf("content", "android.resource") ||
                 downloads.savedUri(entry.id) != null
             PlaybackCandidate(entry, match, onDevice)

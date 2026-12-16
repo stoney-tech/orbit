@@ -349,3 +349,27 @@ test('the movie size boundary is supporting evidence only after title and year v
  await assert.rejects(files(lookup),{reason:'not-found'});
  assert.equal((await files({...lookup,year:2002}))[0].bytes,minimum);
 });
+
+test('numeric episode titles survive discovery and ranking without automatic signing', async () => {
+ const {exactSourceCandidates}=require(path.join(root,'connector-source-offers.cjs'));
+ const lookup={title:'Show',season:1,episode:1,year:1917};
+ const name='Show.S01E01.1917.1080p', hash='b'.repeat(40);
+ const offers=exactSourceCandidates([{hash,name}],lookup);
+ assert.equal(offers[0].requiresChoice,true);
+ const seen=[];
+ const signal=new AbortController().signal;
+ const mock=async url=>{
+  if(url.pathname.endsWith('/requestdl'))seen.push('unexpected signing');
+  return Response.json({success:true,data:url.pathname.includes('/torrents/')?[row(1,name+'.mkv')]:[]});
+ };
+ await assert.rejects(resolveOwnedTitle(lookup,token,mock,signal),{reason:'ambiguous'});
+ for(const expanded of [false,true]){
+  const session=createQualitySession({lookup,maximum:0,signal,stage:()=>{},
+   owned:async()=>expanded?[]:resolveOwnedTitle(lookup,token,mock,signal,{quality:true}),
+   discover:async()=>expanded?offers:[],associate:async()=>1,match:torBoxPlaybackMatch,
+   files:async()=>[{reference:{kind:'torrent',torrentId:1,fileId:0},filename:'Show.S01E01.mkv',confidence:1}],
+   pickFile:async()=>{seen.push('picker');return -1;},sign:async()=>seen.push('unexpected signing')});
+  await assert.rejects(session.next(),{reason:'choose-file'});
+ }
+ assert.deepEqual(seen,['picker','picker']);
+});
