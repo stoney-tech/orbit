@@ -11,6 +11,7 @@ internal class WebsiteXboxSignal {
     var bass = 0f
     var mids = 0f
     var treble = 0f
+    var pcmRms = 0f
     var intensity = 0f
     var peak = 0f
     var audioTimeUs = C.TIME_UNSET
@@ -20,12 +21,14 @@ internal class WebsiteXboxSignal {
     fun copyFrom(source: WebsiteXboxSignal) {
         source.wave.copyInto(wave)
         source.spectrum.copyInto(spectrum)
+        pcmRms = source.pcmRms
         bass = source.bass; mids = source.mids; treble = source.treble; intensity = source.intensity
         peak = source.peak; audioTimeUs = source.audioTimeUs; sampleRate = source.sampleRate; active = source.active
     }
 
     fun silence() {
         if (!active) return
+        pcmRms = 0f
         wave.fill(128.toByte())
         spectrum.fill(0)
         bass = 0f; mids = 0f; treble = 0f; intensity = 0f; peak = 0f
@@ -67,9 +70,11 @@ internal class WebsiteXboxAudio {
                 else -> treble += bytes
             }
         }
+        var pcmPower = 0f
         var squareSum = 0f
         var peak = 0f
         for (index in pcm.indices) {
+            pcmPower += pcm[index] * pcm[index]
             val byte = ((pcm[index] + 1) * 128).toInt().coerceIn(0, 255)
             output.wave[index] = byte.toByte()
             val sample = (byte - 128) / 128f
@@ -79,6 +84,7 @@ internal class WebsiteXboxAudio {
         output.bass = bass / (255f * (upperBass - 1))
         output.mids = mids / (255f * (upperMids - upperBass))
         output.treble = treble / (255f * (magnitude.size - upperMids))
+        output.pcmRms = sqrt(pcmPower / pcm.size)
         output.intensity = sqrt(squareSum / pcm.size)
         output.peak = peak
         output.sampleRate = sampleRate

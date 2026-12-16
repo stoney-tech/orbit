@@ -7,8 +7,14 @@ internal class VisualizerFrameQuality(private val maximum: Int) {
     private var slow = 0
     private var steady = 0
 
-    fun update(next: MusicVisual, preference: VisualQuality, frameSeconds: Float): Int {
-        if (preference != VisualQuality.AUTO || mode != next || frameSeconds <= 0f) {
+    fun update(next: MusicVisual, preference: VisualQuality, frameSeconds: Float,
+               targetSeconds: Float = 1f / 60f, throttled: Boolean = false): Int {
+        // Express a missed frame relative to the intended cadence. Ignore deliberate idle waits.
+        // A delayed TV invalidation can wait one additional display refresh before drawing.
+        val interval = if (targetSeconds >= .033f) minOf(frameSeconds, targetSeconds)
+            .coerceAtLeast(frameSeconds - 1f / 60f) else frameSeconds
+        val sample = if (throttled) 0f else interval / (60f * targetSeconds)
+        if (preference != VisualQuality.AUTO || mode != next || sample <= 0f) {
             mode = next
             average = 1f / 60f
             slow = 0
@@ -16,8 +22,8 @@ internal class VisualizerFrameQuality(private val maximum: Int) {
         }
         if (preference != VisualQuality.AUTO) return preference.ordinal - 1
         val index = next.ordinal
-        if (frameSeconds <= 0f) return steps[index]
-        average += (frameSeconds - average) * .07f
+        if (sample <= 0f) return steps[index]
+        average += (sample - average) * .07f
         slow = if (average > .023f) slow + 1 else 0
         steady = if (average < .0185f) steady + 1 else 0
         if (slow >= 45) {

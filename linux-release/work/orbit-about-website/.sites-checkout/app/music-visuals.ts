@@ -1,11 +1,19 @@
 import {type VisualizerOptions,type VisualMode,visualizerDefaults} from './visualizer-preferences';
 import {
+ scopePoints,scopeFrameSeconds,scopeWindow,scopeTriggerRange,scopeSampleOffset,scopeAttack,scopeRelease,
+ scopeAgcFall,scopeAgcGain,scopeAgcRise,scopeAmplitude,scopeBaseline,scopeGlow,scopeGridAlpha,scopeGridBottom,scopeGridColumns,
+ scopeGridRows,scopeGridTop,scopeGridWidth,scopeInset,scopeTraceAlpha,
+} from './oscilloscope-core';
+import {
  fallingPoints,fallingRows,fallingFrameSeconds,fallingWindow,fallingTriggerRange,fallingRising,fallingSampleOffset,
  fallingAttack,fallingRelease,fallingAdvance,fallingSpacing,fallingInset,fallingTop,fallingAmplitude,
  fallingAmbientY,fallingAmbientRadius,fallingAmbientAlpha,fallingGlow,fallingOpacity,
 } from './falling-lines-core';
 
+import {createStrandsVisual} from './strands-visual';
+
 export type MusicSignal={
+ spectrum?:Uint8Array;
  wave:Uint8Array;sampleRate:number;bass:number;mids:number;treble:number;intensity:number;
 };
 
@@ -13,13 +21,13 @@ export const silentMusicSignal:MusicSignal={
  wave:new Uint8Array(1024).fill(128),sampleRate:44100,bass:0,mids:0,treble:0,intensity:0,
 };
 
-const points=fallingPoints;
+
 const clamp=(value:number,limit=1)=>Math.max(-limit,Math.min(limit,value));
 
 /** Align to a real rising transition so successive clips do not drift sideways. */
-function waveformStart(samples:Uint8Array,window:number){
+function waveformStart(samples:Uint8Array,window:number,scope:boolean){
  const available=Math.max(0,samples.length-window);
- const search=fallingTriggerRange(available,window);
+ const search=(scope?scopeTriggerRange:fallingTriggerRange)(available,window);
  for(let index=1;index<=search;index++){
   if(fallingRising(samples[index-1],samples[index],128))return index;
  }
@@ -27,26 +35,50 @@ function waveformStart(samples:Uint8Array,window:number){
 }
 
 export function createMusicVisual(){
- const wave=new Float32Array(points);
- const history=Array.from({length:fallingRows},()=>new Float32Array(points));
+ const wave=new Float32Array(Math.max(scopePoints,fallingPoints));
+ const history=Array.from({length:fallingRows},()=>new Float32Array(fallingPoints));
  const paths:Array<Path2D|undefined>=Array(fallingRows);
- let bass=0,phase=0,rowPosition=0,front=0;
+ let bass=0,phase=0,rowPosition=0,front=0,envelope=0;
+ let strands:ReturnType<typeof createStrandsVisual>|undefined;
+ let gradientContext:CanvasRenderingContext2D|undefined;
  let lastWidth=0,lastHeight=0,lastColor='',glow:CanvasGradient|undefined;
 
  return function paint(
   context:CanvasRenderingContext2D,mode:VisualMode,width:number,height:number,signal:MusicSignal,elapsed:number,
-  color:string,options:VisualizerOptions=visualizerDefaults[mode],
+  color:string,options:VisualizerOptions=visualizerDefaults[mode],idle=false,reducedMotion=false,
  ){
-  const dt=fallingFrameSeconds(elapsed);
+  if(mode==='oscilloscope'&&options.scopeStyle==='strands'){
+   strands??=createStrandsVisual();
+   strands(context,width,height,signal,elapsed,options,reducedMotion,idle);
+   return;
+  }
+  const scope=mode==='oscilloscope';
+  const points=scope?scopePoints:fallingPoints;
+  const dt=(scope?scopeFrameSeconds:fallingFrameSeconds)(elapsed);
+  if(idle&&mode==='lines'){
+   // At 0.25x the oldest of eleven rows survives for 7.48 seconds.
+   wave.fill(0);
+   for(const row of history)row.fill(0);
+   paths.fill(undefined);
+   bass=0;
+  }
   const size=Math.min(width,height);
-  if(dt){
-   const playbackWindow=fallingWindow(signal.sampleRate,signal.wave.length);
-   const start=waveformStart(signal.wave,playbackWindow);
-   const attack=fallingAttack(dt,options.smoothing);
-   const release=fallingRelease(dt,options.smoothing);
+  if(dt&&!(idle&&mode==='lines')){
+   const playbackWindow=(scope?scopeWindow:fallingWindow)(signal.sampleRate,signal.wave.length);
+   const start=waveformStart(signal.wave,playbackWindow,scope);
+   const attack=(scope?scopeAttack:fallingAttack)(dt,options.smoothing);
+   const release=(scope?scopeRelease:fallingRelease)(dt,options.smoothing);
+   let gain=1;
+   if(mode==='oscilloscope'){
+    // Automatic gain normalisation from the visible window's peak.
+    let peak=0;
+    for(let index=0;index<playbackWindow;index++)peak=Math.max(peak,Math.abs((signal.wave[start+index]??128)-128)/128);
+    envelope+=(peak-envelope)*(peak>envelope?scopeAgcRise(dt):scopeAgcFall(dt));
+    gain=scopeAgcGain(envelope);
+   }
    for(let point=0;point<points;point++){
-    const sample=signal.wave[start+fallingSampleOffset(point,playbackWindow)]??128;
-    const target=clamp((sample-128)/128*options.sensitivity);
+    const sample=signal.wave[start+(scope?scopeSampleOffset:fallingSampleOffset)(point,playbackWindow)]??128;
+    const target=clamp((sample-128)/128*gain*options.sensitivity);
     wave[point]+=(target-wave[point])*(Math.abs(target)>Math.abs(wave[point])?attack:release);
    }
    const targetBass=Math.max(0,clamp(signal.bass*options.sensitivity));
@@ -56,7 +88,7 @@ export function createMusicVisual(){
     while(rowPosition>=1){
      rowPosition--;
      front=(front-1+fallingRows)%fallingRows;
-     history[front].set(wave);
+     for(let i=0;i<fallingPoints;i++)history[front][i]=wave[i];
      paths[front]=undefined;
     }
    }else if(mode==='xbox'){
@@ -70,7 +102,8 @@ export function createMusicVisual(){
   context.fillStyle='#080b11';
   context.fillRect(0,0,width,height);
   const resized=width!==lastWidth||height!==lastHeight;
-  if(!glow||resized||color!==lastColor){
+  if(!glow||resized||color!==lastColor||gradientContext!==context){
+   gradientContext=context;
    glow=context.createRadialGradient(width*.5,height*fallingAmbientY,0,width*.5,height*fallingAmbientY,size*fallingAmbientRadius);
    glow.addColorStop(0,color);
    glow.addColorStop(1,'transparent');
@@ -86,31 +119,31 @@ export function createMusicVisual(){
   context.lineCap='round';
 
   if(mode==='oscilloscope'){
-   const inset=width*.075,span=width-inset*2,baseline=height*.49;
-   context.lineWidth=.7;
+   const inset=width*scopeInset,span=width-inset*2,baseline=height*scopeBaseline;
+   context.lineWidth=scopeGridWidth;
    context.strokeStyle='#c2cbd9';
-   context.globalAlpha=.12;
+   context.globalAlpha=scopeGridAlpha;
    context.beginPath();
-   for(let column=0;column<=12;column++){
-    const x=inset+span*column/12;
-    context.moveTo(x,height*.21);
-    context.lineTo(x,height*.76);
+   for(let column=0;column<=scopeGridColumns;column++){
+    const x=inset+span*column/scopeGridColumns;
+    context.moveTo(x,height*scopeGridTop);
+    context.lineTo(x,height*scopeGridBottom);
    }
-   for(let row=0;row<=8;row++){
-    const y=height*(.21+.55*row/8);
+   for(let row=0;row<=scopeGridRows;row++){
+    const y=height*(scopeGridTop+(scopeGridBottom-scopeGridTop)*row/scopeGridRows);
     context.moveTo(inset,y);
     context.lineTo(inset+span,y);
    }
    context.stroke();
    context.strokeStyle=color;
    context.lineWidth=options.thickness;
-   context.globalAlpha=Math.min(1,options.brightness*(.74+bass*.25));
+   context.globalAlpha=scopeTraceAlpha(bass,options.brightness);
    context.shadowColor=color;
-   context.shadowBlur=options.glow*(2+bass*5);
+   context.shadowBlur=scopeGlow(bass,options.glow);
    context.beginPath();
    for(let point=0;point<points;point++){
     const x=inset+span*point/(points-1);
-    const y=baseline-wave[point]*size*.22;
+    const y=baseline-wave[point]*size*scopeAmplitude;
     if(point)context.lineTo(x,y);else context.moveTo(x,y);
    }
    context.stroke();

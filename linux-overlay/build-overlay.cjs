@@ -499,7 +499,7 @@ section('function NowPlayingFullscreenButton','function showDesktopNowPlaying',
 section('function ot(e){return(0,F.jsx)(st','var ct={},lt=',
  'function ot(props){return F.jsx(OrbitVisual.Visualizer,props)}\n');
 section('var musicVisualizerLabels={xbox:','function cn(){let[e,t]=(0,v.useState)(Ye)',
- 'function sn(){return F.jsxs(F.Fragment,{children:[F.jsx(OrbitVisual.VisualizerSettings,{}),F.jsx(DesktopVisualizerSettings,{})]})}\n');
+ 'function sn(){const [settings]=useDesktopVisualizerSettings();return F.jsxs(F.Fragment,{children:[F.jsx(OrbitVisual.VisualizerSettings,{reducedMotion:settings.reducedMotion}),F.jsx(DesktopVisualizerSettings,{})]})}\n');
 replace('localStorage.setItem(`orbit-visualizer`,e)}catch{}window.dispatchEvent(new Event(`orbit-visualizer-change`))',
  'OrbitVisual.writeVisualMode(e);window.dispatchEvent(new Event("orbit-visualizer-change"))}catch{}');
 replace('let[Re,ze]=(0,v.useState)(!0),[Be,Ve]','let[Re,ze]=(0,v.useState)(!1),[Be,Ve]');

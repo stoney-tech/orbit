@@ -2,6 +2,16 @@
 
 Build from a fresh extraction on x86-64 Linux with Node.js 24, npm, Python 3.12 or newer, Bash, GNU patch, gzip and coreutils. The app component rebuild was verified on Node.js 24.22.3. Use the source archive and the npm companion from the matching release.
 
+## Visualizer inputs
+
+Linux desktop offers Classic (default) and Strands (preview). Android and Fire TV use the particle-free scope. The website lives in its own private repository. The historical path `work/orbit-about-website/.sites-checkout/app` contains the actual Linux renderer. Its checked-in visualizer sources are regular files, so a standalone Linux export needs no links or website checkout.
+
+Before export, run `node android/scripts/sync-visualizer-core.cjs --check` at the full repository root with the shared TypeScript dependency installed. Edit the originals in `shared-app-inputs/app` and regenerate without `--check`.
+
+## Historical rebuild procedure
+
+The commands below describe the matching release kit. Current main has a React peer conflict and stale archive inputs. See [the release handoff](../../docs/VISUALIZER_AUDIT.md#release-owner-handoff) before interpreting a digest mismatch.
+
 Install the locked development dependencies from the source directory.
 
 ```sh

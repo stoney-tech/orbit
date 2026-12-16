@@ -97,7 +97,6 @@ class MainActivity : Activity() {
     private var driveWarning: AlertDialog? = null
     private var visualizerFullscreen = false
     private val visualPrefs by lazy { VisualPreferences(settings) }
-    private val nebulaPrefs by lazy { NebulaPreferences(settings) }
     private var fullscreenRefresh: (() -> Unit)? = null
     private var musicMuteRestore = 1f
     private var musicPlayerRefresh: (() -> Unit)? = null
@@ -445,7 +444,6 @@ class MainActivity : Activity() {
             restoreAnimation(savedInstanceState)
             onVisualActivity = ::setVisualizerAnalysis
             sampleXbox = { target -> audio?.sampleXbox(target) ?: target.silence() }
-            sampleNebula = { target -> audio?.sampleNebula(target) ?: target.silence() }
             onColor = { color ->
                 liveAccent = color
                 root.accent = color
@@ -543,6 +541,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         applyInterfaceWindow()
+        motion.videoActive = false
         motion.running = true
         musicSync.preferences.registerOnSharedPreferenceChangeListener(musicSyncChanges)
         watching.setForeground(true, watchingChanged)
@@ -3795,10 +3794,7 @@ class MainActivity : Activity() {
                     motion.visualizerSlot = preview
                     addView(preview, LinearLayout.LayoutParams(-1, dp(150)))
                     entry("Open visualizer", OrbitStyle.waves) { mode = "music"; show("visualizer") }
-                    if (current == MusicVisual.NEBULA) nebulaControls(glass, this)
-                    else for (adjustment in VisualAdjustment.entries) {
-                        if (current == MusicVisual.XBOX && adjustment !in listOf(VisualAdjustment.SPEED,
-                                VisualAdjustment.SENSITIVITY, VisualAdjustment.BRIGHTNESS)) continue
+                    for (adjustment in VisualAdjustment.available(current)) {
                         glass.range(this, adjustment.label, visualPrefs.value(current, adjustment), adjustment.min, adjustment.max) {
                             visualPrefs.set(current, adjustment, it)
                             configureVisualizer()
@@ -3823,10 +3819,6 @@ class MainActivity : Activity() {
                     }
                     addView(glass.command("Restore visualizer defaults", OrbitStyle.rewind) {
                         visualPrefs.restore(current)
-                        if (current == MusicVisual.NEBULA) {
-                            nebulaPrefs.restore()
-                            visualPrefs.setQuality(current, VisualQuality.AUTO)
-                        }
                         render()
                     })
                 }
@@ -4176,7 +4168,8 @@ class MainActivity : Activity() {
                     audio?.pause()
                     val uri = OrbitMediaProvider.pluginVideo(applicationContext, video)
                     status.text = ""
-                    startActivity(Intent(this, PlaybackActivity::class.java).putExtra(playbackMovieExtra,
+                    motion.videoActive = true
+        startActivity(Intent(this, PlaybackActivity::class.java).putExtra(playbackMovieExtra,
                         Movie(title = item.title, description = item.description, videoUrl = uri,
                             resumeSource = "jellyfin:${server.id}:${item.id}", pluginPlayback = video.ref,
                             handoff = VideoHandoff(video.position, item.duration, false, 1.0))))
@@ -4485,6 +4478,7 @@ class MainActivity : Activity() {
         if (!allowDriveEntertainment { playVideo(entry, uri, sourceOptions) }) return
         audio?.pause()
         library.played(entry)
+        motion.videoActive = true
         startActivity(Intent(this, PlaybackActivity::class.java).putExtra(playbackMovieExtra,
             Movie(title = entry.title, videoUrl = uri, resumeSource = entry.uri, identity = entry.playbackIdentity(),
                 releaseName = entry.originalName.takeIf { it.isNotBlank() }, sourceOptions = sourceOptions)))
@@ -6679,72 +6673,6 @@ class MainActivity : Activity() {
         val selected = visualPrefs.mode
         motion.visualizer = selected
         motion.visualizerOptions = visualPrefs.options(selected)
-        if (selected == MusicVisual.NEBULA) motion.nebulaTuning = nebulaPrefs.tuning()
-    }
-
-    private fun nebulaControls(glass: SettingsGlass, parent: LinearLayout) {
-        val selected = nebulaPrefs.selected()
-        val tuning = nebulaPrefs.tuning()
-        fun refresh() {
-            motion.nebulaTuning = nebulaPrefs.tuning()
-            motion.invalidate()
-        }
-        fun sliders(into: LinearLayout, controls: List<NebulaControl>) {
-            for (control in controls) glass.range(into, control.label, tuning.percent(control),
-                control.minimum, control.maximum) {
-                nebulaPrefs.set(control, it)
-                refresh()
-            }
-        }
-        glass.option(parent, "Nebula preset", selected.label) { anchor ->
-            glass.popup(anchor, "Nebula presets") { choices, menu ->
-                for (choice in nebulaPrefs.choices()) choices.addView(glass.command(choice.label, OrbitStyle.waves,
-                    selected = choice.key == selected.key) {
-                    nebulaPrefs.select(choice)
-                    menu.dismiss()
-                    render()
-                })
-            }
-        }
-        parent.addView(glass.command("Save Nebula preset", OrbitStyle.playlist) {
-            val name = android.widget.EditText(this).apply {
-                hint = "Preset name"
-                contentDescription = hint
-                isSingleLine = true
-                filters = arrayOf(android.text.InputFilter.LengthFilter(48))
-            }
-            AlertDialog.Builder(this).setTitle("Save Nebula preset").setView(name)
-                .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
-                    if (nebulaPrefs.save(name.text.toString())) render()
-                }.showOrbitDialog()
-        })
-        if (selected.saved) parent.addView(glass.command("Delete saved Nebula preset", OrbitStyle.close) {
-            nebulaPrefs.delete(selected)
-            render()
-        })
-        sliders(parent, nebulaPrefs.basicControls)
-        glass.toggle(parent, "Stationary camera", tuning.stationaryCamera) {
-            nebulaPrefs.setStationaryCamera(it)
-            refresh()
-        }
-        glass.toggle(parent, "Reduce Nebula motion", tuning.reducedMotion) {
-            nebulaPrefs.setReducedMotion(it)
-            refresh()
-        }
-        glass.toggle(parent, "Reduce flashing", tuning.reducedFlashing) {
-            nebulaPrefs.setReducedFlashing(it)
-            refresh()
-        }
-        val advanced = column()
-        val expanded = settings.getBoolean("nebula-advanced", false)
-        if (expanded) sliders(advanced, nebulaPrefs.advancedControls)
-        advanced.visibility = if (expanded) View.VISIBLE else View.GONE
-        glass.toggle(parent, "Advanced Nebula settings", expanded) {
-            settings.edit().putBoolean("nebula-advanced", it).apply()
-            if (it && advanced.childCount == 0) sliders(advanced, nebulaPrefs.advancedControls)
-            advanced.visibility = if (it) View.VISIBLE else View.GONE
-        }
-        parent.addView(advanced, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun selectVisualizer(mode: MusicVisual) {
@@ -6759,7 +6687,8 @@ class MainActivity : Activity() {
     }
 
     private fun setVisualizerAnalysis(enabled: Boolean, visual: MusicVisual) {
-        audio?.enableAnalysis(enabled, xbox = visual != MusicVisual.NEBULA, nebula = visual == MusicVisual.NEBULA)
+        // Every visualizer reads the same full-rate playback PCM window as the web and Linux players.
+        audio?.enableAnalysis(enabled, xbox = true)
     }
 
     private fun visualizerOverlaySettings(glass: SettingsGlass, parent: LinearLayout) {

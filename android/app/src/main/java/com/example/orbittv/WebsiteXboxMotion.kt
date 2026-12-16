@@ -10,11 +10,13 @@ internal class WebsiteXboxFrame {
     var beat = 0f
     var waveLevel = 0f
     var hue = 0f
+    var throttled = false
     var dt = 0f
     var brightness = 1f
 
     fun copyFrom(source: WebsiteXboxFrame) {
         source.wave.copyInto(wave)
+        throttled = source.throttled
         time = source.time; bass = source.bass; level = source.level; beat = source.beat
         waveLevel = source.waveLevel; hue = source.hue; dt = source.dt; brightness = source.brightness
     }

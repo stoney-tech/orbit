@@ -55,7 +55,8 @@ internal class WebsiteXboxSurface(context: Context, compact: Boolean, onFailure:
                 val now = SystemClock.elapsedRealtimeNanos()
                 val elapsed = if (previous > 0L && now - previous < 250_000_000L) (now - previous) / 1e9f else 0f
                 previous = now
-                val step = adaptive.update(MusicVisual.XBOX, quality, if (current.dt > 0f) elapsed else 0f)
+                val step = adaptive.update(MusicVisual.XBOX, quality, if (current.dt > 0f) elapsed else 0f,
+                    throttled = current.throttled)
                 if (current.dt > 0f && elapsed > 0f) current.dt = WebsiteXboxMath.xboxDelta(elapsed)
                 val density = resources.displayMetrics.density
                 val area = width.toFloat() * height / (density * density)

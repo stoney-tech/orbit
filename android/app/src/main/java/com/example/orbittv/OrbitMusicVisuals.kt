@@ -10,11 +10,12 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class MusicVisual(val label: String) {
-    XBOX("Xbox"), NEBULA("Nebula"), LINES("Falling Lines");
+    XBOX("Xbox"), SCOPE("Oscilloscope"), LINES("Falling Lines");
 
     companion object {
         fun saved(value: String?) = when (value?.trim()?.lowercase()) {
-            "nebula", "oscilloscope", "scope" -> NEBULA
+            // Nebula was removed; anyone who had it selected moves to the restored Oscilloscope.
+            "nebula", "oscilloscope", "scope" -> SCOPE
             "lines", "flowing lines", "falling lines" -> LINES
             else -> XBOX
         }
@@ -42,13 +43,38 @@ internal enum class VisualAdjustment(val label: String, val min: Int, val max: I
     fun default(mode: MusicVisual) = when (this) {
         SPEED -> if (mode == MusicVisual.LINES) (LinuxFallingLines.fallingDefaultSpeed * 100).roundToInt() else 100
         SMOOTHING -> (LinuxFallingLines.fallingDefaultSmoothing * 100).roundToInt()
-        THICKNESS -> if (mode == MusicVisual.LINES) (LinuxFallingLines.fallingDefaultThickness * 100).roundToInt() else 140
+        THICKNESS -> when (mode) {
+            MusicVisual.LINES -> (LinuxFallingLines.fallingDefaultThickness * 100).roundToInt()
+            MusicVisual.SCOPE -> (OrbitScopeCore.scopeDefaultThickness * 100).roundToInt()
+            else -> 140
+        }
         GLOW -> if (mode == MusicVisual.LINES) (LinuxFallingLines.fallingDefaultGlow * 100).roundToInt() else 50
         else -> 100
+    }
+
+    companion object {
+        /** Adjustments each visualizer actually reads, matching the web and Linux settings for the same style. */
+        fun available(mode: MusicVisual): List<VisualAdjustment> = when (mode) {
+            MusicVisual.XBOX -> listOf(SPEED, SENSITIVITY, BRIGHTNESS)
+            MusicVisual.SCOPE -> entries.filterNot { it == SPEED || it == BASS }
+            MusicVisual.LINES -> entries
+        }
     }
 }
 
 internal class VisualPreferences(private val preferences: SharedPreferences) {
+    init {
+        // Consume the legacy override once so restoring defaults cannot resurrect it.
+        val oldKey = "music-visual-NEBULA-quality"
+        val scopeKey = key(MusicVisual.SCOPE, "quality")
+        val legacy = preferences.getString(oldKey, null)
+        if (legacy != null && VisualQuality.entries.any { it.name == legacy }) {
+            val editor = preferences.edit()
+            if (!preferences.contains(scopeKey)) editor.putString(scopeKey, legacy)
+            editor.remove(oldKey).apply()
+        }
+    }
+
     fun key(mode: MusicVisual, name: String) = "music-visual-${mode.name}-$name"
     var mode: MusicVisual
         get() {
@@ -74,8 +100,7 @@ internal class VisualPreferences(private val preferences: SharedPreferences) {
     }
 
     fun quality(mode: MusicVisual): VisualQuality {
-        val saved = preferences.getString(key(mode, "quality"),
-            if (mode == MusicVisual.NEBULA) preferences.getString("music-visual-SCOPE-quality", null) else null)
+        val saved = preferences.getString(key(mode, "quality"), null)
         return VisualQuality.entries.firstOrNull { it.name == saved } ?: VisualQuality.AUTO
     }
 
@@ -144,6 +169,8 @@ internal class OrbitMusicVisuals(private val density: Float, private val compact
     private var bass = 0f
     private var ambientColor = 0
 
+    private var cleared = false
+
     fun savePhase() = floatArrayOf(0f, rowPosition)
 
     fun restorePhase(state: FloatArray?) {
@@ -151,12 +178,17 @@ internal class OrbitMusicVisuals(private val density: Float, private val compact
     }
 
     fun draw(canvas: Canvas, width: Float, height: Float, color: Int, mode: MusicVisual,
-             signal: OrbitMusicSignal, elapsed: Float, options: MusicVisualOptions, animate: Boolean) {
+             signal: OrbitMusicSignal, elapsed: Float, options: MusicVisualOptions, animate: Boolean, idle: Boolean = false) {
         check(mode == MusicVisual.LINES)
         if (width <= 0f || height <= 0f) return
         val dt = LinuxFallingLines.fallingFrameSeconds(elapsed)
         val quality = frameQuality.update(mode, options.quality, if (animate) dt else 0f)
-        if (dt > 0f) advance(signal, dt, options, animate)
+        if (idle && !cleared) {
+            clearFallingHistory(wave, history, dirtyPaths)
+            bass = 0f
+        }
+        cleared = idle
+        if (!idle && dt > 0f) advance(signal, dt, options, animate)
         paintFrame(canvas, width, height, color, options, quality)
     }
 
