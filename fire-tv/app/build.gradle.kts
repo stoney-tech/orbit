@@ -131,6 +131,7 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.fragment)
     constraints { implementation("androidx.collection:collection:1.4.2") }

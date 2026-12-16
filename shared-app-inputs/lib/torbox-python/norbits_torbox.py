@@ -15,7 +15,7 @@ BASE = 'https://api.torbox.app/v1/api/'
 MAX_RESPONSE = 4 * 1024 * 1024
 LIBRARY_GROUPS = ('torrents', 'usenet', 'webdl')
 REQUEST_LINKS = {f'{group}/requestdl' for group in LIBRARY_GROUPS}
-READS = {'user/me', 'downloads/search', *REQUEST_LINKS, *(f'{group}/mylist' for group in LIBRARY_GROUPS)}
+READS = {'user/me', 'downloads/search', *REQUEST_LINKS, *(f'{group}/{route}' for group in LIBRARY_GROUPS for route in ('mylist', 'myitem'))}
 REDIRECTS = {302, 303, 307, 308}
 
 
