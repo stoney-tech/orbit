@@ -1,0 +1,74 @@
+"""Run after staging yt-dlp and shared-app-inputs as in BUILDING.md.
+python3 scripts/ambient/run.py --baseline b6cc250
+python3 scripts/ambient/run.py
+Uses disposable app copies so no test hooks or Robolectric dependencies ship.
+"""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+here = Path(__file__).resolve().parent
+root = here.parents[1]
+package = Path('com/example/orbittv')
+
+
+def prepare(app, tv):
+    src = app / 'src/main/java' / package
+    view = src / 'OrbitMotionView.kt'
+    view.write_text(view.read_text().replace('internal class OrbitMotionView(', 'internal open class OrbitMotionView('))
+    activity = (src / 'MainActivity.kt').read_text()
+    listener, = [line.strip() for line in activity.splitlines() if 'setOnScrollChangeListener' in line and 'motion.' in line]
+    template = (here / 'AmbientHarness.kt').read_text()
+    test = template.replace('TV_VARIANT', str(tv).lower()).replace('HOME_LISTENER', listener)
+    test = test.replace('TV_SETUP', 'tvBackgroundStyle = TvAmbientStyle.AURORA' if tv else '')
+    test = test.replace('STATIC_SETUP', 'probe.tvBackgroundStyle = TvAmbientStyle.STATIC_GRADIENT' if tv else 'probe.backgroundEnabled = false')
+    (app / 'src/test/java' / package / 'AmbientHarness.kt').write_text(test)
+
+
+def run(folder, platform, baseline):
+    project = folder / platform
+    if baseline:
+        archive = subprocess.check_output(['git','archive',baseline,platform], cwd=root)
+        subprocess.run(['tar','-x','-C',folder], input=archive, check=True)
+        shutil.copytree(root / platform / 'app/src/main/res/raw', project / 'app/src/main/res/raw', dirs_exist_ok=True)
+    else:
+        shutil.copytree(root / platform, project, ignore=shutil.ignore_patterns('build','.gradle','.kotlin'))
+    tv = platform == 'fire-tv'
+    prepare(project / 'app', tv)
+    with (project / 'app/build.gradle.kts').open('a') as build:
+        build.write("""
+dependencies { testImplementation("org.robolectric:robolectric:4.16.1") }
+tasks.withType<Test>().configureEach {
+    systemProperty("ambient.check", System.getenv("AMBIENT_CHECK"))
+    systemProperty("robolectric.dependency.dir", System.getenv("AMBIENT_SDK"))
+    systemProperty("robolectric.offline", "true")
+    testLogging { showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
+""")
+    task = 'testFireTvDebugUnitTest' if tv else 'testDebugUnitTest'
+    subprocess.run(['./gradlew','--no-configuration-cache',f'-PorbitWebsite={root}/shared-app-inputs',
+                    f':app:{task}', '--tests', '*.AmbientHarness'], cwd=project, check=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--baseline', help='Git revision to measure without regression assertions')
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp)
+        os.environ['AMBIENT_CHECK'] = str(not args.baseline).lower()
+        os.environ['AMBIENT_SDK'] = temp
+        version = '14-robolectric-10818077-i7'
+        jar = f'android-all-instrumented-{version}.jar'
+        subprocess.run(['curl','-fsSL','--retry','2','-o',folder / jar,
+                        f'https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/{version}/{jar}'], check=True)
+        with (folder / jar).open('rb') as sdk:
+            if hashlib.file_digest(sdk, 'sha256').hexdigest() != '3fdac2d463f431c6b8d83b9d0ca739e795de75fffedee648c6761bd4bd864701':
+                raise RuntimeError('Unexpected Robolectric SDK checksum')
+        for name in ['android','fire-tv']:
+            print(name, flush=True)
+            run(folder, name, args.baseline)

@@ -2,6 +2,7 @@ package com.example.orbittv
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -11,7 +12,10 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -72,6 +76,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
         set(value) {
             if (field == value) return
             field = value
+            if (!value) cancelAmbientFrame()
             if (value) {
                 xboxSurface?.onResume()
                 nebulaSurface?.onResume()
@@ -201,14 +206,62 @@ internal class OrbitMotionView(context: Context) : View(context) {
         renderer = it
     }
     private var frameTime = .016f
-    private var lastSystemMotionCheck = 0L
-    private var systemMotion = true
+    private var screenOn = true
+    private var visibleToUser = false
+    private var ambientPending = false
+    private val ambientFrame = Runnable {
+        ambientPending = false
+        if (running && screenOn && visibleToUser && isShown) invalidate()
+    }
+
+    private fun cancelAmbientFrame() {
+        if (ambientPending) removeCallbacks(ambientFrame)
+        ambientPending = false
+    }
+
+    // The backdrop is fixed to the window. Only these slots use scrolled coordinates.
+    fun onPageScrolled() {
+        if (orbSlot != null || visualizerSlot != null) invalidate()
+    }
+
+    // A stopped animation has no next frame on which to notice a scale change.
+    private val scaleObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = refreshMotion()
+    }
+
+    private fun refreshMotion() {
+        cancelAmbientFrame()
+        lastFrame = 0L
+        if (running && screenOn && visibleToUser) invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        screenOn = display?.state != android.view.Display.STATE_OFF
+        context.contentResolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, scaleObserver)
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        visibleToUser = isVisible
+        refreshMotion()
+    }
+
+    override fun onScreenStateChanged(screenState: Int) {
+        super.onScreenStateChanged(screenState)
+        screenOn = screenState == SCREEN_STATE_ON
+        refreshMotion()
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     override fun onDetachedFromWindow() {
+        visibleToUser = false
+        cancelAmbientFrame()
+        context.contentResolver.unregisterContentObserver(scaleObserver)
         tvAmbient?.releaseVividArtwork()
         stopTvScope()
         super.onDetachedFromWindow()
@@ -233,12 +286,9 @@ internal class OrbitMotionView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val now = SystemClock.elapsedRealtime()
-        if (now - lastSystemMotionCheck > 1000) {
-            systemMotion = ValueAnimator.areAnimatorsEnabled()
-            lastSystemMotionCheck = now
-        }
-        val animationAllowed = !reducedMotion && systemMotion
-        val motion = running && animationAllowed && windowVisibility == VISIBLE && isShown
+        val canAnimate = running && screenOn && visibleToUser && windowVisibility == VISIBLE && isShown
+        val animationAllowed = !reducedMotion && ValueAnimator.areAnimatorsEnabled()
+        val motion = canAnimate && animationAllowed
         val tvStyle = if (BuildConfig.FIRE_TV) tvBackgroundStyle else null
         val movingTvBackground = tvStyle?.animated == true && backgroundEnabled &&
             backgroundSpeed > 0f && !visualizerFullscreen
@@ -301,7 +351,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
             MusicVisual.LINES, MusicVisual.SCOPE -> drawInSlot(canvas, slot) { width, height ->
                 val elapsed = if (motion) wallDelta.coerceAtMost(.1f) else if (running) .067f else 0f
                 if (usingTvScope) {
-                    if (running && windowVisibility == VISIBLE && isShown) {
+                    if (canAnimate) {
                         sampleScope?.invoke(scopeSignal) ?: scopeSignal.silence()
                     } else scopeSignal.silence()
                     scopeLive = scopeSignal.active
@@ -316,7 +366,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 }
             }
         }
-        val active = running && windowVisibility == VISIBLE && isShown && visibleVisualizer &&
+        val active = canAnimate && visibleVisualizer &&
             (mode != MusicVisual.XBOX || motion)
         if (usingTvScope && !active) tvScopeRenderer?.reset()
         if (active != visualActive || (active && activeMode != mode)) {
@@ -324,6 +374,11 @@ internal class OrbitMotionView(context: Context) : View(context) {
             activeMode = mode
             onVisualActivity?.invoke(active, mode)
         }
+        // At zero intensity let the fade settle below one alpha step first.
+        val hasLight = targetIntensity > 0f || intensity > .0001f
+        val moving = if (tvStyle == null) backgroundEnabled else movingTvBackground
+        val animateBackdrop = !visualizerFullscreen && (moving && hasLight || cycling)
+        if (ambientPending && (active || visibleOrb || !motion || !animateBackdrop)) cancelAmbientFrame()
         if (active) {
             // Scope shares this draw with the TV background. Keep the live music page
             // from driving that whole surface at display refresh rate.
@@ -342,9 +397,9 @@ internal class OrbitMotionView(context: Context) : View(context) {
             postInvalidateDelayed(decorativeFrameDelay)
         } else if (motion && visibleOrb) {
             postInvalidateOnAnimation()
-        } else if (motion && (if (tvStyle == null) backgroundEnabled || cycling
-            else movingTvBackground || (!visualizerFullscreen && cycling))) {
-            postInvalidateDelayed(if (tvStyle != null) 58 else if (compactGraphics || lowDecoration) 80 else 50)
+        } else if (motion && animateBackdrop && !ambientPending) {
+            val delay = if (tvStyle != null) 58L else if (compactGraphics || lowDecoration) 80L else 50L
+            ambientPending = postDelayed(ambientFrame, delay)
         }
     }
 

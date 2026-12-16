@@ -2444,7 +2444,7 @@ class MainActivity : Activity() {
             isFillViewport = true
             clipToPadding = false
             if (television) isFocusable = false
-            setOnScrollChangeListener { _, _, _, _, _ -> motion.invalidate() }
+            setOnScrollChangeListener { _, _, _, _, _ -> motion.onPageScrolled() }
             addView(body, FrameLayout.LayoutParams(maxWidth, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             pageScroll = this
         }
