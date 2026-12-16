@@ -123,9 +123,9 @@ internal class PlaybackLookup(
         var fileFailure: String? = null
         var discoveredFileUnavailable = false
         var rejectedFiles = false
-        var flagged = false
+        var flagMessage: String? = null
         fun recordFlag(failure: IOException) {
-            if ((failure as? ProviderFailure)?.problem == ProviderProblem.FLAGGED) flagged = true
+            if ((failure as? ProviderFailure)?.problem == ProviderProblem.FLAGGED) flagMessage = failure.message ?: flaggedMessage
         }
         var limitedSearch = false
         var reportStep: (String) -> Unit = status
@@ -450,7 +450,8 @@ internal class PlaybackLookup(
                 recordFlag(failure)
                 trace.stage("${method.name} failed · ${failure.problem.name}")
                 scope.check()
-                details += "${method.label} · ${failure.problem.searchStatus()}"
+                val reason = if (failure.problem == ProviderProblem.FLAGGED) failure.message else failure.problem.searchStatus()
+                details += "${method.label} · $reason"
                 notices += failure.message.orEmpty()
             }
             scope.check()
@@ -506,7 +507,7 @@ internal class PlaybackLookup(
                     details += "The cached-reference check limit left higher reported resolutions unverified."
                 }
                 if (known.onDevice) details += "Device file opened · audio and actual output measured by the player"
-                else details += "TorBox exact file and media byte range verified · delivery speed and audio unmeasured by lookup"
+                else details += torBoxSelectionDetail
                 trace.stage(selection)
                 val alternatives = rank(candidates.values.filter { it.entry.uri !in tried }).map {
                     PlaybackSourceOption(it.entry.uri, it.entry.originalName, resolutionTag(it.entry.originalName))
@@ -537,7 +538,7 @@ internal class PlaybackLookup(
         trace.stage("Lookup finished without opening a player")
         val referencesFound = if (sources.isNotEmpty()) "Matching discovery references found. " else ""
         val (outcome, detail) = when {
-            flagged -> SourceLookupOutcome.FLAGGED to flaggedMessage
+            flagMessage != null -> SourceLookupOutcome.FLAGGED to checkNotNull(flagMessage)
             fileFailure != null -> SourceLookupOutcome.FILE_UNCONFIRMED to checkNotNull(fileFailure)
             discoveredFileUnavailable -> SourceLookupOutcome.FILE_UNCONFIRMED to
                 "TorBox did not confirm a matching playable file. See provider details."
@@ -558,8 +559,8 @@ internal class PlaybackLookup(
             else -> SourceLookupOutcome.NO_MATCH to "No matching ready file was found in the enabled search methods."
         }
         return PlaybackLookupResult(null, rank((candidates.values + reviewOnly).distinctBy { it.entry.uri }), notices.distinct(),
-            sources.values.filterNot { it.hash in queued }, emptyMessage = referencesFound + detail,
-            showConnections = !flagged && sources.isEmpty() && DiscoveryActivity.QUERY_COMPLETED !in discoveryActivity,
+            sources.values.filterNot { it.hash in queued }, emptyMessage = if (outcome == SourceLookupOutcome.FLAGGED) detail else referencesFound + detail,
+            showConnections = flagMessage == null && sources.isEmpty() && DiscoveryActivity.QUERY_COMPLETED !in discoveryActivity,
             searchDetails = details.distinct(), outcome = outcome)
     }
 
@@ -610,7 +611,7 @@ internal class PlaybackLookup(
     fun open(target: VideoIdentity, candidate: PlaybackCandidate, status: (String) -> Unit = {}): OpenedVideo {
         val entry = candidate.entry.copy(title = target.match.display, videoIdentity = target,
             seriesKey = target.watchKey ?: candidate.entry.seriesKey)
-        return OpenedVideo(entry, resolveVideo(context, entry, scope, candidate.listedByTorBox, status))
+        return OpenedVideo(entry, resolveVideo(context, entry, scope, status))
     }
 
     private fun libraryMatches(target: VideoIdentity): List<PlaybackCandidate> =
@@ -644,3 +645,5 @@ internal fun VideoIdentity.playMatch(other: VideoIdentity): PlayMatch? {
     return match.playMatch(other.match)
 }
 
+
+internal const val torBoxSelectionDetail = "TorBox file matched and byte range accepted · delivery speed and audio unmeasured by lookup"
