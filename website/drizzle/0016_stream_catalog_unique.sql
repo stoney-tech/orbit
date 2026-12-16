@@ -1,1 +1,0 @@
-CREATE UNIQUE INDEX `stream_items_user_catalog` ON `orbit_stream_items` (`user_id`,`catalog_key`);

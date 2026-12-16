@@ -1,1 +1,0 @@
-ALTER TABLE `orbit_video_jobs` ADD `source_offers` text;

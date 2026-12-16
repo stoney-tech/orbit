@@ -152,7 +152,7 @@ def main():
     parser.add_argument("--aapt2", default="aapt2", help="path to the Android aapt2 tool")
     parser.add_argument("--apksigner", default="apksigner", help="path to the Android apksigner tool")
     args = parser.parse_args()
-    project = ROOT / "website/lib/project"
+    project = ROOT / "release-manifest"
     manifest = json.loads((project / "release-manifest.json").read_text())
     published = [release for release in manifest["releases"] if release["publication"] is not None]
     if not published:

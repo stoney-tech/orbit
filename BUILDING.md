@@ -2,7 +2,8 @@
 
 | Directory | What it contains |
 | --- | --- |
-| `website` | Existing public site, browser media app and desktop/shared helpers. This includes the mobile build's shared Xbox and provider source paths. |
+| `shared-app-inputs` | The shared Xbox generator inputs, provider and catalogue assets, and locked npm dependencies that the Android and Fire TV builds read. These files came from `website/` before the website moved to its own repository. |
+| `release-manifest` | The reviewed release manifest and project configuration used by the public release readback. |
 | `android` | Android Beta 18 source and Gradle wrapper. |
 | `fire-tv` | Fire TV Preview 51 source and Gradle wrapper. |
 | `linux-overlay` | The maintained desktop overlay modules and tests. |
@@ -10,21 +11,7 @@
 
 ## Website
 
-Use Node.js 24 and npm with the checked-in lockfile. Run from `website`.
-
-```sh
-npm run install:ci
-npm run dev
-```
-
-To package the Worker locally, use the development bindings.
-
-```sh
-test -e .openai/hosting.json || cp .openai/hosting.example.json .openai/hosting.json
-npm run build
-```
-
-Use separate test storage and credentials for account-backed flows. The publishing project identity and production configuration live outside this source snapshot.
+The public site and browser media app now live in a separate website repository. Build and test them there. The Downloads page and other site links to this repository's GitHub releases are unchanged.
 
 ## Native Android and Fire TV
 
@@ -33,8 +20,8 @@ Install Android SDK Platform 37, the matching available build-tools, JDK 25 and 
 Obtain the `yt-dlp` zipapp asset from the [pinned upstream 2026.11.23 release](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23). The staging command verifies the exact bytes already expected by the two application sources. APKs and upstream executable build inputs stay outside Git.
 
 ```sh
-site_source="$(pwd)/website"
-(cd website && npm run install:ci)
+site_source="$(pwd)/shared-app-inputs"
+(cd shared-app-inputs && npm ci --workspaces=false --include=dev --no-audit --no-fund)
 python3 scripts/stage-android-download-input.py /path/to/yt-dlp
 (cd android && ./gradlew -PorbitWebsite="$site_source" :app:testDebugUnitTest)
 (cd fire-tv && ./gradlew -PorbitWebsite="$site_source" :app:testFireTvDebugUnitTest :app:testMobileDebugUnitTest)
