@@ -1,28 +1,116 @@
 #!/usr/bin/env node
-// TorBox delivery probe (server-side only). Usage:
-//   TORBOX_API_KEY=... node scripts/torbox-delivery-probe.mjs <torrent_id> <file_id> [origin]
-// Prints statuses and header checks. Never prints the key or a full signed URL.
-const key = process.env.TORBOX_API_KEY;
-const [torrentId, fileId, origin = 'https://orbitmedia.app'] = process.argv.slice(2);
-if (!key || !/^\d+$/.test(torrentId ?? '') || !/^\d+$/.test(fileId ?? '')) {
-  console.error('Set TORBOX_API_KEY and pass <torrent_id> <file_id>.');
-  process.exit(2);
+// Server-side only. Set TORBOX_API_KEY privately, then pass <torrent_id> <file_id> [origin].
+import {pathToFileURL} from 'node:url';
+
+const cdn = /(?:^|\.)tb-cdn\.(?:io|cx|st|earth|pw|to)$/;
+class ProbeError extends Error {}
+
+function downloadUrl(value, key) {
+  if (typeof value !== 'string' || value.length > 4096 || /[\x00-\x20]/.test(value)) throw new ProbeError('Invalid download response');
+  // Check before URL normalization, including nested percent escapes.
+  let decoded = value;
+  for (let depth = 0; ; depth++) {
+    if (decoded.includes(key)) throw new ProbeError('Account key in download URL. Request blocked');
+    if (!/%[0-9a-f]{2}/i.test(decoded)) break;
+    if (depth === 4) throw new ProbeError('Excessive URL encoding');
+    decoded = decoded.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  }
+  const url = URL.parse(value);
+  if (!url || url.href.includes(key) || url.protocol !== 'https:' || url.port || url.username || url.password || url.hash ||
+      url.hostname === 'api.torbox.app' || !(url.hostname.endsWith('.torbox.app') || cdn.test(url.hostname))) {
+    throw new ProbeError('Untrusted download destination');
+  }
+  return url;
 }
-const redact = value => String(value ?? '').split(key).join('[KEY]');
-const query = new URLSearchParams({token: key, torrent_id: torrentId, file_id: fileId, redirect: 'false'});
-const reply = await (await fetch('https://api.torbox.app/v1/api/torrents/requestdl?' + query)).json();
-if (typeof reply.data !== 'string') { console.log('requestdl failed', redact(reply.error)); process.exit(1); }
-const url = new URL(reply.data);
-let decoded = url.href;
-for (let i = 0; i < 3; i++) decoded = decodeURIComponent(decoded);
-console.log('host', url.host, 'path', url.pathname.split('/')[1], 'query keys', [...url.searchParams.keys()].join(','));
-console.log('account key in URL', url.href.includes(key) || decoded.includes(key));
-const head = await fetch(url, {method: 'HEAD', headers: {Origin: origin}});
-const size = Number(head.headers.get('content-length'));
-console.log('HEAD', head.status, 'size', size, 'accept-ranges', head.headers.get('accept-ranges'),
-  'ACAO', head.headers.get('access-control-allow-origin'), 'expose', head.headers.get('access-control-expose-headers'));
-for (const range of ['bytes=0-0', 'bytes=0-1023', 'bytes=-1024', 'bytes=' + size + '-']) {
-  const response = await fetch(url, {headers: {Origin: origin, Range: range}});
-  const body = await response.arrayBuffer();
-  console.log(range, response.status, response.headers.get('content-range'), 'body', body.byteLength);
+
+async function boundedBody(response, limit) {
+  if (Number(response.headers.get('content-length')) > limit) throw new ProbeError('Body too large');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength;
+    if (size > limit) throw new ProbeError('Body too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
+}
+
+export async function probe(args, key, {fetchImpl = fetch, log = console.log, timeoutMs = 12000} = {}) {
+  const [torrentId, fileId, origin = 'https://orbitmedia.app'] = args;
+  // Only local messages, numbers and booleans reach the logger. Never echo upstream text.
+  const report = (...parts) => {
+    const line = parts.join(' ');
+    log(key && line.includes(key) ? '[redacted]' : line);
+  };
+  if (!key || !/^\d+$/.test(torrentId ?? '') || !/^\d+$/.test(fileId ?? '') ||
+      args.some(arg => arg.includes(key))) {
+    report('Set TORBOX_API_KEY and pass <torrent_id> <file_id> [origin].');
+    return 2;
+  }
+
+  async function request(url, options, inspect) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchImpl(url, {...options, redirect:'manual', signal:controller.signal});
+      if (response.status >= 300 && response.status < 400) throw new ProbeError('Redirect blocked');
+      return await inspect(response);
+    } catch (error) {
+      if (controller.signal.aborted) throw new ProbeError('Request timed out');
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+  }
+
+  try {
+    const api = new URL('https://api.torbox.app/v1/api/torrents/requestdl');
+    api.search = new URLSearchParams({torrent_id:torrentId, file_id:fileId, redirect:'false'});
+    const url = await request(api, {headers:{Authorization:'Bearer ' + key}}, async response => {
+      if (!response.ok) throw new ProbeError('requestdl HTTP ' + response.status);
+      const reply = JSON.parse((await boundedBody(response, 64 * 1024)).toString());
+      if (reply?.success === false) throw new ProbeError('Download request rejected');
+      return downloadUrl(reply?.data, key);
+    });
+
+    const size = await request(url, {method:'HEAD', headers:{Origin:origin}}, response => {
+      if (!response.ok) throw new ProbeError('HEAD HTTP ' + response.status);
+      const length = Number(response.headers.get('content-length'));
+      if (!Number.isSafeInteger(length) || length <= 0) throw new ProbeError('Invalid file size');
+      const allow = response.headers.get('access-control-allow-origin');
+      report('HEAD', response.status, 'size', length, 'accepts bytes',
+        response.headers.get('accept-ranges') === 'bytes', 'origin allowed', allow === '*' || allow === origin,
+        'exposes range', /\bcontent-range\b/i.test(response.headers.get('access-control-expose-headers') ?? ''));
+      return length;
+    });
+
+    for (const range of ['bytes=0-0', 'bytes=0-1023', 'bytes=-1024', 'bytes=' + size + '-']) {
+      await request(url, {headers:{Origin:origin, Range:range}}, async response => {
+        // Only the deliberately out-of-bounds control should receive 416.
+        if (range === 'bytes=' + size + '-') {
+          if (response.status !== 416 || response.headers.get('content-range') !== 'bytes */' + size)
+            throw new ProbeError('Unexpected EOF response HTTP ' + response.status);
+          report(range, 416, 'expected EOF');
+          return;
+        }
+        if (response.status !== 206) throw new ProbeError('Range HTTP ' + response.status);
+        const body = await boundedBody(response, 1024);
+        const start = range === 'bytes=-1024' ? Math.max(0, size - 1024) : 0;
+        const end = range === 'bytes=0-0' ? 0 : Math.min(start + 1023, size - 1);
+        const expected = 'bytes ' + start + '-' + end + '/' + size;
+        if (response.headers.get('content-range') !== expected || body.length !== end - start + 1)
+          throw new ProbeError('Range mismatch');
+        report(range, response.status, expected, 'body', body.length);
+      });
+    }
+    return 0;
+  } catch (error) {
+    report(error instanceof ProbeError ? error.message : 'Request or response processing failed');
+    return 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = await probe(process.argv.slice(2), process.env.TORBOX_API_KEY);
 }
