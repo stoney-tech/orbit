@@ -1,19 +1,48 @@
 const path=require('node:path');const fs=require('node:fs');const {pathToFileURL}=require('node:url');const {Library}=require('./library-db.cjs');
-module.exports=({app,ipcMain,dialog,win,knownMedia})=>{
+module.exports=({app,ipcMain,dialog,win,knownMedia,autoScanEnabled})=>{
  const folder=require('./library-location.cjs').libraryLocation({appData:app.getPath('appData'),userData:app.getPath('userData'),isolated:process.argv.some(v=>v.startsWith('--profile-dir='))||process.argv.includes('--personal-public-test')});fs.mkdirSync(folder,{recursive:true});const library=new Library(path.join(folder,'library.sqlite'));
+ require('./library-scan.cjs').installScanner(library,app,autoScanEnabled);
  const musicSync=require('./music-sync-desktop.cjs').musicSyncDesktop({app,library,onDownloaded:()=>{
   if(!win.isDestroyed())win.webContents.send('personal-library-change');
  }});
  library.notifyMusicSync=musicSync.changed;
  for(const name of ['importFiles','scan']){
   const original=library[name].bind(library);
-  library[name]=async(...args)=>{try{return await original(...args);}finally{musicSync.changed();}};
+  library[name]=async(...args)=>{try{return await original(...args);}finally{if(name==='importFiles')library.invalidateScan();musicSync.changed();}};
  }
  const tools=path.join(app.isPackaged?process.resourcesPath:__dirname,'tools');const createMetadata=require('./media-metadata').createMetadataService;
  const offlineMetadata=createMetadata({tools,cache:path.join(folder,'artwork-cache'),fetch:globalThis.fetch,online:false});
  const onlineMetadata=createMetadata({tools,cache:path.join(folder,'artwork-cache'),fetch:globalThis.fetch,online:true});
  const metadataPending=new Map();async function enrichMetadata(id,online=false){if(metadataPending.has(id))await metadataPending.get(id);if(!online&&library.hasMetadata(id))return library.describe(id);const file=library.file(id);if(!file||file.missing||!library.describe(id))throw Error('Media unavailable');const task=(async()=>{const value=await(online?onlineMetadata:offlineMetadata)(pathToFileURL(file.path).href);library.enrich(id,value);return library.describe(id);})();metadataPending.set(id,task);try{return await task;}finally{if(metadataPending.get(id)===task)metadataPending.delete(id);}}
- library.scanCatalog=async()=>{if(library.cataloging)throw Error('Scan already running');library.cataloging=true;library.cancelCatalog=false;try{const report=await library.scan();let after='',enriched=0;catalog:for(;;){const batch=library.pendingMetadata(after);if(!batch.length)break;for(let start=0;start<batch.length;start+=4){if(library.cancelCatalog)break catalog;await Promise.all(batch.slice(start,start+4).map(async({id})=>{try{await enrichMetadata(id);enriched++;}catch{}}));if(!win.isDestroyed())win.webContents.send('personal-scan-progress',{indexed:report.indexed,enriched});}after=batch[batch.length-1].id;}return {...report,enriched,cancelled:library.cancelCatalog};}finally{library.cataloging=false;if(!win.isDestroyed())win.webContents.send('personal-library-change');}};
+ library.scanCatalog=async()=>{
+  if(library.cataloging)throw Error('Scan already running');
+  library.cataloging=true;
+  library.cancelCatalog=false;
+  try{
+   const report=await library.scan();
+   let after='',enriched=0;
+   catalog:for(;;){
+    const batch=library.pendingMetadata(after);
+    if(!batch.length)break;
+    for(let start=0;start<batch.length;start+=4){
+     if(library.cancelCatalog){library.invalidateScan();break catalog;}
+     await Promise.all(batch.slice(start,start+4).map(async({id})=>{
+      try{await enrichMetadata(id);enriched++;}
+      catch(error){
+       library.invalidateScan();
+       console.warn('Library metadata unavailable',error);
+      }
+     }));
+     if(!win.isDestroyed())win.webContents.send('personal-scan-progress',{indexed:report.indexed,enriched});
+    }
+    after=batch[batch.length-1].id;
+   }
+   return {...report,enriched,cancelled:library.cancelCatalog};
+  }finally{
+   library.cataloging=false;
+   if(!win.isDestroyed())win.webContents.send('personal-library-change');
+  }
+ };
  const videoAction=require('./video-library.cjs')({library,tools,folder:path.join(folder,'video-cache'),knownMedia});
  const expose=row=>{if(!row)return null;const file=library.file(row.id);const url=pathToFileURL(file.path).href;return {...row,name:path.basename(file.path),url};};
  let youtubeSearch=null;
@@ -37,11 +66,13 @@ module.exports=({app,ipcMain,dialog,win,knownMedia})=>{
    case 'add-source':{
     if(!['music','video','mixed'].includes(args.kind))throw Error('Invalid source type');
     const result=await dialog.showOpenDialog(win,{title:'Add personal media folder',properties:['openDirectory']});
-    return result.canceled?{canceled:true,sources:library.sources()}:
-     {canceled:false,sources:await library.addSource(result.filePaths[0],args.kind)};
+    if(result.canceled)return {canceled:true,sources:library.sources()};
+    const sources=await library.addSource(result.filePaths[0],args.kind);
+    library.invalidateScan();
+    return {canceled:false,sources};
    }
    case 'remove-track':library.removeTrack(args.id);musicSync.changed();return true;
-   case 'remove-source':{const sources=library.removeSource(args.id);musicSync.changed();return sources;}
+   case 'remove-source':{const sources=library.removeSource(args.id);library.invalidateScan();musicSync.changed();return sources;}
    case 'scan':return library.scanCatalog();
    case 'cancel-scan':library.cancelCatalog=true;return true;
    case 'entries':{if(!Array.isArray(args.ids)||args.ids.length>10000)throw Error('Invalid selection');return args.ids.map(id=>expose(library.describe(id))).filter(Boolean);}

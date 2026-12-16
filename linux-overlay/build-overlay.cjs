@@ -597,7 +597,7 @@ fs.mkdirSync(path.dirname(path.join(overlay,xboxAsset)),{recursive:true});
 fs.copyFileSync(path.join(visualizerWebsite,'public','visuals','xbox-scene.js'),path.join(overlay,xboxAsset));
 fs.writeFileSync(path.join(overlay,orbWorkerAsset),orb+'\n'+read(source,'renderer','orbit-orb-worker.js'));
 fs.copyFileSync(path.join(hosted,'public','orbit-brand-512.png'),path.join(overlay,'icon.png'));
-const native=['personal-main.cjs','mpv-player.cjs','mpv-settings.cjs','mpv-x11-surface.py','library-desktop.cjs',
+const native=['personal-main.cjs','mpv-player.cjs','mpv-settings.cjs','mpv-x11-surface.py','library-desktop.cjs','library-scan.cjs',
  'entertainment-browser.cjs','connector-video.cjs','connector-source-offers.cjs','torrent-player.cjs','torbox-downloads.cjs',
  'media-server.cjs','music-sync-server.cjs','music-sync-desktop.cjs','music-sync-youtube.cjs','library-pagination.cjs','universal-plugins.cjs','watching-client.cjs','playback-extras.cjs','playback-markers.cjs',
  'source-quality.cjs','source-quality-discovery.py','audio-policy.cjs'];
