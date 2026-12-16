@@ -103,17 +103,23 @@ internal data class TorBoxFile(
 internal val episodeNumber = Regex("""\bS(\d{1,2})[ ._-]*E(\d{1,3})\b""", RegexOption.IGNORE_CASE)
 private val episodeTimes = Regex("""\b(\d{1,2})x(\d{1,3})\b""", RegexOption.IGNORE_CASE)
 private val episodeWords = Regex("""\b(?:season|saison)[ -]+(\d{1,2})[ -]+(?:episode|ep)[ -]+(\d{1,3})\b""", RegexOption.IGNORE_CASE)
-private val episodeRange = Regex("""\b(?:S\d{1,2}[ ._-]*E|\d{1,2}x)\d{1,3}(?:[ ._-]*E\d|[ ]*-[ ]*(?:E|\d))""", RegexOption.IGNORE_CASE)
+private val episodeRange = Regex("""\b(?:S\d{1,2}[ ._-]*E|\d{1,2}x)\d{1,3}(?:[ ._-]*E\d|[ ]*-[ ]*(?:E|(?!19\d{2}\b|20\d{2}\b)\d))""", RegexOption.IGNORE_CASE)
 private val folderSeason = Regex("""(?:^| )(?:(?:season|saison)[ -]+|s)(\d{1,2})(?=\b|$)""", RegexOption.IGNORE_CASE)
 private val episodeOnly = Regex("""^(?:e|ep[ -]?|episode[ -]+)(\d{1,3})\b""", RegexOption.IGNORE_CASE)
 private val auxiliaryFile = Regex("""\b(?:sample|trailer|featurette|extras?|bonus|behind the scenes|deleted scenes)\b""", RegexOption.IGNORE_CASE)
 private val sequelSuffix = Regex("""\b(?:part|chapter|episode|volume) (?:\d+|[ivxlcdm]+)\b""", RegexOption.IGNORE_CASE)
 private val yearNumber = Regex("""\b(?:19|20)\d{2}\b""")
 private val releaseTag = Regex("""\b(?:480p|576p|720p|1080[pi]|1440p|2160p|4k|web[- ]?dl|webrip|blu[- ]?ray|bdrip|remux|x26[45]|h26[45]|hevc|hdr10)\b""", RegexOption.IGNORE_CASE)
-private fun episodeYears(name: String, marker: MatchResult): Set<Int> =
-    if (episodeNumber.matches(marker.value))
-        yearNumber.findAll(name, marker.range.last + 1).map { it.value.toInt() }.toSet()
-    else emptySet()
+
+private fun episodeYears(name: String, marker: MatchResult): Set<Int> {
+    if (!episodeNumber.matches(marker.value)) return emptySet()
+    // A dash introduces the episode title. Before a release tag, only a run of years is metadata.
+    val suffix = name.substring(marker.range.last + 1).substringBefore(" - ")
+    val release = releaseTag.find(suffix)?.range?.first ?: suffix.length
+    val label = suffix.take(release).replace(imdbPattern, "").replace(yearNumber, "")
+    val metadata = if (label.any { it.isLetterOrDigit() }) suffix.drop(release) else suffix
+    return yearNumber.findAll(metadata).map { it.value.toInt() }.toSet()
+}
 
 internal val imdbPattern = Regex("""tt\d{5,12}""", RegexOption.IGNORE_CASE)
 
@@ -157,7 +163,9 @@ internal data class TitleIdentity(
                 it.range.first > 0 && it.value.toInt() <= currentYear + 5
             }
             if (year != null && episode == null && sequelSuffix.containsMatchIn(spaced.substring(year.range.last + 1))) return null
-            val trailingYear = release?.let { yearNumber.find(spaced, it.range.last + 1)?.value?.toInt() }
+            val trailingYear = release?.takeUnless {
+                episode != null && episodeNumber.matches(episode.value) && it.range.first > episode.range.last
+            }?.let { yearNumber.find(spaced, it.range.last + 1)?.value?.toInt() }
             if (year != null && trailingYear != null && year.value.toInt() != trailingYear) return null
             val suffixYears = episode?.let { episodeYears(spaced, it) }.orEmpty()
             val parsedYear = year?.value?.toInt() ?: trailingYear

@@ -36,6 +36,16 @@ class MediaMatchingTests(unittest.TestCase):
             self.assertEqual(api.call_args.args[1], 'requestdl')
             return api.call_args.kwargs['query']['file_id']
 
+    def test_episode_title_years_neither_verify_nor_reject(self):
+        for year in (2005, 1984, 2001):
+            match = resolver.playback_file_filter(dict(title='The Office', year=year), 2, 1)
+            for title in [' - 1984', ' - 2001', '.Back.to.1984', '.2001.A.Space.Odyssey']:
+                name = f'The.Office.S02E01{title}.1080p.mkv'
+                self.assertEqual(match({'name': name}, '', True), 1, name)
+        match = resolver.playback_file_filter(dict(title='The Office', year=2005), 2, 1)
+        self.assertEqual(match({'name': 'The.Office.2005.S02E01 - 1984.mkv'}, '', True), 3)
+        self.assertFalse(match({'name': 'The.Office.S02E01 - 02.mkv'}, '', True))
+
     def test_episode_suffix_year_verifies_the_series(self):
         target = dict(title='The Office', year=2005, season=2, episode=1, multipleYears=True)
         self.assertEqual(self.selected(target, ['The.Office.S02E01.2005.1080p.mkv']), 0)

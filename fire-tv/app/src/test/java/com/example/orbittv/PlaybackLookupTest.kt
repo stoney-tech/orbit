@@ -5,6 +5,19 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaybackLookupTest {
+    @Test fun episodeTitleYearsNeitherVerifyNorReject() {
+        val target = TitleIdentity("The Office", 2005, 2, 1, null)
+        for (title in listOf(" - 1984", " - 2001", ".Back.to.1984", ".2001.A.Space.Odyssey")) {
+            val file = requireNotNull(fileIdentity("The.Office.S02E01${title}.1080p.mkv")) { title }
+            assertEquals(title, PlayMatch.POSSIBLE, target.playMatch(file))
+            assertEquals(title, PlayMatch.POSSIBLE, target.copy(year = 1984).playMatch(file))
+            assertEquals(title, PlayMatch.POSSIBLE, target.copy(year = 2001).playMatch(file))
+        }
+        val dated = requireNotNull(fileIdentity("The.Office.2005.S02E01 - 1984.mkv"))
+        assertEquals(PlayMatch.VERIFIED, target.playMatch(dated))
+        assertNull(fileIdentity("The.Office.S02E01 - 02.mkv"))
+    }
+
     @Test fun episodeSuffixYearVerifiesTheSeries() {
         val target = TitleIdentity("The Office", 2005, 2, 1, null)
         val file = requireNotNull(fileIdentity("The.Office.S02E01.2005.1080p.mkv"))

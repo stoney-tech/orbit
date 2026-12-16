@@ -196,7 +196,7 @@ def playback_file_filter(request, season, episode):
         codes = list(marker.finditer(text))
         suffix_years = set()
         if episode:
-            if len(codes) != 1 or re.search(r'(?i)(?:e|x)\d+[ ._]*-[ ._]*e?\d+', stem):
+            if len(codes) != 1 or re.search(r'(?i)(?:e|x)\d+[ ._]*-[ ._]*(?!(?:19|20)\d{2}\b)e?\d+', stem):
                 return False
             code = codes[0]
             if (int(code[1] or code[3]), int(code[2] or code[4])) != (season, episode):
@@ -204,7 +204,13 @@ def playback_file_filter(request, season, episode):
             if re.match(r' e\d+\b', text[code.end():]):
                 return False
             if code[1]:
-                suffix_years = set(re.findall(r'\b(?:19|20)\d{2}\b', text[code.end():]))
+                # Keep the title separator that title_words strips from the filename.
+                tail = re.split(r'(?i)s\d{1,3}[ ._-]*e\d{1,4}', stem, maxsplit=1)[-1]
+                words_after = title_words(re.split(r'[ ._]+-[ ._]+', tail, maxsplit=1)[0])
+                release = next((i for i, word in enumerate(words_after) if technical.fullmatch(word)), len(words_after))
+                if any(not re.fullmatch(r'(?:19|20)\d{2}|tt\d{5,12}', w) for w in words_after[:release]):
+                    words_after = words_after[release:]
+                suffix_years = {w for w in words_after if re.fullmatch(r'(?:19|20)\d{2}', w)}
                 if len(suffix_years) > 1 or (year and suffix_years - {year}):
                     return False
             text = text[:code.start()].strip()

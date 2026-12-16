@@ -30,7 +30,7 @@ const yearMarker = /^(?:18[7-9]\d|19\d{2}|20\d{2}|2100)$/;
 const movieMarker = /(?<!\S)(?:18[7-9]\d|19\d{2}|20\d{2}|2100|4k|2160p|1080p|720p|576p|480p|360p|web[ ]?dl|web[ ]?rip|blu[ ]?ray|b[dr]rip|dvd[ ]?rip|hdtv|remux|hevc|x26[45]|h[ ]?26[45]|av1)(?!\S)/gu;
 const episodeMarker = /(?<![\p{L}\p{N}])(?:s(\d{1,3})[ ._-]*e(\d{1,4})|(\d{1,3})x(\d{1,4}))(?![\p{L}\p{N}])/iu;
 const seasonMarker = /(?<![\p{L}\p{N}])(?:season[ ._-]*|s)(\d{1,3})(?![\p{L}\p{N}])/iu;
-const anotherEpisode = /^(?:[ ._]*-[ ._]*e?|[ ._]+e)\d{1,4}(?!\d|p)/iu;
+const anotherEpisode = /^(?:[ ._]*-[ ._]*(?!(?:19|20)\d{2}\b)e?|[ ._]+e)\d{1,4}(?!\d|p)/iu;
 const standaloneEpisode = /^(?:episode[ ._-]*|e)?(\d{1,4})(?![\p{L}\p{N}])/iu;
 const supplementalVideo = /(?:^| )(?:sample|trailer|featurette|extras?)(?: |$)/;
 const supplementalFolder = /^(?:samples?|trailers?|featurettes?|extras?|bonus(?: features)?)$/;
@@ -109,7 +109,13 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
         const suffix = name.slice(marker.index + marker[0].length);
         if (episodeMarker.test(suffix) || anotherEpisode.test(suffix) || supplementalVideo.test(words(suffix)))
             return 0;
-        const years = match?.[1] ? words(suffix).split(' ').filter(word => /^(?:19|20)\d{2}$/.test(word)) : [];
+        // A dash introduces the episode title. Before a release tag, only a run of years is metadata.
+        const tail = match?.[1] ? words(suffix.split(/[ ._]+-[ ._]+/, 1)[0]).split(' ') : [];
+        const release = tail.findIndex(word => /^(?:\d{3,4}p|4k|web|webdl|webrip|blu|bluray|remux|hdtv|hevc|[xh]26[45]|av1)$/.test(word));
+        const isYear = word => /^(?:19|20)\d{2}$/.test(word);
+        const start = release < 0 ? tail.length : release;
+        const metadata = tail.slice(0, start).every(isYear) ? tail : tail.slice(start);
+        const years = metadata.filter(isYear);
         if (new Set(years).size > 1 || (lookup.year && years.some(year => Number(year) !== lookup.year))) return 0;
         const dated = years.length > 0 && !!lookup.year;
         const prefix = words(name.slice(0, marker.index));

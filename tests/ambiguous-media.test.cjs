@@ -63,3 +63,14 @@ test('conflicting episode suffix cannot verify even with supporting evidence', (
     assert.equal(match(name, 'The Office (2005)', target), 0, name);
   }
 });
+
+test('episode title years neither verify nor reject', () => {
+  for (const year of [2005, 1984, 2001]) {
+    for (const title of [' - 1984', ' - 2001', '.Back.to.1984', '.2001.A.Space.Odyssey']) {
+      const name = 'The.Office.S02E01' + title + '.1080p.mkv';
+      assert.equal(match(name, '', {...office, year}), 1, name);
+    }
+  }
+  assert.equal(match('The.Office.2005.S02E01 - 1984.mkv', '', office), 3);
+  assert.equal(match('The.Office.S02E01 - 02.mkv', '', office), 0);
+});
