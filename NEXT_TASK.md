@@ -30,3 +30,24 @@ Parked native canvases check playback-aligned channel power every 125 ms. The fi
 3. Check native scope quality on Android and a Fire TV Stick at normal and throttled cadence. Measure redraws and memory use during background, battery saver and video transitions.
 
 Keep the [existing performance work](docs/performance/) separate. Run the shared generator check after changing visualizer inputs.
+
+## TorBox delivery follow-up for the website
+
+The [December 15 checkpoint](docs/DEVELOPMENT_HISTORY.md) records historical server-side tests.
+The tested download links exposed the account credential. Keep those links on the server.
+T3 accepted header signing and rejected the tested presigned URLs.
+
+1. Confirm video relay permissions and costs with the hosting-account owner before deployment.
+   Check the current Cloudflare plan and terms. Do not buy anything without owner approval.
+2. Review the [website relay proposal](https://github.com/stoney-tech/Orbitmedia-website/pull/5) against the current website.
+   - Check the session and bind each short-lived ticket to the user, file and expiry.
+   - Preserve 206 and 416 responses, enforce size and time limits, and test account isolation.
+   - Keep credentials and upstream URLs out of browser responses and logs.
+   - Compare server-side download links with header-signed T3 requests.
+3. Verify that ambiguous releases open the file picker on both Stream routes.
+   Website [#8](https://github.com/stoney-tech/Orbitmedia-website/pull/8) and Orbit #27 and #31 supersede the earlier matching proposal.
+4. Check MKV container and codec support. The recorded sample included 453 MKVs among 503 videos.
+   Avoid TorBox stream conversion for this test.
+5. Ask TorBox whether a short-lived, file-scoped delivery option is available.
+6. Verify seeking, sound and picture in Safari and Chrome using authorized media.
+   Run the optional probe only on a trusted server with private output and an existing completed file.
