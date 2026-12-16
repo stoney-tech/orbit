@@ -1,9 +1,10 @@
 body.orbit-hosted-shell {
  background:var(--orbit-background);
  isolation:isolate;
+ overflow-x:clip;
 }
 .orbit-app-background {
- --orbit-background-accent:var(--orbit-live-accent,var(--liquid-primary,#92b0ff));
+ --orbit-background-accent:var(--orbit-live-accent,var(--liquid-primary,#65e7c5));
  --orbit-background-stroke:color-mix(in srgb,var(--orbit-background-accent) 31%,transparent);
  --orbit-background-wash:color-mix(in srgb,var(--orbit-background-accent) 27%,transparent);
  --orbit-background-context:.24;

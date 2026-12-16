@@ -1,9 +1,9 @@
 :root {
- --orbit-background: var(--liquid-background, #101219);
- --orbit-surface: var(--liquid-panel, #252c3c);
- --orbit-text: var(--liquid-text, #f2f4f8);
- --orbit-muted: var(--liquid-muted, #b3bccd);
- --orbit-accent: var(--liquid-primary, #92b0ff);
+  --orbit-background: var(--liquid-background, #0e1614);
+  --orbit-surface: var(--liquid-panel, #233933);
+  --orbit-text: var(--liquid-text, #f3f5fa);
+  --orbit-muted: var(--liquid-muted, #b7cdc7);
+  --orbit-accent: var(--liquid-primary, #65e7c5);
  --orbit-focus: color-mix(in srgb, var(--orbit-accent) 65%, var(--orbit-text));
  --orbit-border: color-mix(in srgb, var(--orbit-text) 14%, transparent);
  --orbit-success: #78d9a6;
@@ -34,4 +34,9 @@ html[data-orbit-interface='tv'] {
 }
 html[data-orbit-interface='tv'] .web-orbit-settings {
  font-size: clamp(1.1rem, 1.3vw, 1.35rem);
+}
+html[data-orbit-interface='tv'] :focus-visible {
+ outline: 3px solid var(--orbit-accent, #65e7c5);
+ outline-offset: 3px;
+ box-shadow: 0 0 0 5px color-mix(in srgb, var(--orbit-accent, #65e7c5) 38%, transparent);
 }

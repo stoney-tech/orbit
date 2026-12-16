@@ -63,9 +63,10 @@ app.whenReady().then(async () => {
  assert.equal(await orb(),still,'Reduced-motion orb freezes');
  await capture('settings-mobile');
  await viewport(1366,900,1);
+ assert.equal(await js('getComputedStyle(document.documentElement).getPropertyValue("--liquid-primary").trim()'),'#65e7c5','Default accent is Emerald');
  const prior = await orb();
- await js('[...document.querySelectorAll(".appearance-accent-presets button")].find(b=>b.textContent.trim()==="Emerald").click();true;');
- await eventually('document.documentElement.style.getPropertyValue("--liquid-primary") === "#65e7c5"','Existing theme token receives the preset color');
+ await js('[...document.querySelectorAll(".appearance-accent-presets button")].find(b=>b.textContent.trim()==="Indigo").click();true;');
+ await eventually('document.documentElement.style.getPropertyValue("--liquid-primary") === "#92b0ff"','Existing theme token receives the preset color');
  for (let retry=0;await orb()===prior&&retry<20;retry++) await wait(50);
  assert.notEqual(await orb(),prior,'Static preview redraws after a theme color change');
  await js('document.getElementById("appearance").scrollIntoView();true;');
