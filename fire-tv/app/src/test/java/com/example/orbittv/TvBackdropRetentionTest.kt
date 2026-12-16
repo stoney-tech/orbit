@@ -12,8 +12,8 @@ class TvBackdropRetentionTest {
         hardware: Boolean = true, fullscreen: Boolean = false, displayList: Boolean = true,
         width: Int = 1920, height: Int = 1080, style: TvAmbientStyle = TvAmbientStyle.AURORA,
         base: Int = 1, primary: Int? = null, secondary: Int? = null, accent: Int = 2,
-        intensity: Float = 1f, phase: Double = 0.0
-    ) = cache.pass(fullscreen, hardware, displayList, width, height, style, base, primary,
+        intensity: Float = 1f, phase: Double = 0.0, moving: Boolean = false
+    ) = cache.pass(fullscreen, moving, hardware, displayList, width, height, style, base, primary,
         secondary, accent, intensity, phase)
 
     @Test fun preservesAmbientScopeAndOrbRequests() {
@@ -37,16 +37,38 @@ class TvBackdropRetentionTest {
         assertEquals(BackdropPass.RECORD, frame())
     }
 
-    @Test fun zeroSpeedReusesButAnyPhaseChangeRecordsWithoutThrottling() {
+    @Test fun zeroSpeedReusesUntilTheDisplayListIsLost() {
         assertEquals(BackdropPass.RECORD, frame())
         var phase = 0.0
         repeat(120) {
             phase = OrbitMotionView.nextBackdropPhase(phase, .016f, 0f, true)
             assertEquals(BackdropPass.REPLAY, frame(phase = phase))
         }
-        for (i in 1..60) assertEquals(BackdropPass.RECORD, frame(phase = i / 60.0))
+        assertEquals(BackdropPass.RECORD, frame(phase = phase, displayList = false))
+    }
+
+    @Test fun animatedBackdropAlwaysDrawsDirectly() {
+        repeat(600) { i ->
+            assertEquals(BackdropPass.DIRECT, frame(phase = i / 60.0, moving = true))
+        }
+    }
+
+    @Test fun stationaryBackdropRecordsOncePerAccent() {
+        for (color in 1..3) {
+            assertEquals(BackdropPass.RECORD, frame(phase = 2.5, accent = color))
+            repeat(120) { assertEquals(BackdropPass.REPLAY, frame(phase = 2.5, accent = color)) }
+        }
+    }
+
+    @Test fun switchingMotionCannotReplayAnOldStationaryFrame() {
+        assertEquals(BackdropPass.DIRECT, frame(phase = 1.0, moving = true))
+        assertEquals(BackdropPass.RECORD, frame(phase = 1.0))
         assertEquals(BackdropPass.REPLAY, frame(phase = 1.0))
-        assertEquals(BackdropPass.RECORD, frame(phase = 1.0, displayList = false))
+        // The first tick after resuming can have zero elapsed time.
+        assertEquals(BackdropPass.DIRECT, frame(phase = 1.0, moving = true))
+        assertEquals(BackdropPass.RECORD, frame(phase = 1.0))
+        assertEquals(BackdropPass.DIRECT, frame(phase = 1.1, moving = true))
+        assertEquals(BackdropPass.SKIP, frame(fullscreen = true, moving = true))
     }
 
     @Test fun everyRendererInputInvalidatesTheRecording() {
@@ -63,6 +85,7 @@ class TvBackdropRetentionTest {
         change { frame(secondary = 4) }
         change { frame(accent = 5) }
         change { frame(intensity = .99f) }
+        change { frame(phase = 1.0) }
     }
 
     @Test fun reducedMotionPowerSaverAndVideoFreezeThePhase() {

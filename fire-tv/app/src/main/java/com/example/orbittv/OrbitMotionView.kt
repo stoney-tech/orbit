@@ -383,9 +383,9 @@ internal class OrbitMotionView(context: Context) : View(context) {
         val seconds = if (motion) now / 1000.0 else 0.0
         // The decorative backdrop and accent cycling hold still in battery saver and under fullscreen video.
         val ambientMotion = ambientMotionAllowed(motion, powerSave, videoActive)
-        val animateIntensity = ambientMotion && (tvStyle == null || movingTvBackground)
-        backgroundPhase = nextBackdropPhase(backgroundPhase, wallDelta, backgroundSpeed, animateIntensity)
-        intensity += (targetIntensity - intensity) * if (animateIntensity) (frameTime * 8f).coerceIn(0f, 1f) else 1f
+        val animateBackdrop = ambientMotion && (tvStyle == null || movingTvBackground)
+        backgroundPhase = nextBackdropPhase(backgroundPhase, wallDelta, backgroundSpeed, animateBackdrop)
+        intensity += (targetIntensity - intensity) * if (animateBackdrop) (frameTime * 8f).coerceIn(0f, 1f) else 1f
         val cyclingNow = cycling && ambientMotion
         val measuredColor = when {
             cyclingNow && lastColor != 0 && now - lastStyle < 120 -> lastColor
@@ -402,7 +402,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
         }
         val color = lastColor
         if (tvStyle != null) {
-            drawTvBackdrop(canvas, tvStyle, color, canAnimate)
+            drawTvBackdrop(canvas, tvStyle, color, canAnimate, animateBackdrop)
         } else if (!visualizerFullscreen && backgroundEnabled) {
             drawAmbient(canvas, color, if (ambientMotion) backgroundPhase else 0.0)
         }
@@ -483,9 +483,9 @@ internal class OrbitMotionView(context: Context) : View(context) {
     }
 
     // Record only the backdrop. The orb and visualizer still draw above it in the glass scene.
-    private fun drawTvBackdrop(canvas: Canvas, style: TvAmbientStyle, color: Int, active: Boolean) {
-        val pass = backdrop.pass(visualizerFullscreen, active && canvas.isHardwareAccelerated,
-            backdropNode?.hasDisplayList() == true, width, height, style, tvBackgroundBase,
+    private fun drawTvBackdrop(canvas: Canvas, style: TvAmbientStyle, color: Int, active: Boolean, moving: Boolean) {
+        val pass = backdrop.pass(visualizerFullscreen, moving, active && canvas.isHardwareAccelerated,
+            !moving && backdropNode?.hasDisplayList() == true, width, height, style, tvBackgroundBase,
             tvBackgroundPrimary, tvBackgroundSecondary, color, intensity, backgroundPhase)
         if (pass == BackdropPass.SKIP) return
         val ambient = tvAmbient ?: TvAmbientRenderer(context, onReady = backdrop::artworkReady).also { tvAmbient = it }
@@ -815,12 +815,17 @@ internal class TvBackdropRetention(private val discard: () -> Unit, private val 
         release()
     }
 
-    fun pass(fullscreen: Boolean, hardware: Boolean, displayList: Boolean, width: Int, height: Int,
+    fun pass(fullscreen: Boolean, moving: Boolean, hardware: Boolean, displayList: Boolean, width: Int, height: Int,
              style: TvAmbientStyle, base: Int, primary: Int?, secondary: Int?, accent: Int,
              intensity: Float, phase: Double): BackdropPass {
         if (fullscreen) {
             invalidate()
             return BackdropPass.SKIP
+        }
+        // Even a zero-delta tick belongs to the animated path. Never record it.
+        if (moving) {
+            if (valid) release()
+            return BackdropPass.DIRECT
         }
         if (!hardware || width <= 0 || height <= 0) return BackdropPass.DIRECT
         if (valid && displayList && this.width == width && this.height == height && this.style == style &&
