@@ -1764,7 +1764,7 @@ class MainActivity : Activity() {
         val scroll = if (virtualTracks) null else ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
-            setOnScrollChangeListener { _, _, _, _, _ -> motion.invalidate() }
+            setOnScrollChangeListener { _, _, _, _, _ -> motion.onPageScrolled() }
             addView(body, FrameLayout.LayoutParams(maxWidth, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             pageScroll = this
         }
