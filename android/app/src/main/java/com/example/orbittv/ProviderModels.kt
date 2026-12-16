@@ -111,13 +111,13 @@ private val sequelSuffix = Regex("""\b(?:part|chapter|episode|volume) (?:\d+|[iv
 private val yearNumber = Regex("""\b(?:19|20)\d{2}\b""")
 private val releaseTag = Regex("""\b(?:480p|576p|720p|1080[pi]|1440p|2160p|4k|web[- ]?dl|webrip|blu[- ]?ray|bdrip|remux|x26[45]|h26[45]|hevc|hdr10)\b""", RegexOption.IGNORE_CASE)
 // Only interpret extra tags after the requested title. "Web" can be part of "Madame Web".
-private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|dts|dd[257] 1|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)"""
+private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)"""
 private val movieTags = Regex("""$movieTag(?:\s+$movieTag)*""")
 
 private val firstMovieTag = Regex("""^$movieTag """)
 // VI can be a language tag inside the release metadata. A leading VI is title evidence.
 private val technicalTokens = Regex("""\b(?:$movieTag|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )vi)\b""")
-private val sequelNumber = Regex("""\b(?:part|chapter|volume|episode|[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b""")
+private val sequelNumber = Regex("""\b(?:part|chapter|volume|episode|(?:part|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b""")
 private fun numberedSuffix(suffix: String) = sequelNumber.containsMatchIn(technicalTokens.replace(suffix, " "))
 
 internal fun movieSequel(filename: String, title: String): Boolean {

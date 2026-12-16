@@ -169,7 +169,7 @@ def torbox_candidates(request, cache):
     return [(key, item, 'TorBox') for key, item in pairs[:30]]
 
 
-MOVIE_TAG = re.compile(r'(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|dts|dd[257] 1|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)')
+MOVIE_TAG = re.compile(r'(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)')
 # Treat VI as metadata after a tag, while retaining a leading sequel numeral.
 TECHNICAL_TOKENS = re.compile(r'\b(?:' + MOVIE_TAG.pattern + r'|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )vi)\b')
 
@@ -179,7 +179,7 @@ def movie_sequel(name, request):
     titles = [title_words(t) for t in (request.get('title'), request.get('originalTitle')) if t]
     title = max((t for t in titles if words[:len(t)] == t), key=len, default=[])
     suffix = TECHNICAL_TOKENS.sub(' ', ' '.join(words[len(title):]))
-    return bool(title and re.search(r'\b(?:part|chapter|volume|episode|[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b', suffix))
+    return bool(title and re.search(r'\b(?:part|chapter|volume|episode|(?:part|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b', suffix))
 
 
 def playback_file_filter(request, season, episode):
@@ -190,7 +190,7 @@ def playback_file_filter(request, season, episode):
     marker = re.compile(r'\b(?:s(\d{1,3}) *e(\d{1,4})|(\d{1,3})x(\d{1,4}))\b')
 
     def release_tag(words):
-        return MOVIE_TAG.fullmatch(words[0]) or MOVIE_TAG.fullmatch(' '.join(words[:2]))
+        return any(MOVIE_TAG.fullmatch(' '.join(words[:n])) for n in range(1, min(len(words), 3) + 1))
 
     def folder_score(words, title):
         if words[:len(title)] != title:

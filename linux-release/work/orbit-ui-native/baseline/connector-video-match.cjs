@@ -27,7 +27,7 @@ function integerInRange(value, min, max) {
 }
 const words = (name) => name.replace(/['’]/g, '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
 const yearMarker = /^(?:18[7-9]\d|19\d{2}|20\d{2}|2100)$/;
-const movieTag = /(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|dts|dd[257] 1|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)/;
+const movieTag = /(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)/;
 const movieMarker = new RegExp('(?<!\\S)(?:' + yearMarker.source.slice(1,-1) + '|' + movieTag.source + ')(?!\\S)', 'gu');
 // VI is a tag inside release metadata, never strip it from the start of the suffix.
 const technicalTokens = new RegExp('\\b(?:' + movieTag.source + '|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )vi)\\b', 'g');
@@ -73,7 +73,7 @@ function hasMovieSequel(filename, lookup) {
     const name = words(releaseName(filename.split(/[\\/]/).pop()));
     const title = titleTargets(lookup).filter(t => name === t || name.startsWith(t + ' '))
         .sort((a,b) => b.length - a.length)[0];
-    return !!title && /\b(?:part|chapter|volume|episode|[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b/.test(name.slice(title.length + 1).replace(technicalTokens, ' '));
+    return !!title && /\b(?:part|chapter|volume|episode|(?:part|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b/.test(name.slice(title.length + 1).replace(technicalTokens, ' '));
 }
 exports.hasMovieSequel = hasMovieSequel;
 
