@@ -52,6 +52,8 @@ export function createMusicVisual(){
    strands(context,width,height,signal,elapsed,options,reducedMotion,idle);
    return;
   }
+  // Release the particle pool, pending bursts and pulse when leaving Strands.
+  strands=undefined;
   const scope=mode==='oscilloscope';
   const points=scope?scopePoints:fallingPoints;
   const dt=(scope?scopeFrameSeconds:fallingFrameSeconds)(elapsed);
