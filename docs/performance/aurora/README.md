@@ -1,5 +1,7 @@
 # Aurora colloid experiment for Sean
 
+[Follow-up stress results](STRESS.md) cover all named themes and quick swatches, cache eviction, and matched timings at 1080p and 4K.
+
 **No default visual change ships without Sean's approval.** The renderer defaults to `AuroraExperiment.OFF`. The three arms are mutually exclusive constructor flags. There is no user setting. This experiment is based on PR #38 at `75361e1`.
 
 **Recommendation** — evaluate A on a low-end Fire TV Stick. It retained the folded outlines and changed no sampled RGB channel by more than one level in this frame. It also cut warm host CPU time by about 55%. B saved source pixels with little CPU benefit. C lost the colored rims and replaced the folds with soft pools of light.

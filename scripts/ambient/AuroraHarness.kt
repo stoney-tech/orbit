@@ -76,8 +76,161 @@ class AuroraHarness {
         }
     }
 
+    private data class Palette(val name: String, val base: Int, val key: Int, val other: Int?, val follow: Boolean)
+
+    private fun palettes() = buildList {
+        for (theme in TvTheme.entries) {
+            add(Palette(theme.name, theme.backdrop, theme.accent, null, true))
+            for (spectrum in TvSpectrum.entries) {
+                val rgb = TvColorSettings(theme = theme, rgbEnabled = true, spectrum = spectrum)
+                for (angle in listOf(0, 120, 240)) {
+                    add(Palette("$theme-$spectrum-$angle", theme.backdrop, rgb.withPhase(angle.toDouble()), null, true))
+                }
+            }
+            add(Palette("$theme-single", theme.backdrop, theme.accent, null, false))
+            add(Palette("$theme-dual", theme.backdrop, theme.accent, theme.accent xor 0xffffff, false))
+        }
+        val base = 0xff080810.toInt()
+        val defaults = TvColorSettings()
+        add(Palette("default-single", base, defaults.primary, null, false))
+        add(Palette("default-dual", base, defaults.primary, defaults.secondary, false))
+        add(Palette("original", base, 0xff28ccb0.toInt(), secondary, false))
+        add(Palette("black-white", base, 0xff000000.toInt(), -1, false))
+        add(Palette("white-black", base, -1, 0xff000000.toInt(), false))
+        add(Palette("red-blue", base, 0xffff0000.toInt(), 0xff0000ff.toInt(), false))
+        add(Palette("custom-accent", base, 0xff808080.toInt(), null, true))
+    }
+
+    private inner class Surface(val w: Int, val h: Int) {
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val target = Canvas(bitmap)
+        fun draw(r: TvAmbientRenderer, p: Palette, phase: Double) {
+            r.draw(target, w.toFloat(), h.toFloat(), TvAmbientStyle.AURORA, p.base, p.key, p.other, p.follow, 1f, phase)
+        }
+        fun read(out: IntArray) = bitmap.getPixels(out, 0, w, 0, 0, w, h)
+    }
+
+    // Use identical prebuilt inputs. Pixel reads, comparisons and reflection stay outside timed loops.
+    private fun benchmark(s: Surface, label: String, cycle: List<Palette>) {
+        val renderers = arrayOf(TvAmbientRenderer(), TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT))
+        val times = Array(2) { LongArray(5) }
+        val heap = Array(2) { LongArray(5) }
+        repeat(12) { i -> for (r in renderers) s.draw(r, cycle[i % cycle.size], i * .058) }
+        repeat(5) { batch ->
+            repeat(2) { order ->
+                val index = (order + batch) % 2
+                val start = clock.currentThreadCpuTime
+                val before = clock.currentThreadAllocatedBytes
+                repeat(10) {
+                    val frame = 12 + batch * 10 + it
+                    s.draw(renderers[index], cycle[frame % cycle.size], frame * .058)
+                }
+                heap[index][batch] = clock.currentThreadAllocatedBytes - before
+                times[index][batch] = clock.currentThreadCpuTime - start
+            }
+        }
+        for (i in renderers.indices) {
+            val name = if (i == 0) "OFF" else "A"
+            println("BENCH ${s.w} $label $name ms=${times[i].sorted()[2] / 1e7} " +
+                "B=${heap[i].sorted()[2] / 10.0} peakBatchB=${heap[i].max() / 10.0}")
+        }
+    }
+
+    private fun cached(r: TvAmbientRenderer): List<Bitmap> {
+        val slots = r.javaClass.getDeclaredField("palettes").apply { isAccessible = true }.get(r) as Array<*>
+        return slots.mapNotNull { slot ->
+            slot!!.javaClass.getDeclaredField("baked").apply { isAccessible = true }.get(slot) as Bitmap?
+        }
+    }
+
+    @Test fun stress() {
+        check(clock.isThreadAllocatedMemoryEnabled && clock.isThreadCpuTimeEnabled)
+        val colors = palettes()
+        val original = colors.single { it.name == "original" }
+        for (w in listOf(640, 1920, 3840)) {
+            val surface = Surface(w, w * 9 / 16)
+            try {
+                benchmark(surface, "steady", listOf(original))
+                if (w == 640) continue
+                val fixed = colors.filter { p -> TvTheme.entries.any { it.name == p.name } }
+                benchmark(surface, "hits", fixed)
+                benchmark(surface, "evict", fixed + original)
+                comparePalettes(surface, colors)
+            } finally {
+                surface.bitmap.recycle()
+            }
+        }
+    }
+
+    // Keep in sync with the color picker's quick choices in OrbitTvAppearance.
+    @Test fun stressSwatches() {
+        val quick = listOf("Emerald" to TvTheme.EMERALD.accent, "Blue" to 0xff63a2fa.toInt(),
+            "Purple" to 0xffa278ee.toInt(), "Rose" to TvTheme.ROSE.accent,
+            "Amber" to TvTheme.AMBER.accent, "Silver" to 0xffcdd9e5.toInt())
+        val colors = buildList {
+            val base = TvTheme.EMERALD.backdrop
+            for ((name, key) in quick) add(Palette("accent-$name", base, key, null, true))
+            for ((name, key) in quick) {
+                add(Palette("single-$name", base, key, null, false))
+                for ((other, value) in quick) add(Palette("pair-$name-$other", base, key, value, false))
+            }
+        }
+        for (w in listOf(1920, 3840)) {
+            val surface = Surface(w, w * 9 / 16)
+            try {
+                comparePalettes(surface, colors)
+            } finally {
+                surface.bitmap.recycle()
+            }
+        }
+    }
+
+    private fun comparePalettes(s: Surface, colors: List<Palette>) {
+        val ref = TvAmbientRenderer()
+        val test = TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT)
+        val a = IntArray(s.w * s.h)
+        val b = IntArray(a.size)
+        var count = 0
+        for (phase in listOf(0.0, 3.25, 15.75)) {
+            for (p in colors) {
+                s.draw(ref, p, phase)
+                s.read(a)
+                s.draw(test, p, phase)
+                s.read(b)
+                var max = 0
+                for (i in a.indices) {
+                    if (a[i] == b[i]) continue
+                    for (shift in 0..16 step 8) {
+                        max = maxOf(max, abs((a[i] ushr shift and 255) - (b[i] ushr shift and 255)))
+                    }
+                }
+                val score = ssim(a, b, s.w, s.h)
+                println("PAIR ${s.w} ${p.name} $phase SSIM=$score max=$max")
+                count++
+            }
+        }
+        // Revisit the first four FIFO entries, then require a fresh bitmap after the fifth key.
+        val fresh = TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT)
+        val keys = colors.take(5)
+        for (p in keys.take(4)) s.draw(fresh, p, 1.0)
+        val full = cached(fresh)
+        check(full.distinct().size == 4)
+        for (p in keys.take(4)) s.draw(fresh, p, 2.0)
+        check(cached(fresh) == full)
+        s.draw(fresh, keys.last(), 1.0)
+        check(full.first() !in cached(fresh))
+        s.draw(fresh, keys.first(), 2.0)
+        s.read(a)
+        s.draw(TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT), keys.first(), 2.0)
+        s.read(b)
+        check(a.contentEquals(b))
+        val live = cached(test)
+        check(live.size == 4 && cached(ref).isEmpty())
+        println("VERIFIED ${s.w} pairs=$count bytes=${live.sumOf { it.allocationByteCount }}")
+    }
+
     // Mean of non-overlapping 8x8 luma blocks, population moments, 8-bit range.
-    private fun ssim(a: IntArray, b: IntArray): Double {
+    private fun ssim(a: IntArray, b: IntArray, width: Int = this.width, height: Int = this.height): Double {
         fun luma(c: Int) = .299 * (c ushr 16 and 255) + .587 * (c ushr 8 and 255) + .114 * (c and 255)
         var sum = 0.0
         for (y in 0 until height step 8) for (x in 0 until width step 8) {
