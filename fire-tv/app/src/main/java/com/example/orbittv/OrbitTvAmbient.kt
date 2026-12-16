@@ -10,6 +10,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
@@ -72,10 +73,14 @@ internal class TvAmbientThumbnail(
     }
 }
 
+// Mutually exclusive experiment flags. No default change without Sean's approval.
+internal enum class AuroraExperiment { OFF, CACHED_TINT, HALF_SIZE, TWO_STOP }
+
 /** Low-resolution, immutable light masks are stretched and colored by the hardware Canvas. */
 internal class TvAmbientRenderer(
     context: Context? = null,
     thumbnail: Boolean = false,
+    private val experiment: AuroraExperiment = AuroraExperiment.OFF,
     onReady: (() -> Unit)? = null,
 ) {
     private val vivid = lazy(LazyThreadSafetyMode.NONE) { TvVividBackdrop(context, thumbnail, onReady) }
@@ -93,6 +98,8 @@ internal class TvAmbientRenderer(
         var gradient: Shader? = null
         var first: PorterDuffColorFilter? = null
         var second: PorterDuffColorFilter? = null
+        var baked: Bitmap? = null
+        var radial: RadialGradient? = null
         var lens: ColorMatrixColorFilter? = null
         var keyTone = 0
         var returnTone = 0
@@ -156,14 +163,12 @@ internal class TvAmbientRenderer(
                     w * .97f, h * .65f, -42f + curl * 4f, secondLight, 232f * strength)
                 light(canvas, aurora, w * (.52f + curl * .041f), h * (.91f + drift * .056f),
                     w * 1.22f, h * .51f, -26f, firstLight, 184f * strength)
-                val lensPalette = current.lens ?: buildColloidLight(current.keyTone, current.returnTone)
-                    .also { current.lens = it }
-                light(canvas, colloid, w * (.91f + .017f * curl), h * (.76f + .026f * drift),
-                    w * .30f, h * .32f, -24f, lensPalette, 171f * strength)
-                light(canvas, colloid, w * (.08f - .024f * drift), h * (.70f + .023f * curl),
-                    w * .16f, h * .18f, -31f, lensPalette, 126f * strength)
-                light(canvas, colloid, w * (.69f - .025f * curl), h * (.16f + .024f * drift),
-                    w * .13f, h * .16f, -36f, lensPalette, 134f * strength)
+                lens(canvas, w * (.91f + .017f * curl), h * (.76f + .026f * drift),
+                    w * .30f, h * .32f, -24f, 171f * strength)
+                lens(canvas, w * (.08f - .024f * drift), h * (.70f + .023f * curl),
+                    w * .16f, h * .18f, -31f, 126f * strength)
+                lens(canvas, w * (.69f - .025f * curl), h * (.16f + .024f * drift),
+                    w * .13f, h * .16f, -36f, 134f * strength)
             }
             TvAmbientStyle.CLOUD_DRIFT -> {
                 light(canvas, cloud, w * (.28f + .11f * sin(time * .58).toFloat()),
@@ -229,6 +234,8 @@ internal class TvAmbientRenderer(
         slot.start = gradientColors[0]
         slot.middle = gradientColors[1]
         slot.end = gradientColors[2]
+        slot.baked = null
+        slot.radial = null
         slot.width = width
         slot.height = height
         slot.base = base
@@ -273,6 +280,41 @@ internal class TvAmbientRenderer(
         return ColorMatrixColorFilter(colloidMatrix)
     }
 
+    private fun lens(canvas: Canvas, x: Float, y: Float, width: Float, height: Float,
+                     rotation: Float, alpha: Float) {
+        if (experiment == AuroraExperiment.TWO_STOP) {
+            if (alpha < 1f) return
+            // The original field has no literal stops. Approximate its light with a fading ellipse.
+            val shader = current.radial ?: RadialGradient(0f, 0f, 1f,
+                blendARGB(current.keyTone, current.returnTone, .5f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                .also { current.radial = it }
+            lensPaint.shader = shader
+            lensPaint.alpha = alpha.roundToInt().coerceIn(0, 255)
+            val saved = canvas.save()
+            canvas.translate(x, y)
+            canvas.rotate(rotation)
+            canvas.scale(width * .5f, height * .41f)
+            canvas.drawCircle(0f, 0f, 1f, lensPaint)
+            canvas.restoreToCount(saved)
+            return
+        }
+        val filter = current.lens ?: buildColloidLight(current.keyTone, current.returnTone)
+            .also { current.lens = it }
+        if (experiment == AuroraExperiment.CACHED_TINT) {
+            // All three placements use the same source. Keep transforms and opacity live.
+            val tinted = current.baked ?: Bitmap.createBitmap(colloid.width, colloid.height,
+                Bitmap.Config.ARGB_8888).also {
+                val tint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter }
+                Canvas(it).drawBitmap(colloid, null, RectF(0f, 0f, it.width.toFloat(), it.height.toFloat()), tint)
+                current.baked = it
+            }
+            light(canvas, tinted, x, y, width, height, rotation, null, alpha)
+        } else {
+            val mask = if (experiment == AuroraExperiment.HALF_SIZE) smallColloid else colloid
+            light(canvas, mask, x, y, width, height, rotation, filter, alpha)
+        }
+    }
+
     private fun light(canvas: Canvas, mask: Bitmap, x: Float, y: Float, width: Float, height: Float,
                       rotation: Float, filter: ColorFilter?, alpha: Float) {
         if (alpha < 1f) return
@@ -311,8 +353,11 @@ internal class TvAmbientRenderer(
                     .29 * gaussian((distance - spread * 1.17) / .102))
             }
         }
-        val colloid by lazy(LazyThreadSafetyMode.NONE) {
-            bitmap(112, 80) { x, y ->
+        val colloid by lazy(LazyThreadSafetyMode.NONE) { makeColloid(112, 80) }
+        val smallColloid by lazy(LazyThreadSafetyMode.NONE) { makeColloid(56, 40) }
+
+        private fun makeColloid(width: Int, height: Int) =
+            bitmap(width, height) { x, y ->
                 val fold = .25 * sin(x * 2.65) - .10 * x
                 val curve = (y - fold) / (.82 - .15 * x)
                 val radius = hypot(x, curve)
@@ -330,7 +375,6 @@ internal class TvAmbientRenderer(
                     byte(weight), byte(key / weight), byte(reflection / weight), 0
                 )
             }
-        }
 
         private fun smooth(t: Double): Double {
             val u = t.coerceIn(0.0, 1.0)

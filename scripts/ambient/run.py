@@ -40,6 +40,9 @@ def run(folder, platform, baseline):
     tv = platform == 'fire-tv'
     prepare(project / 'app', tv)
     tests = ['--tests', '*.AmbientHarness']
+    if tv and os.environ.get('ORBIT_AURORA_DIR'):
+        shutil.copy(here / 'AuroraHarness.kt', project / 'app/src/test/java' / package)
+        tests += ['--tests', '*.AuroraHarness']
     if tv and os.environ.get('ORBIT_BACKDROP_COST') == '1':
         shutil.copy(here / 'BackdropHarness.kt', project / 'app/src/test/java' / package)
         tests += ['--tests', '*.BackdropHarness']
