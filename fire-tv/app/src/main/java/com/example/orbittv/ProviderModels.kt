@@ -111,7 +111,10 @@ private val sequelSuffix = Regex("""\b(?:part|chapter|episode|volume) (?:\d+|[iv
 private val yearNumber = Regex("""\b(?:19|20)\d{2}\b""")
 private val releaseTag = Regex("""\b(?:480p|576p|720p|1080[pi]|1440p|2160p|4k|web[- ]?dl|webrip|blu[- ]?ray|bdrip|remux|x26[45]|h26[45]|hevc|hdr10)\b""", RegexOption.IGNORE_CASE)
 // Only interpret extra tags after the requested title. "Web" can be part of "Madame Web".
-private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)"""
+private const val dtsHdMa = """\bdts hd ma (?:[12] 0|[2567] 1)\b"""
+private val dtsHdMaTag = Regex(dtsHdMa)
+private const val audioLabel = """(?:$dtsHdMa|atmos|(?:[1-9]|1[0-6])ch)"""
+private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|$audioLabel|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)"""
 private val movieTags = Regex("""$movieTag(?:\s+$movieTag)*""")
 
 private val firstMovieTag = Regex("""^$movieTag """)
@@ -119,6 +122,15 @@ private val firstMovieTag = Regex("""^$movieTag """)
 private val technicalTokens = Regex("""\b(?:$movieTag|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )(?<!\bpt )vi)\b""")
 private val sequelNumber = Regex("""\b(?:part|chapter|volume|episode|(?:part|pt ?|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b""")
 private fun numberedSuffix(suffix: String) = sequelNumber.containsMatchIn(technicalTokens.replace(suffix, " "))
+
+// playMatch checks the parsed title. Also check words hidden by a year or release tag.
+private fun hasDtsLeftovers(spaced: String, title: String): Boolean {
+    val normalized = lookupTitle(spaced.replace(imdbPattern, ""))
+    if (!dtsHdMaTag.containsMatchIn(normalized)) return false
+    val tail = normalized.removePrefix(lookupTitle(title))
+    val words = technicalTokens.replace(tail, " ")
+    return !sequelNumber.containsMatchIn(words) && yearNumber.replace(words, " ").isNotBlank()
+}
 
 internal fun movieSequel(filename: String, title: String): Boolean {
     val name = lookupTitle(spacedFileName(cleanName(filename)))
@@ -195,6 +207,7 @@ internal data class TitleIdentity(
             val name = (if (year != null) head.take(year.range.first) else head)
                 .replace(imdbPattern, "").trim(' ', '(', ')', '[', ']', '-', '·')
             if (name.isBlank() && imdb == null) return null
+            if (episode == null && hasDtsLeftovers(spaced, name)) return null
             return TitleIdentity(name.ifBlank { imdb.orEmpty() }, parsedYear,
                 episode?.groupValues?.get(1)?.toInt(), episode?.groupValues?.get(2)?.toInt(), imdb, conflict,
                 episode == null && movieSequel(spaced, name))

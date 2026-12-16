@@ -169,7 +169,10 @@ def torbox_candidates(request, cache):
     return [(key, item, 'TorBox') for key, item in pairs[:30]]
 
 
-MOVIE_TAG = re.compile(r'(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)')
+STANDALONE_AUDIO = re.compile(r'(?:atmos|(?:[1-9]|1[0-6])ch)')
+DTS_HD_MA = re.compile(r'\bdts hd ma (?:[12] 0|[2567] 1)\b')
+AUDIO_LABEL = '(?:' + DTS_HD_MA.pattern + '|' + STANDALONE_AUDIO.pattern + ')'
+MOVIE_TAG = re.compile(r'(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|' + AUDIO_LABEL + r'|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)(?= |$)')
 # VI can be a language tag, except at the start of the suffix or after Pt.
 TECHNICAL_TOKENS = re.compile(r'\b(?:' + MOVIE_TAG.pattern + r'|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )(?<!\bpt )vi)\b')
 
@@ -189,8 +192,16 @@ def playback_file_filter(request, season, episode):
               if isinstance(t, str) and title_words(t)]
     marker = re.compile(r'\b(?:s(\d{1,3}) *e(\d{1,4})|(\d{1,3})x(\d{1,4}))\b')
 
-    def release_tag(words):
-        return any(MOVIE_TAG.fullmatch(' '.join(words[:n])) for n in range(1, min(len(words), 3) + 1))
+    def release_tag(words, review=False):
+        suffix = ' '.join(words)
+        tag = MOVIE_TAG.match(suffix)
+        if not tag:
+            return False
+        if STANDALONE_AUDIO.fullmatch(tag.group()) or (not episode and DTS_HD_MA.search(suffix)):
+            # A label can also start a longer title. Only allow metadata or a manual choice.
+            return not episode and (review or all(re.fullmatch(r'(?:18|19|20)\d\d', token)
+                                                  for token in TECHNICAL_TOKENS.sub(' ', suffix).split()))
+        return True
 
     def folder_score(words, title):
         if words[:len(title)] != title:
@@ -264,10 +275,11 @@ def playback_file_filter(request, season, episode):
             leading_year = bool(dates and rest[0] == dates[0])
             if leading_year:
                 rest = rest[1:]
-            if rest and (not release_tag(rest) or leading_year and re.search(
+            review = not episode and movie_sequel(name, request)
+            if rest and (not release_tag(rest, review) or leading_year and re.search(
                     r'\b(?:part|chapter|volume|episode) (?:\d+|[ivxlcdm]+)\b', ' '.join(rest))):
                 continue
-            if not episode and movie_sequel(name, request):
+            if review:
                 return 1
             if identified:
                 return 4
