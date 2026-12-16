@@ -255,7 +255,22 @@ app.whenReady().then(async()=>{
   const customSource=require('./source-credentials.cjs')({folder:app.getPath('userData'),safeStorage});
   const orion=require('./orion-credentials.cjs')({folder:app.getPath('userData')});
   const videoResolver=require('./connector-video.cjs');
-  const torrentPlayer=require('./torrent-player.cjs')({app,mpv,win,torbox,orion,customSource,
+  // The in-player source menu requires a running stream. Use the desktop chooser before signing.
+  async function pickFile(files){
+   const labels=files.map((name,index)=>String(index+1)+'. '+(/https?:|token\s*=/i.test(name)?'Video':
+    String(name).replace(/[\x00-\x1f&]/g,' ').slice(-120)));
+   // Keep long packs usable on small displays.
+   for(let offset=0;offset<labels.length;offset+=5){
+    const page=labels.slice(offset,offset+5);
+    const more=offset+page.length<labels.length;
+    const {response}=await dialog.showMessageBox(win,{title:'Choose a file',message:'Choose a file',
+     buttons:['Cancel',...page,...(more?['More files']:[])],defaultId:0,cancelId:0,noLink:true});
+    if(response<=0)return -1;
+    if(response<=page.length)return offset+response-1;
+   }
+   return -1;
+  }
+  const torrentPlayer=require('./torrent-player.cjs')({app,mpv,win,torbox,orion,customSource,pickFile,
    quality:process.platform==='linux'?{
     maximum:()=>mpvSettings.get().sourceQualityMaximum,
     owned:(lookup,token,signal)=>videoResolver.resolveOwnedTitle(lookup,token,fetch,signal,
@@ -393,7 +408,11 @@ app.whenReady().then(async()=>{
      if(!Number.isInteger(season)||!Number.isInteger(episode)||season<0||season>500||episode<0||episode>5000)throw Error('Invalid episode.');
      if(item.type==='tv'&&(!season||!episode))throw Error('Select a season and episode.');
      const offerKey=downloadKey(item.id,season,episode);downloadOffers.delete(offerKey);
-     try{return await torrentPlayer.play({title:item.series||item.title,originalTitle:item.originalTitle,year:item.year,season,episode,imdbId:item.imdbId,...watchOptions(fromDesktopTitle(item,season,episode),Number(args.position)||0),accent:args.themeAccent,nextEpisode:args.nextEpisode,episodes:args.episodes});}
+     const key=value=>String(value).normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').match(/[\p{L}\p{N}]+/gu)?.join(' ');
+     const name=key(item.series||item.title);
+     const years=new Set([...catalogueTitles(),...catalog.list(),item].filter(row=>row.type===item.type&&
+      key(row.series||row.title)===name&&row.year).map(row=>Number(row.year)));
+     try{return await torrentPlayer.play({multipleYears:years.size>1,title:item.series||item.title,originalTitle:item.originalTitle,year:item.year,season,episode,imdbId:item.imdbId,...watchOptions(fromDesktopTitle(item,season,episode),Number(args.position)||0),accent:args.themeAccent,nextEpisode:args.nextEpisode,episodes:args.episodes});}
      catch(error){if(error.message==='No matching cached TorBox release was found for this title or episode.')downloadOffers.set(offerKey,Date.now()+15*60000);throw error;}
     }
     case 'norbits-search':{

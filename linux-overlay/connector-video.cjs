@@ -7,7 +7,7 @@ const {spawn, execFile} = require('node:child_process');
 const {once} = require('node:events');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {promisify} = require('node:util');
-const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch} = require('./connector-video-match.cjs');
+const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch,yearlessChoice} = require('./connector-video-match.cjs');
 const {configuredSourceOffers,exactSourceCandidates} = require('./connector-source-offers.cjs');
 const {resolutionTag,height} = require('./source-quality.cjs');
 
@@ -125,7 +125,8 @@ function ownedVideos(item,kind) {
     const name=[cleanPath(file.name),cleanPath(file.short_name),full].find(value=>videoFile.test(value));
     if (!name) continue;
     const filename=full && full.split(/[\\/]/).at(-1)===name?full:name;
-    files.set(file.id,{reference:{kind,torrentId:item.id,fileId:file.id},filename});
+    files.set(file.id,{reference:{kind,torrentId:item.id,fileId:file.id},filename,
+      bytes:Number.isSafeInteger(file.size)?file.size:undefined,mediaType:file.media_type});
   }
   return [...files.values()];
 }
@@ -313,14 +314,15 @@ async function resolveOwnedFile(reference,token,fetchImpl,signal) {
   return signOwnedFile(reference,token,fetchImpl,signal);
 }
 
-function titleFiles(item,kind,lookup,includeQuality) {
+function titleFiles(item,kind,lookup,includeQuality,token) {
   const collection=typeof item?.name==='string'?item.name.slice(0,500):'';
   const files=ownedVideos(item,kind);
-  return files.flatMap(({reference,filename})=>{
+  return files.flatMap(({reference,filename,bytes,mediaType})=>{
+    if (['movie','tv'].includes(mediaType) && mediaType!==(lookup.episode===undefined?'movie':'tv')) return [];
     const confidence=torBoxPlaybackMatch(filename,collection,lookup,files.length===1);
     if(!confidence)return [];
     const edition=torBoxPlaybackEdition(filename,collection,lookup);
-    return [{reference,confidence,edition,...(includeQuality?{quality:resolutionTag(filename)}:{})}];
+    return [{reference,confidence,edition,bytes,mediaType,...(includeQuality?{quality:resolutionTag(filename),filename:searchResultName(filename,token)}:{})}];
   });
 }
 
@@ -328,7 +330,7 @@ async function readQualityFiles(torrentId,value,token,fetchImpl,signal) {
   const lookup=playbackLookup(value);
   if(!lookup||!safeId(torrentId))throw new RelayFailure('source');
   const item=await readLibrary('torrent',{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
-  const matches=titleFiles(item,'torrent',lookup,true);
+  const matches=titleFiles(item,'torrent',lookup,true,token);
   if(!matches.length&&ownedVideos(item,'torrent').length)throw new RelayFailure('not-found');
   return matches;
 }
@@ -362,7 +364,7 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
       const items=await requestPage(kind,page);
       if (!Array.isArray(items)) throw new RelayFailure('source');
       for (const item of items.slice(0,limit)) {
-        for (const candidate of titleFiles(item,kind,lookup,quality)) {
+        for (const candidate of titleFiles(item,kind,lookup,quality,token)) {
           const {reference,confidence}=candidate;
           exactMatch ||= confidence===3;
           const key=[kind,reference.torrentId,reference.fileId].join(':');
@@ -385,19 +387,23 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
     }
     throw new RelayFailure(sections.every(result=>result.status==='fulfilled' && result.value===true)?'not-found':'source');
   }
-  const best=ranked[0];
+  let best=ranked[0];
   if(quality){
     const sameTitle=ranked.filter(candidate=>candidate.confidence===best.confidence);
-    if(sameTitle.some(candidate=>candidate.edition!==best.edition))throw new RelayFailure('ambiguous');
+
     // Keep the file array and retain partial scan knowledge for the quality coordinator.
     if(!sections.every(result=>result.status==='fulfilled' && result.value===true))
       Object.defineProperty(sameTitle,'incomplete',{value:true});
     return sameTitle.sort((a,b)=>height(b.quality)-height(a.quality));
   }
+  if (best.confidence===1) {
+    best=yearlessChoice(ranked,lookup,sections.every(result=>result.status==='fulfilled' && result.value===true));
+    if(!best)throw new RelayFailure('ambiguous','choose-file');
+  }
   if (ranked.some(candidate=>candidate.confidence===best.confidence && candidate.edition!==best.edition)) {
     throw new RelayFailure('ambiguous');
   }
-  for (const candidate of ranked.filter(candidate=>candidate.edition===best.edition).slice(0,4)) {
+  for (const candidate of best.confidence===1?[best]:ranked.filter(candidate=>candidate.confidence===best.confidence && candidate.edition===best.edition).slice(0,4)) {
     try {
       return {reference:candidate.reference,source:await signOwnedFile(candidate.reference,token,fetchImpl,requestSignal)};
     } catch (error) {

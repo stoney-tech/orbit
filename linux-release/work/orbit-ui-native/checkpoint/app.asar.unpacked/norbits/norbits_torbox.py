@@ -64,7 +64,13 @@ class NoMatchingFile(RuntimeError):
     pass
 
 
-def resolve(token, batch, episode=None, cache=None, *, file_matches=None):
+def sign_file(token, key, item, source, torrent_id, selected):
+    url=api(token,'requestdl',query={'token':token,'torrent_id':torrent_id,'file_id':selected['id']})
+    address=urlsplit(url) if isinstance(url,str) else None
+    if address and address.scheme=='https' and address.hostname and not address.username and not address.password:
+        return key,item,source,url
+
+def resolve(token, batch, episode=None, cache=None, *, file_matches=None, deferred=None):
     hashes=[key.removeprefix('urn:btih:') for key,_,_ in batch]
     cached=cached_hashes(token,hashes,cache)
     pending=False
@@ -82,18 +88,21 @@ def resolve(token, batch, episode=None, cache=None, *, file_matches=None):
                 continue
             files=[f for f in torrent.get('files',[]) if isinstance(f,dict) and str(f.get('name') or f.get('short_name') or '').lower().endswith(VIDEO) and f.get('id') is not None]
             if file_matches is not None:
-                verified = [f for f in files if file_matches(f, torrent.get('name'), len(files) == 1)]
-                mismatched |= bool(files and not verified)
-                files = verified
+                scored = [(file_matches(f, torrent.get('name'), len(files) == 1), f) for f in files]
+                best = max((score for score, _ in scored), default=0)
+                mismatched |= bool(files and not best)
+                files = [f for score, f in scored if score and score == best]
+                if deferred is not None and best == 1:
+                    for f in files:
+                        deferred[(torrent_id, f['id'])] = (key, item, source, torrent_id, f)
+                    continue
             elif episode:
                 pattern=re.compile(r'(?i)(?<!\d)s0*%de0*%d(?!\d)|(?<!\d)0*%dx0*%d(?!\d)'%(episode[0],episode[1],episode[0],episode[1]))
                 files=[f for f in files if pattern.search(str(f.get('name') or f.get('short_name') or ''))]
             if not files:continue
             selected=max(files,key=lambda f:int(f.get('size') or 0))
-            url=api(token,'requestdl',query={'token':token,'torrent_id':torrent_id,'file_id':selected['id']})
-            address=urlsplit(url) if isinstance(url,str) else None
-            if address and address.scheme=='https' and address.hostname and not address.username and not address.password:
-                return key,item,source,url
+            result = sign_file(token, key, item, source, torrent_id, selected)
+            if result: return result
         except HTTPError as error:
             error.close()
             if error.code in (401, 403):

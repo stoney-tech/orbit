@@ -7,7 +7,7 @@ const {spawn, execFile} = require('node:child_process');
 const {once} = require('node:events');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {promisify} = require('node:util');
-const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch} = require('./connector-video-match.cjs');
+const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch,yearlessChoice} = require('./connector-video-match.cjs');
 const {configuredSourceOffers,exactSourceCandidates} = require('./connector-source-offers.cjs');
 
 const run = promisify(execFile);
@@ -120,7 +120,8 @@ function ownedVideos(item,kind) {
     const name=[cleanPath(file.name),cleanPath(file.short_name),full].find(value=>videoFile.test(value));
     if (!name) continue;
     const filename=full && full.split(/[\\/]/).at(-1)===name?full:name;
-    files.set(file.id,{reference:{kind,torrentId:item.id,fileId:file.id},filename});
+    files.set(file.id,{reference:{kind,torrentId:item.id,fileId:file.id},filename,
+      bytes:Number.isSafeInteger(file.size)?file.size:undefined,mediaType:file.media_type});
   }
   return [...files.values()];
 }
@@ -317,13 +318,14 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal) {
       for (const item of items.slice(0,limit)) {
         const collection=typeof item?.name==='string'?item.name.slice(0,500):'';
         const files=ownedVideos(item,kind);
-        for (const {reference,filename} of files) {
+        for (const {reference,filename,bytes,mediaType} of files) {
+          if (['movie','tv'].includes(mediaType) && mediaType!==(lookup.episode===undefined?'movie':'tv')) continue;
           const confidence=torBoxPlaybackMatch(filename,collection,lookup,files.length===1);
           if (!confidence) continue;
           exactMatch ||= confidence===3;
           const edition=torBoxPlaybackEdition(filename,collection,lookup);
           const key=[kind,reference.torrentId,reference.fileId].join(':');
-          candidates.set(key,{reference,confidence,edition});
+          candidates.set(key,{reference,confidence,edition,filename,bytes,mediaType});
         }
       }
       if (items.length<limit) return true;
@@ -342,11 +344,15 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal) {
     }
     throw new RelayFailure(sections.every(result=>result.status==='fulfilled' && result.value===true)?'not-found':'source');
   }
-  const best=ranked[0];
+  let best=ranked[0];
+  if (best.confidence===1) {
+    best=yearlessChoice(ranked,lookup,sections.every(result=>result.status==='fulfilled' && result.value===true));
+    if(!best)throw new RelayFailure('ambiguous','choose-file');
+  }
   if (ranked.some(candidate=>candidate.confidence===best.confidence && candidate.edition!==best.edition)) {
     throw new RelayFailure('ambiguous');
   }
-  for (const candidate of ranked.filter(candidate=>candidate.edition===best.edition).slice(0,4)) {
+  for (const candidate of best.confidence===1?[best]:ranked.filter(candidate=>candidate.confidence===best.confidence && candidate.edition===best.edition).slice(0,4)) {
     try {
       return {reference:candidate.reference,source:await signOwnedFile(candidate.reference,token,fetchImpl,requestSignal)};
     } catch (error) {
