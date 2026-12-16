@@ -7,20 +7,40 @@ class ProbeError extends Error {}
 
 function downloadUrl(value, key) {
   if (typeof value !== 'string' || value.length > 4096 || /[\x00-\x20]/.test(value)) throw new ProbeError('Invalid download response');
+  // WHATWG parsing folds Unicode and drops empty userinfo. Validate the raw authority first.
+  if (!/^https:\/\/[a-z0-9.-]+(?::443)?(?:[/?#]|$)/i.test(value))
+    throw new ProbeError('Untrusted download destination');
+  const bytes = Buffer.from(key);
+  const secrets = [key, key.slice(0, 6), key.slice(-6), bytes.toString('base64').replace(/=+$/, ''),
+    bytes.toString('base64url'), bytes.toString('hex')].map(part => part.toLowerCase());
+  const leaksKey = text => secrets.some(secret => text.toLowerCase().includes(secret));
   // Check before URL normalization, including nested percent escapes.
   let decoded = value;
   for (let depth = 0; ; depth++) {
-    if (decoded.includes(key)) throw new ProbeError('Account key in download URL. Request blocked');
+    if (leaksKey(decoded)) throw new ProbeError('Account key in download URL. Request blocked');
     if (!/%[0-9a-f]{2}/i.test(decoded)) break;
     if (depth === 4) throw new ProbeError('Excessive URL encoding');
     decoded = decoded.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
   }
   const url = URL.parse(value);
-  if (!url || url.href.includes(key) || url.protocol !== 'https:' || url.port || url.username || url.password || url.hash ||
-      url.hostname === 'api.torbox.app' || !(url.hostname.endsWith('.torbox.app') || cdn.test(url.hostname))) {
+  if (!url || leaksKey(url.href) || url.protocol !== 'https:' || url.port || url.username || url.password || url.hash ||
+      /(?:^|\.)api\.torbox\.app$/.test(url.hostname) || !(url.hostname.endsWith('.torbox.app') || cdn.test(url.hostname))) {
     throw new ProbeError('Untrusted download destination');
   }
   return url;
+}
+
+// Discard upstream messages, stacks and causes, including JSON.parse input excerpts.
+// Never propagate the original exception, even when it is immutable.
+function safeFailure(error, message) {
+  if (error instanceof Error) {
+    try {
+      error.message = message;
+      error.stack = message;
+      delete error.cause;
+    } catch { /* The replacement below has no reference to the original. */ }
+  }
+  return new ProbeError(message);
 }
 
 async function boundedBody(response, limit) {
@@ -56,8 +76,10 @@ export async function probe(args, key, {fetchImpl = fetch, log = console.log, ti
       if (response.status >= 300 && response.status < 400) throw new ProbeError('Redirect blocked');
       return await inspect(response);
     } catch (error) {
-      if (controller.signal.aborted) throw new ProbeError('Request timed out');
-      throw error;
+      if (controller.signal.aborted) throw safeFailure(error, 'Request timed out');
+      if (error instanceof ProbeError) throw error;
+      const stage = options.headers.Authorization ? 'API' : options.method === 'HEAD' ? 'HEAD' : 'Range';
+      throw safeFailure(error, stage + ' request failed');
     } finally {
       clearTimeout(timer);
       controller.abort();
@@ -69,7 +91,13 @@ export async function probe(args, key, {fetchImpl = fetch, log = console.log, ti
     api.search = new URLSearchParams({torrent_id:torrentId, file_id:fileId, redirect:'false'});
     const url = await request(api, {headers:{Authorization:'Bearer ' + key}}, async response => {
       if (!response.ok) throw new ProbeError('requestdl HTTP ' + response.status);
-      const reply = JSON.parse((await boundedBody(response, 64 * 1024)).toString());
+      const body = await boundedBody(response, 64 * 1024);
+      let reply;
+      try {
+        reply = JSON.parse(body.toString());
+      } catch (error) {
+        throw safeFailure(error, 'Invalid API JSON');
+      }
       if (reply?.success === false) throw new ProbeError('Download request rejected');
       return downloadUrl(reply?.data, key);
     });

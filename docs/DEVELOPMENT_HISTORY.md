@@ -28,7 +28,7 @@ File under test:
 | 6. Safari | BLOCKED | no Safari available; codecs are Safari-compatible |
 
 ### 1. requestdl
-`GET api.torbox.app/v1/api/torrents/requestdl?torrent_id=…&file_id=0&redirect=false` (key in `token`, server-side) returned 200 with one CDN URL.
+The historical server-side request to `/torrents/requestdl` returned HTTP 200 with one CDN URL. The current probe sends the key only in the API request’s `Authorization: Bearer` header. Bearer authentication has only been tested with mocks and remains unverified against real TorBox.
 
 ### 2. URL hygiene and tamper tests
 The CDN returned a file-specific path under `/dld/` with a credential in the query string. The full URL is omitted.
@@ -102,13 +102,13 @@ Account: `/user/me` reports `plan: 1`, which looks like Essential. Neither the A
 ### What TorBox's official docs say (quoted)
 - **api-docs.torbox.app/docs/authentication:**
   - "The key gives full access to your account, so keep it out of source control and client-side code."
-  - "The download link endpoints (`/torrents/requestdl`, `/usenet/requestdl`, `/webdl/requestdl` and their `/batch` variants) take the key as the `token` query parameter".
+  - **Current probe policy** (separate from the historical documentation) — use server-side Bearer authentication for `requestdl`. Real TorBox support for this method is unverified.
   - "With `redirect=true` this URL works as a permalink that redirects to the CDN link. To invalidate such permalinks, reset your API key or delete the item from your dashboard."
   - TorBox warns that download links carrying the credential should be protected like the account key.
   - OAuth: "The access token you receive is the user's API key: there is no refresh token and it does not expire."
 - **api-docs.torbox.app/operations/request_torrent_download_link:**
   - "This endpoint opens the link for 3 hours for downloads. … The 1 hour time limit is simply for starting downloads."
-  - Parameters: `token` ("Your API Key"), `torrent_id`, `file_id`, `zip_link`, `user_ip` ("The user's IP to determine the closest CDN"), `redirect`, `append_name`.
+  - The probe sends only `torrent_id`, `file_id` and `redirect` as request parameters.
   - Responses include `307`.
   - There is no scoped, short-lived or public-link parameter.
 - **support.torbox.app/en/articles/15315517:** "TorBox download links are valid for 3 hours." An expired link "returns an invalid presigned token error".
@@ -141,11 +141,11 @@ Account: `/user/me` reports `plan: 1`, which looks like Essential. Neither the A
 Notes:
 - T3 is reachable on this plan: ListBuckets 200 (`torbox`), 123 top-level prefixes, and the Sintel object is found by matching size.
 - The `/dld/<36>` path id is not the account Auth ID.
-- The scope tests from the first checkpoint still apply: the path id is file-specific (altered → 400) and an altered token gives 401. Because every key-free variant failed at authorization, the CORS, range, identity and seek checks were not repeated. They already PASSED on the key-bearing `/dld/` URL earlier today.
+- The earlier scope tests found that altering the file-specific path ID returned 400 and altering the credential returned 401. The key-free variants failed authorization, so the earlier range and seek results apply only to the historical credential-bearing link. The current probe blocks such links before contacting the CDN.
 
 ### Conclusion
 - None of the tested options on this account let a browser fetch the file directly without access to the account credential.
-- All tested `requestdl` links embedded the key.
+- All historically tested `requestdl` links embedded the key. The current Bearer-header probe has not been tested against real TorBox. The earlier results do not establish whether Bearer works or what links it returns.
 - T3 rejects presigned URLs.
 - WebDAV uses the key or the password as Basic auth, per the support article.
 - OAuth tokens are the key itself.

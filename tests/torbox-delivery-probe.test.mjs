@@ -4,7 +4,8 @@ import {spawnSync} from 'node:child_process';
 import test from 'node:test';
 import {probe} from '../scripts/torbox-delivery-probe.mjs';
 
-const key = randomUUID();
+// Exercise distinct standard and URL-safe alphabets, including padding.
+const key = randomUUID() + '~~~abcd';
 const link = 'https://fixture.tb-cdn.io/dld/file?signature=private-fixture';
 const args = ['12', '3'];
 const reply = (data = link) => Response.json({success:true, data});
@@ -63,6 +64,77 @@ test('blocks returned account credentials even through repeated percent encoding
     assert.equal(calls.length, 1);
   }
 });
+
+const bytes = Buffer.from(key);
+for (const [form, secret] of [
+  ['Base64', bytes.toString('base64')],
+  ['unpadded Base64', bytes.toString('base64').replace(/=+$/, '')],
+  ['Base64URL', bytes.toString('base64url')],
+  ['hex', bytes.toString('hex')],
+  ['uppercase hex', bytes.toString('hex').toUpperCase()],
+  ['first six', key.slice(0, 6)],
+  ['last six', key.slice(-6)],
+]) {
+  test('blocks ' + form + ' before forwarding any request', async () => {
+    for (const value of [secret, encodeURIComponent(encodeURIComponent(secret))]) {
+      const {code, calls, output} = await run(() => reply(link + '&value=' + value));
+      assert.equal(code, 1);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url.hostname, 'api.torbox.app');
+      assert.ok(!output.includes(secret));
+    }
+  });
+}
+
+for (const [stage, at] of [['API', 0], ['Range', 2]]) {
+  test(stage + ' network exception is scrubbed before propagation', async () => {
+    const failure = new Error(key + link, {cause:new Error(key)});
+    const {code, calls, output} = await run(i => {
+      if (i === at) throw failure;
+    });
+    assert.equal(code, 1);
+    assert.equal(calls.length, at + 1);
+    assert.ok(output.endsWith(stage + ' request failed'));
+    assert.ok(!failure.message.includes(key) && !failure.stack.includes(key) && !failure.cause);
+  });
+}
+
+test('malformed API JSON cannot retain the parser input excerpt', async () => {
+  const parse = JSON.parse;
+  let caught;
+  const malformed = '!' + key;
+  JSON.parse = function (input, ...rest) {
+    try { return parse(input, ...rest); }
+    catch (error) {
+      if (input === malformed) caught = error;
+      throw error;
+    }
+  };
+  try {
+    const {code, calls, output} = await run(() => new Response(malformed));
+    assert.equal(code, 1);
+    assert.equal(calls.length, 1);
+    assert.equal(output, 'Invalid API JSON');
+    assert.ok(caught instanceof SyntaxError && caught.message === output && caught.stack === output);
+  } finally {
+    JSON.parse = parse;
+  }
+});
+
+for (const [kind, host] of [
+  ['API subdomain', 'x.api.torbox.app'],
+  ['nested API subdomain', 'a.b.api.torbox.app'],
+  ['fullwidth host', 'ｆixture.tb-cdn.io'],
+  ['Unicode separator', 'fixture。tb-cdn.io'],
+  ['encoded fullwidth host', '%EF%BD%86ixture.tb-cdn.io'],
+  ['empty userinfo', '@fixture.tb-cdn.io'],
+]) {
+  test('blocks ' + kind + ' before contacting a download host', async () => {
+    const {code, calls} = await run(() => reply('https://' + host + '/file'));
+    assert.equal(code, 1);
+    assert.equal(calls.length, 1);
+  });
+}
 
 test('rejects untrusted destinations before any CDN request', async () => {
   for (const url of ['https://tb-cdn.io.invalid/', 'https://nottorbox.app/', 'http://a.tb-cdn.io/',

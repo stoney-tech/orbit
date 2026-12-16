@@ -51,3 +51,4 @@ T3 accepted header signing and rejected the tested presigned URLs.
 5. Ask TorBox whether a short-lived, file-scoped delivery option is available.
 6. Verify seeking, sound and picture in Safari and Chrome using authorized media.
    Run the optional probe only on a trusted server with private output and an existing completed file.
+   The probe sends the key only in the API request’s `Authorization: Bearer` header. Bearer auth has only been tested with mocks and has not been verified against real TorBox.
