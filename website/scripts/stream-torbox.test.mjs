@@ -64,7 +64,7 @@ test('TorBox routes resolve only completed files owned by the authenticated prof
   {id:0,name:'Duplicate.mp4'},
   {id:1,name:'Metadata.txt'},
   {id:2,name:'Bad.mp4',infected:true},
-  {id:6,name:'Fresh.Series.S02E03.1080p.webm'},
+  {id:6,name:'Fresh.Series.2023.S02E03.1080p.webm'},
   {id:7,name:'Fresh Series (2023)/Season 2/Episode 4.mkv'},
  ]};
  const pending = {...owned,id:34,download_finished:false};
@@ -141,7 +141,7 @@ test('TorBox routes resolve only completed files owned by the authenticated prof
  const list = await call('GET','one');
  assert.equal(list.headers.get('cache-control'),'private, no-store');
  assert.deepEqual(await list.json(),{videos:[{torrentId:33,fileId:0,title:'Authorized episode.mp4'},
-  {torrentId:33,fileId:6,title:'Fresh.Series.S02E03.1080p.webm'},{torrentId:33,fileId:7,title:'Episode 4.mkv'}],nextOffset:null});
+  {torrentId:33,fileId:6,title:'Fresh.Series.2023.S02E03.1080p.webm'},{torrentId:33,fileId:7,title:'Episode 4.mkv'}],nextOffset:null});
  for (const [user,torrentId,fileId] of [['two',33,0],['one',34,0],['one',35,0],['one',33,2]]) {
   assert.equal((await call('POST',user,{torrentId,fileId})).status,404);
  }
@@ -180,8 +180,10 @@ test('TorBox routes resolve only completed files owned by the authenticated prof
  const find = (user,lookup) => call('POST',user,{action:'find',lookup});
  paginatedLibrary = true;
  assert.deepEqual(await (await find('one',{title:'Fresh Series',year:2023,season:2,episode:3})).json(),{
-  video:{torrentId:33,fileId:6,title:'Fresh.Series.S02E03.1080p.webm'},url:nextLink,
+  video:{torrentId:33,fileId:6,title:'Fresh.Series.2023.S02E03.1080p.webm'},url:nextLink,
  });
+ // A title-only lookup (no year to confirm the series) is held for review rather than auto-played.
+ assert.deepEqual(await (await find('one',{title:'Fresh Series',season:2,episode:3})).json(),{video:null,reason:'review'});
  paginatedLibrary = false;
  const streamRequestCount = requests.length;
  assert.deepEqual(await (await find('one',{title:'Fresh Series',year:2023,season:2,episode:4})).json(),{
@@ -291,8 +293,10 @@ test('Linux-style title matching distinguishes movies, editions, episodes and sa
  assert.equal(match('2001.A.Space.Odyssey.1968.mp4','',{title:'2001: A Space Odyssey',year:1968}),3);
  const episode = {title:'Fresh Series',year:2023,season:2,episode:3};
  assert.equal(match('Fresh.Series.2023.S02E03.1080p.webm','',episode),3);
- assert.equal(match('Fresh.Series.2x03.webm','',episode),3);
- assert.equal(match('S02E03.webm','Fresh.Series.S02',episode),2);
+ // Title-only episode names no longer count as exact: they need a year, provider ID or agreeing folder year.
+ assert.equal(match('Fresh.Series.2x03.webm','',episode),1);
+ assert.equal(match('S02E03.webm','Fresh.Series.S02',episode),1);
+ assert.equal(match('S02E03.webm','Fresh.Series.2023.S02',episode),2);
  assert.equal(match('S02E03.webm','Other.Series.S02',episode),0);
  assert.equal(match('Fresh.Series.S02E03E04.webm','',episode),0);
  assert.equal(match('Fresh.Series.S02E03.S02E04.webm','',episode),0);

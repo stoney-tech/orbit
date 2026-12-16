@@ -208,7 +208,9 @@ internal fun TitleIdentity.playMatch(other: TitleIdentity): PlayMatch? {
     if (year != null && other.year != null && year != other.year) return null
     val name = lookupTitle(title)
     if (name.isEmpty() || name != lookupTitle(other.title)) return null
-    return if (season != null || (year != null && other.year != null)) PlayMatch.VERIFIED else PlayMatch.POSSIBLE
+    // A title alone does not identify a work: same-name remakes and regional versions share it.
+    // Episodes and movies both need an agreeing year (a matching folder can supply it) or provider ID.
+    return if (year != null && other.year != null) PlayMatch.VERIFIED else PlayMatch.POSSIBLE
 }
 
 internal fun TorBoxFile.toMediaEntry(target: VideoIdentity? = null): MediaEntry {

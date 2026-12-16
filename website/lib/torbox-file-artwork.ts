@@ -13,7 +13,7 @@ export function torBoxArtworkMatch(filename:string,file:TorBoxFileDescription,re
   const aliases = [candidate.title,candidate.originalTitle];
   if (!aliases.some(title => typeof title === 'string' && titleRelevance(title,file.title) === 3)) continue;
   if (torBoxPlaybackMatch(filename,'',{title:candidate.title,originalTitle:candidate.originalTitle,
-   year:file.year,season:file.season,episode:file.episode}) < 3) continue;
+   year:file.year,season:file.season,episode:file.episode}) < (file.kind === 'tv' && file.year === undefined ? 1 : 3)) continue;
   matching.set(titleKey(candidate),candidate);
  }
  if (matching.size !== 1) return;

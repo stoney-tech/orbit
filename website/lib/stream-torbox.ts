@@ -1,7 +1,7 @@
 // Server-only provider operations. Never pass API tokens to the browser.
 import {boundedJson} from './http-json';
 import {formatTorBoxReference,torBoxId,torBoxKinds,type TorBoxKind,type TorBoxVideo} from './stream-torbox-ref';
-import {torBoxPlaybackEdition,torBoxPlaybackMatch,type StreamPlaybackLookup} from './stream-playback-lookup';
+import {torBoxAutoPlayConfidence,torBoxPlaybackEdition,torBoxPlaybackMatch,type StreamPlaybackLookup} from './stream-playback-lookup';
 
 const apiBase = 'https://api.torbox.app/v1/api/';
 export const torBoxPageSize = 25;
@@ -461,9 +461,13 @@ export async function findTorBoxPlayback(token:string,lookup:StreamPlaybackLooku
   if (ranked.some(candidate => candidate.confidence === best.confidence && candidate.edition !== best.edition)) {
     return {video:null,reason:'ambiguous' as const};
   }
+  // A title-only match can be a same-name remake or regional version. Hold it for review
+  // instead of playing it, and never fall back from a verified file to an unverified one.
+  if (best.confidence < torBoxAutoPlayConfidence) return {video:null,reason:'review' as const};
   const playbackSignal = AbortSignal.any([requestSignal,AbortSignal.timeout(9_000)]);
   let unavailable:TorBoxError|undefined;
-  const playable = ranked.filter(candidate => candidate.edition === best.edition).slice(0,4);
+  const playable = ranked.filter(candidate => candidate.edition === best.edition &&
+    candidate.confidence >= torBoxAutoPlayConfidence).slice(0,4);
   for (const {file} of playable) {
     try {
       return {video:file.video,...await requestPlayback(token,file,playbackSignal)};

@@ -9,6 +9,9 @@ function resolutionTag(filename){
 const height=tag=>tag==='SD'?480:/^\d+[pi]$/.test(tag??'')?Number(tag.slice(0,-1)):0;
 const rank=(a,b)=>height(b.quality)-height(a.quality)||Number(!!b.reference)-Number(!!a.reference)||b.confidence-a.confidence;
 const fileLimit=8,referenceLimit=2;
+// Matches torBoxAutoPlayConfidence: a title-only file (no agreeing year, provider ID or folder) never plays automatically.
+const autoPlayConfidence=2;
+const reviewMessage='Possible matches need review. Choose a source to confirm the title.';
 
 // One ordered search supplies this session. It retains the account files while the
 // existing external providers discover candidates, and verifies only contenders.
@@ -20,8 +23,9 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
   for(const item of items){
    const {kind,torrentId,fileId}=item.reference;
    const key=`${kind}:${torrentId}:${fileId}`;
-   all.set(key,{...item,id:key,resolutionEvidence:item.quality?'file-name':'unknown',
-    label:`TorBox · ${item.quality??'Resolution unknown'}`});
+   const review=(item.confidence??0)<autoPlayConfidence;
+   all.set(key,{...item,id:key,review,resolutionEvidence:item.quality?'file-name':'unknown',
+    label:`TorBox · ${item.quality??'Resolution unknown'}${review?' · Needs review':''}`});
   }
  }
  async function init(){
@@ -77,7 +81,7 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
    .map(item=>({id:item.id,label:item.label,resolutionEvidence:item.resolutionEvidence,ready:!!item.reference}));
  }
  function remaining(){
-  return [...all.values()].filter(item=>!rejected.has(item.id)&&!tried.has(item.id)&&permitted(item));
+  return [...all.values()].filter(item=>!rejected.has(item.id)&&!tried.has(item.id)&&!item.review&&permitted(item));
  }
  async function next(){
   await init();
@@ -101,6 +105,11 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
    }catch{signal.throwIfAborted();failedFile=true;rejected.add(candidate.id);stage({stage:'candidate-unavailable'});}
   }
   if(remaining().length){incomplete=true;stage({stage:'verification-limit'});}
+  const review=[...all.values()].filter(item=>item.review&&!rejected.has(item.id));
+  if(review.length){
+   stage({stage:'search-review',count:review.length});
+   throw Object.assign(Error(reviewMessage),{reason:'review',sources:options()});
+  }
   if(failedFile)throw Error('No matching cached TorBox release was found for this title or episode.');
   if(discoveryError)throw discoveryError;
   if(incomplete)throw Error('Couldn’t complete the search.');
@@ -129,4 +138,4 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
  return {next,choose};
 }
 
-module.exports={resolutionTag,height,createQualitySession};
+module.exports={resolutionTag,height,createQualitySession,reviewMessage};
