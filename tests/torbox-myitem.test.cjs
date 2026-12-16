@@ -48,6 +48,35 @@ for (const [name,dir] of Object.entries({
     }
   });
 
+  if (name !== 'baseline') {
+    const infected = {...item,is_infected:true};
+    for (const route of ['reference','title','quality']) {
+      test(name+' blocks infected downloads with clean files before signing by '+route,async () => {
+        let signs = 0;
+        const fetch = async url => {
+          if (url.pathname.endsWith('/requestdl')) { signs++; return ok(link); }
+          if (url.pathname.endsWith('/myitem')) return ok(infected);
+          return ok(url.pathname.includes('/torrents/') ? [infected] : []);
+        };
+        const request = route === 'reference' ? relay.resolveOwnedFile(ref,fixture,fetch,signal)
+          : route === 'quality' ? relay.readQualityFiles(42,lookup,fixture,fetch,signal)
+          : relay.resolveOwnedTitle(lookup,fixture,fetch,signal);
+        const failure = await request.then(() => null,error => error);
+        assert.equal(signs,0);
+        assert.equal(failure?.problem,'unavailable');
+        assert.equal(failure.reason,'source');
+      });
+    }
+
+    test(name+' an unrelated infected download does not mask a real miss or clean match',async () => {
+      const unrelated = {...infected,id:17,files:[{id:2,name:'Other 2026 S01E02.mp4'}]};
+      const resolve = rows => relay.resolveOwnedTitle(lookup,fixture,async url =>
+        url.pathname.endsWith('/requestdl') ? ok(link) : ok(url.pathname.includes('/torrents/') ? rows : []),signal);
+      await assert.rejects(resolve([unrelated]),{reason:'not-found'});
+      assert.deepEqual((await resolve([unrelated,item])).reference,ref);
+    });
+  }
+
   test(name+' missing or malformed items never sign or report a search miss',async () => {
     for (const respond of [missing,()=>ok([item]),()=>ok({...item,id:7})]) {
       let calls = 0;

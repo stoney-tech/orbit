@@ -114,7 +114,16 @@ function requireTorBoxKey(token) {
   return token;
 }
 
-function ownedVideos(item,kind) {
+function ownedVideos(item,kind,onInfected) {
+  if (item?.is_infected===true) {
+    // Title scans need metadata to distinguish a blocked match from an unrelated download.
+    if (onInfected) onInfected(videoMetadata(item,kind));
+    return [];
+  }
+  return videoMetadata(item,kind);
+}
+
+function videoMetadata(item,kind) {
   if (!item || !safeId(item.id) || item.download_finished!==true || item.download_present===false ||
       item.airlocked===true || !Array.isArray(item.files)) return [];
   const files=new Map();
@@ -314,12 +323,18 @@ async function resolveOwnedFile(reference,token,fetchImpl,signal) {
   return signOwnedFile(reference,token,fetchImpl,signal);
 }
 
-function titleFiles(item,kind,lookup,includeQuality,token) {
+function titleFiles(item,kind,lookup,includeQuality,token,onBlocked) {
   const collection=typeof item?.name==='string'?item.name.slice(0,500):'';
-  const files=ownedVideos(item,kind);
-  return files.flatMap(({reference,filename,bytes,mediaType})=>{
-    if (['movie','tv'].includes(mediaType) && mediaType!==(lookup.episode===undefined?'movie':'tv')) return [];
-    const confidence=torBoxPlaybackMatch(filename,collection,lookup,files.length===1);
+  function score({filename,mediaType},count) {
+    if (['movie','tv'].includes(mediaType) && mediaType!==(lookup.episode===undefined?'movie':'tv')) return 0;
+    return torBoxPlaybackMatch(filename,collection,lookup,count===1);
+  }
+  const files=ownedVideos(item,kind,blocked=>{
+    if (blocked.some(file=>score(file,blocked.length))) onBlocked();
+  });
+  return files.flatMap(file=>{
+    const {reference,filename,bytes,mediaType}=file;
+    const confidence=score(file,files.length);
     if(!confidence)return [];
     const edition=torBoxPlaybackEdition(filename,collection,lookup);
     return [{reference,confidence,edition,bytes,mediaType,...(includeQuality?{quality:resolutionTag(filename),filename:searchResultName(filename,token)}:{})}];
@@ -330,7 +345,7 @@ async function readQualityFiles(torrentId,value,token,fetchImpl,signal) {
   const lookup=playbackLookup(value);
   if(!lookup||!safeId(torrentId))throw new RelayFailure('source');
   const item=await readLibrary('torrent',{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
-  const matches=titleFiles(item,'torrent',lookup,true,token);
+  const matches=titleFiles(item,'torrent',lookup,true,token,()=>{throw new RelayFailure('source','unavailable');});
   if(!matches.length&&ownedVideos(item,'torrent').length)throw new RelayFailure('not-found');
   return matches;
 }
@@ -343,7 +358,7 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
   const deadline=Date.now()+scanMs;
   const candidates=new Map();
   const limit=50;
-  let exactMatch=false;
+  let exactMatch=false, blockedMatch=false;
 
   async function requestPage(kind,page) {
     const query={offset:String(page*limit),limit:String(limit),bypass_cache:'true'};
@@ -364,7 +379,7 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
       const items=await requestPage(kind,page);
       if (!Array.isArray(items)) throw new RelayFailure('source');
       for (const item of items.slice(0,limit)) {
-        for (const candidate of titleFiles(item,kind,lookup,quality,token)) {
+        for (const candidate of titleFiles(item,kind,lookup,quality,token,()=>{blockedMatch=true;})) {
           const {reference,confidence}=candidate;
           exactMatch ||= confidence===3;
           const key=[kind,reference.torrentId,reference.fileId].join(':');
@@ -385,6 +400,7 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
     if (sections.some(result=>result.status==='rejected' && result.reason?.reason==='credentials')) {
       throw new RelayFailure('credentials');
     }
+    if (blockedMatch) throw new RelayFailure('source','unavailable');
     throw new RelayFailure(sections.every(result=>result.status==='fulfilled' && result.value===true)?'not-found':'source');
   }
   let best=ranked[0];
