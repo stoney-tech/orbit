@@ -319,7 +319,7 @@ test('the paired computer relays eligible TorBox video as an owner-only HLS sess
   assert.equal(failure.code,code);
  }
 
- const validMatch = {hash:'ab'.repeat(20),name:'Fixture.Series.S01E02.1080p.mkv'};
+ const validMatch = {hash:'ab'.repeat(20),name:'Fixture.Series.2024.S01E02.1080p.mkv'};
  const optedIn = {...localStart,catalogKey:'tmdb:tv:708:1:2'};
  assert.equal((await send({...optedIn,catalogKey:'tmdb:tv:708:1:3'})).status,400);
  assert.equal((await send({...optedIn,catalogKey:'tmdb:tv:0708:1:2'})).status,400);

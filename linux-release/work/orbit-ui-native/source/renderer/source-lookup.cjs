@@ -23,6 +23,7 @@ function desktopSourceLookupNote(event) {
   case 'search-unconfigured': return source+' is not configured.';
   case 'orion-query-window': return 'Orion checks up to 20 results with the provider’s default sorting. Remaining allowance, peer counts and listing age are unavailable here.';
   case 'search-unavailable': return source+' search unavailable.';
+  case 'search-review': return source+' found a possible match that needs review.';
   case 'torbox-check': return 'TorBox cache verification started.';
   case 'torbox-unavailable': return 'No matching TorBox cache entry.';
   case 'candidate-unavailable': return 'A release could not be opened.';
@@ -43,6 +44,9 @@ function desktopSourceLookupFailure(error, notes) {
   kind='connections'; message='Connect a source in Connections.'; detail='Connect TorBox to look for playable files.';
  } else if (externalUnconfigured || error==='No external source is configured.') {
   kind='connections'; message='Connect a discovery source in Connections.'; detail='The account search reached no external discovery query.';
+ } else if (error==='Possible matches need review. Choose a source to confirm the title.') {
+  kind='review'; message='Possible match needs review.';
+  detail='Orbit could not confirm the year or show for the matching files. Choose a source to play it.';
  } else if (error==='No matching releases were found.') {
   kind='empty'; message='No matching source found.'; detail='The search finished without a matching reference.';
  } else if (error==='No matching file has a verified resolution within your selected maximum.') {

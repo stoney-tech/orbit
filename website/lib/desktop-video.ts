@@ -41,6 +41,7 @@ const failed = {
  connection:'The paired computer stopped responding. Open Orbit on your computer and try again.',
  notFound:'Your computer did not find a matching video in your TorBox library.',
  ambiguous:'Your computer found more than one matching video. Choose the file in TorBox.',
+ review:'Your computer found a possible match, but its year or show could not be confirmed. Choose the file in TorBox.',
  credentials:'Connect your TorBox account in Orbit on your computer, then start the PC video relay again.',
 };
 const offline = 'Open Orbit on a paired computer and enable video conversion.';
@@ -304,6 +305,7 @@ export async function completeDesktopVideo(owner:string,device:string,id:string,
  case 'limits': error = failed.limits;break;
  case 'not-found': error = failed.notFound;code = 'library-no-match';break;
  case 'ambiguous': error = failed.ambiguous;code = 'library-ambiguous';break;
+ case 'review': error = failed.review;code = 'library-ambiguous';break;
  case 'credentials': error = failed.credentials;code = 'computer-key-required';break;
  default: error = failed.conversion;
  }

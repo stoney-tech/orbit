@@ -1,14 +1,16 @@
-export type StreamPlaybackLookup = {title:string;originalTitle?:string;year?:number;season?:number;episode?:number};
+export type StreamPlaybackLookup = {title:string;originalTitle?:string;year?:number;season?:number;episode?:number;imdbId?:string};
 
 export function playbackLookup(value:unknown):StreamPlaybackLookup|undefined {
  if (!value || typeof value !== 'object') return;
- const {title,originalTitle,year,season,episode} = value as Record<string,unknown>;
+ const {title,originalTitle,year,season,episode,imdbId} = value as Record<string,unknown>;
  if (!validTitle(title) || (originalTitle !== undefined && !validTitle(originalTitle))) return;
  if (year !== undefined && !integerInRange(year,1870,2100)) return;
  if ((season !== undefined || episode !== undefined) &&
      (!integerInRange(season,0,999) || !integerInRange(episode,1,9999))) return;
+ if (imdbId !== undefined && (typeof imdbId !== 'string' || !/^tt\d{5,12}$/i.test(imdbId))) return;
  return {title:title.trim(),...(typeof originalTitle === 'string' ? {originalTitle:originalTitle.trim()} : {}),
-  year:year as number|undefined,season:season as number|undefined,episode:episode as number|undefined};
+  year:year as number|undefined,season:season as number|undefined,episode:episode as number|undefined,
+  ...(typeof imdbId === 'string' ? {imdbId:imdbId.toLowerCase()} : {})};
 }
 
 function validTitle(value:unknown):value is string {
@@ -45,14 +47,36 @@ function titleTargets(lookup:StreamPlaybackLookup) {
  return [canonicalTitle(words(lookup.title)),...(lookup.originalTitle ? [canonicalTitle(words(lookup.originalTitle))] : [])];
 }
 
-function seriesPrefix(prefix:string,targets:string[],year?:number) {
- if (targets.includes(canonicalTitle(prefix))) return true;
+// 2: the series title with a release year that agrees with the catalogue year.
+// 1: the series title alone (same-name remakes and regional versions cannot be told apart).
+// -1: the series title with a conflicting release year. 0: another title.
+function seriesIdentity(prefix:string,targets:string[],year?:number) {
+ if (targets.includes(canonicalTitle(prefix))) return 1;
  const tail = prefix.lastIndexOf(' ');
- if (tail < 0) return false;
+ if (tail < 0) return 0;
  const releaseYear = prefix.slice(tail + 1);
- return yearMarker.test(releaseYear) && (!year || Number(releaseYear) === year) &&
-  targets.includes(canonicalTitle(prefix.slice(0,tail)));
+ if (!yearMarker.test(releaseYear) || !targets.includes(canonicalTitle(prefix.slice(0,tail)))) return 0;
+ if (!year) return 1;
+ return Number(releaseYear) === year ? 2 : -1;
 }
+
+function seriesPrefix(prefix:string,targets:string[],year?:number) {
+ return seriesIdentity(prefix,targets,year) > 0;
+}
+
+function folderSeriesIdentity(folder:string,targets:string[],year?:number) {
+ const group = seasonMarker.exec(folder) ?? episodeMarker.exec(folder);
+ return seriesIdentity(words(group ? folder.slice(0,group.index) : folder),targets,year);
+}
+
+function carriesImdbId(values:string[],imdbId?:string) {
+ if (!imdbId) return false;
+ const marker = new RegExp('(?<![a-z0-9])'+imdbId+'(?![0-9])','i');
+ return values.some(value => marker.test(value));
+}
+
+/** Automatic playback needs year, provider ID or folder agreement. Lower scores are held for review. */
+export const torBoxAutoPlayConfidence = 2;
 
 export function torBoxPlaybackEdition(filename:string,collection:string,lookup:StreamPlaybackLookup) {
  const targets = titleTargets(lookup);
@@ -99,7 +123,8 @@ function movieTargets(lookup:StreamPlaybackLookup) {
 
 // The Linux resolver uses the exact title prefix, year and episode markers
 // before requesting a TorBox link. Apply those checks to the user's files.
-export function torBoxPlaybackMatch(filename:string,collection:string,lookup:StreamPlaybackLookup,onlyVideo=false) {
+/** providerIdVerified: the candidate came from a source queried by the title's provider ID (e.g. Orion by IMDb ID). */
+export function torBoxPlaybackMatch(filename:string,collection:string,lookup:StreamPlaybackLookup,onlyVideo=false,providerIdVerified=false) {
  const components = filename.split(/[\\/]/);
  const name = releaseName(components.pop() ?? '');
  const folders = [collection,...components].map(releaseName);
@@ -114,7 +139,15 @@ export function torBoxPlaybackMatch(filename:string,collection:string,lookup:Str
   const suffix = name.slice(marker.index + marker[0].length);
   if (episodeMarker.test(suffix) || anotherEpisode.test(suffix) || supplementalVideo.test(words(suffix))) return 0;
   const prefix = words(name.slice(0,marker.index));
-  if (match && seriesPrefix(prefix,targets,lookup.year)) return 3;
+  // A title alone does not identify a series. Year, provider ID or a folder identity must agree.
+  const folderIdentity = folders.map(folder => folderSeriesIdentity(folder,targets,lookup.year));
+  const folderVerified = folderIdentity.includes(2);
+  if (folderIdentity.includes(-1) && !folderVerified) return 0;
+  const suffixYear = lookup.year !== undefined && words(suffix).split(' ').includes(String(lookup.year));
+  const verified = providerIdVerified || folderVerified || suffixYear || carriesImdbId([name,...folders],lookup.imdbId);
+  const fileIdentity = match ? seriesIdentity(prefix,targets,lookup.year) : 0;
+  if (fileIdentity < 0) return 0;
+  if (fileIdentity) return fileIdentity === 2 || verified ? 3 : 1;
   if (prefix) return 0;
   const namedSeason = folders.some(folder => {
    const group = seasonMarker.exec(folder) ?? episodeMarker.exec(folder);
@@ -126,7 +159,8 @@ export function torBoxPlaybackMatch(filename:string,collection:string,lookup:Str
     const group = seasonMarker.exec(folder);
     return group?.index === 0 && Number(group[1]) === lookup.season;
    });
-  return namedSeason || separateFolders ? 2 : 0;
+  if (!namedSeason && !separateFolders) return 0;
+  return verified ? 2 : 1;
  }
  const matchMovie = movieTargets(lookup);
  const confidence = matchMovie(name);

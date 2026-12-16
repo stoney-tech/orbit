@@ -8,7 +8,9 @@ const {Readable} = require('node:stream');
 const {pipeline} = require('node:stream/promises');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {promisify} = require('node:util');
-const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch} = require('./connector-video-match.cjs');
+const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch,torBoxAutoPlayConfidence} = require('./connector-video-match.cjs');
+// Year, provider ID or folder agreement is required before a library file plays automatically.
+const autoPlayConfidence = torBoxAutoPlayConfidence ?? 2;
 const {configuredSourceOffers,exactSourceCandidates} = require('./connector-source-offers.cjs');
 const {resolutionTag,height} = require('./source-quality.cjs');
 
@@ -382,7 +384,10 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
   if (ranked.some(candidate=>candidate.confidence===best.confidence && candidate.edition!==best.edition)) {
     throw new RelayFailure('ambiguous');
   }
-  for (const candidate of ranked.filter(candidate=>candidate.edition===best.edition).slice(0,4)) {
+  // A title-only match is held for review. Never fall back to a lower-confidence file.
+  if (best.confidence<autoPlayConfidence) throw new RelayFailure('review');
+  for (const candidate of ranked.filter(candidate=>candidate.edition===best.edition &&
+      candidate.confidence>=autoPlayConfidence).slice(0,4)) {
     try {
       return {reference:candidate.reference,source:await signOwnedFile(candidate.reference,token,fetchImpl,requestSignal)};
     } catch (error) {

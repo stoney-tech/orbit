@@ -7,7 +7,8 @@ import org.junit.Test
 class PlayerMediaTest {
     @Test fun sourcesMatchOnlyTheRequestedWorkAndEpisode() {
         val target = TitleIdentity("Orbit Fixture", 2026, 2, 1, "tt0123456")
-        assertTrue(target.matchesPlaybackFile(TitleIdentity("Orbit.Fixture", null, 2, 1, null)))
+        assertFalse(target.matchesPlaybackFile(TitleIdentity("Orbit.Fixture", null, 2, 1, null)))
+        assertTrue(target.matchesPlaybackFile(TitleIdentity("Orbit.Fixture", 2026, 2, 1, null)))
         assertTrue(target.matchesPlaybackFile(TitleIdentity("Another title", null, 2, 1, "tt0123456")))
         assertFalse(target.matchesPlaybackFile(target.copy(episode = 2)))
         assertFalse(target.matchesPlaybackFile(target.copy(season = 1)))

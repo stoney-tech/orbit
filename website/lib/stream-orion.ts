@@ -145,7 +145,7 @@ async function externalImdbId(target:CatalogueTarget,userId:string,secret:string
  }
 }
 
-function orionCandidates(streams:unknown[],lookup:StreamPlaybackLookup) {
+function orionCandidates(streams:unknown[],lookup:StreamPlaybackLookup,providerIdVerified=false) {
  const candidates = new Map<string,{source:TorBoxSaveSource;label:string;quality?:string;cached:boolean;confidence:number}>();
  for (const entry of streams) {
   const {stream,file,links,access,meta,video} = object(entry);
@@ -158,7 +158,7 @@ function orionCandidates(streams:unknown[],lookup:StreamPlaybackLookup) {
       nonFeatureRelease.test(label) || edition === 'commentary' || edition === 'making') continue;
   const videoQuality = object(video).quality;
   if (typeof videoQuality === 'string' && /^(?:cam|scr)/.test(videoQuality)) continue;
-  const confidence = torBoxPlaybackMatch(label,'',lookup);
+  const confidence = torBoxPlaybackMatch(label,'',lookup,false,providerIdVerified);
   if (!confidence) continue;
   const declaredHash = typeof hash === 'string' && /^(?:[0-9a-f]{40}|[a-z2-7]{32})$/i.test(hash)
    ? torBoxSaveSource('magnet:?xt=urn:btih:'+hash) : null;
@@ -196,7 +196,9 @@ export async function sealConfiguredSourceOffers(userId:string,catalogKey:string
       /\.(?:zip|rar|7z|nfo|srt|txt|torrent)$/i.test(label)) return [];
   return [{stream:{type:'torrent'},file:{name:label,hash}}];
  });
- const candidates = orionCandidates(streams,lookup).filter(candidate => candidate.confidence === 3);
+ // Configured sources are not scoped by provider ID: title-only episode releases are offered for review only (never auto-saved).
+ const candidates = orionCandidates(streams,lookup).filter(candidate => candidate.confidence === 3 ||
+  (lookup.episode !== undefined && candidate.confidence === 1));
  if (!candidates.length) return null;
  const expiresAt = Date.now()+offerLifetime;
  const offers = await Promise.all(candidates.map(candidate => releaseOffer(candidate,userId,catalogKey,lookup,secret)));
@@ -212,7 +214,8 @@ export async function findOrionOffers(userId:string,catalogKey:unknown,input:unk
  if (!imdbId && target.type === 'tv') throw new OrionError('This series has no verified IMDb ID for Orion search.',422);
  const identity:OrionTarget = imdbId ? {imdbId,season:target.season,episode:target.episode} : {tmdbId:target.id};
  const streams = await retrieveStreams(identity,connection,20,signal,true);
- const candidates = orionCandidates(streams,lookup);
+ // Orion results were requested by IMDb ID (or TMDB ID), so the provider ID already agrees.
+ const candidates = orionCandidates(streams,lookup,true);
  if (candidates.length && connection.sealedTorBox) {
   const key = await openTorBoxToken(connection.sealedTorBox,userId+':torbox',connection.secret).catch(() => null);
   if (key) {

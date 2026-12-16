@@ -14,7 +14,7 @@ const token='orbit-test-fixture-key';
 const subject={title:'Fixture Show',year:2026,imdbId:'tt0123456',season:1,episode:2};
 const tag=(id,quality,options={})=>({id,quality,hash:id.toString(16).padStart(40,'0'),
  episode:2,fileEpisode:2,...options});
-const filename=(episode,quality)=>['Fixture Show S01E0'+episode,quality].filter(Boolean).join('.')+'.mkv';
+const filename=(episode,quality)=>['Fixture Show 2026 S01E0'+episode,quality].filter(Boolean).join('.')+'.mkv';
 const row=(id,...names)=>({id,name:subject.title,download_finished:true,download_present:true,
  files:names.map((name,index)=>({id:index,name}))});
 const inputCases=[
@@ -70,7 +70,7 @@ def releases(source):
     return [('urn:btih:' + r['hash'], {'title':r['listing'], **({'seeders':r['seeders']} if 'seeders' in r else {})}, source)
             for r in entries]
 entries = json.loads(${JSON.stringify(JSON.stringify(scenario.releases.map(release=>({...release,
- listing:release.pack?'Fixture Show S01.2160p':filename(release.episode,release.quality).slice(0,-4),
+ listing:release.pack?'Fixture Show 2026 S01.2160p':filename(release.episode,release.quality).slice(0,-4),
  listedFile:filename(release.episode,release.quality)}))))})
 `);
  await fs.writeFile(path.join(directory,'norbits_torbox.py'),`
@@ -84,7 +84,7 @@ def api(token, endpoint, *, query=None, body=None, content_type=None):
         assert query == {'format': 'list', 'list_files': 'true'}
         hashes = json.loads(body)['hashes']
         fixture.event('cache', len(hashes))
-        return [{'hash': r['hash'], 'files': [{'name': r['listedFile']}, {'name': 'Fixture Show S01E03.2160p.mkv'}]}
+        return [{'hash': r['hash'], 'files': [{'name': r['listedFile']}, {'name': 'Fixture Show 2026 S01E03.2160p.mkv'}]}
                 for r in fixture.entries if r['hash'] in hashes]
     assert endpoint == 'createtorrent' and body['add_only_if_cached'] == 'true'
     found = next(r for r in fixture.entries if body['magnet'].endswith(r['hash']))

@@ -174,7 +174,9 @@ def resolve_request(request, token, cache):
                 if cached_hashes(token, [key.removeprefix('urn:btih:') for key, _, _ in batch], cache):
                     return None
                 continue
-            resolved = torbox_resolve(token, batch, (season, episode) if episode else None, cache)
+            year = request.get('year') if isinstance(request.get('year'), int) else None
+            titles = [value for value in (request.get('title'), request.get('originalTitle')) if isinstance(value, str)]
+            resolved = torbox_resolve(token, batch, (season, episode) if episode else None, cache, titles=titles, year=year)
         except (OSError, ValueError, KeyError, TypeError):
             raise RuntimeError('TorBox could not check cached releases. Check your connection and account.') from None
         if resolved:

@@ -79,6 +79,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
   }catch(error){
    if(current===session&&!session.cancelled){
     if(error?.reason==='not-found')stage(session,{stage:'search-complete',source,count:0});
+    else if(error?.reason==='review')stage(session,{stage:'search-review',source});
     else stage(session,{stage:'search-unavailable',source});
    }
    return null;
