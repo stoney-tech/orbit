@@ -50,6 +50,41 @@ for (const [name,dir] of Object.entries({
 
   if (name !== 'baseline') {
     const infected = {...item,is_infected:true};
+    const {createQualitySession} = require(path.join(folder,'source-quality.cjs'));
+    for (const [kind,group] of Object.entries({torrent:'torrents',usenet:'usenet',webdl:'webdl'})) {
+      test(name+' rechecks a saved '+kind+' quality pick before each signature',async () => {
+        const clean = {...item,is_infected:false};
+        let current = clean;
+        let signs = 0;
+        const checks = [];
+        const fetch = async url => {
+          if (url.pathname.endsWith('/requestdl')) { signs++; return ok(link); }
+          if (url.pathname.endsWith('/mylist')) return ok(url.pathname.includes('/'+group+'/') ? [clean] : []);
+          assert.equal(url.pathname,'/v1/api/'+group+'/myitem');
+          checks.push(Object.fromEntries(url.searchParams));
+          return current ? ok(current) : missing();
+        };
+        const session = createQualitySession({
+          lookup,signal,maximum:0,stage:()=>{},discover:async()=>[],
+          owned:()=>relay.resolveOwnedTitle(lookup,fixture,fetch,signal,{quality:true}),
+          sign:reference=>relay.signOwnedFile(reference,fixture,fetch,signal),
+        });
+        const saved = await session.next();
+        assert.equal(saved.id,kind+':42:2');
+        assert.equal(signs,1);
+        for (const stale of [infected,null,{...clean,files:[]}]) {
+          current = stale;
+          const failure = await session.choose(saved.id).then(()=>null,error=>error);
+          assert.equal(signs,1,'stale selection reached signing');
+          assert.equal(failure?.problem,'unavailable');
+        }
+        current = clean;
+        assert.equal((await session.choose(saved.id)).id,saved.id);
+        assert.equal(signs,2);
+        assert.deepEqual(checks,Array(5).fill({id:'42',files:'true',bypass_cache:'true'}));
+      });
+    }
+
     for (const route of ['reference','title','quality']) {
       test(name+' blocks infected downloads with clean files before signing by '+route,async () => {
         let signs = 0;

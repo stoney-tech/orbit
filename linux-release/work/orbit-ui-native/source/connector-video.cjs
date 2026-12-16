@@ -878,4 +878,5 @@ function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,bo
 }
 
 module.exports={createVideoWorker,normalizeReference,trustedCdn,resolveOwnedFile,resolveOwnedTitle,searchOwnedVideos,chapterSkipSegments,playlistSegments,openInput,
-  readQualityFiles,signOwnedFile,torBoxPlaybackMatch};
+  // Quality sessions can reuse a saved reference. Keep the unchecked signer private.
+  readQualityFiles,signOwnedFile:resolveOwnedFile,torBoxPlaybackMatch};
