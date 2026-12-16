@@ -14,6 +14,8 @@ import android.system.ErrnoException
 import android.system.OsConstants
 import java.io.FileNotFoundException
 import java.util.UUID
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CopyOnWriteArraySet
 
 /** Private file descriptors let Android play authenticated media without receiving API credentials. */
 class OrbitMediaProvider : ContentProvider() {
@@ -41,16 +43,24 @@ class OrbitMediaProvider : ContentProvider() {
             throw FileNotFoundException("Open the video again.")
         }
         val worker = HandlerThread("Orbit video range reader").apply { start() }
+        var ahead: TorBoxReadAhead? = null
         try {
+            ahead = session.transfer?.playbackReader(session.blocks)
+            if (ahead != null) session.readers.add(ahead)
             return ctx.getSystemService(StorageManager::class.java).openProxyFileDescriptor(
-                ParcelFileDescriptor.MODE_READ_ONLY, reader(ctx, session, worker), Handler(worker.looper))
+                ParcelFileDescriptor.MODE_READ_ONLY, reader(ctx, session, worker, ahead), Handler(worker.looper))
         } catch (_: Exception) {
+            if (ahead != null) {
+                session.readers.remove(ahead)
+                ahead.close()
+            }
             worker.quitSafely()
             throw FileNotFoundException("Android could not open the video stream.")
         }
     }
 
-    private fun reader(context: Context, session: StreamSession, thread: HandlerThread) = object : ProxyFileDescriptorCallback() {
+    private fun reader(context: Context, session: StreamSession, thread: HandlerThread,
+                       ahead: TorBoxReadAhead?) = object : ProxyFileDescriptorCallback() {
         private val blockSize = 512 * 1024
         private val blocks = LinkedHashMap<Long, ByteArray>(8, .75f, true)
         private var extended: VideoRangeFiles? = null
@@ -69,6 +79,10 @@ class OrbitMediaProvider : ContentProvider() {
                         extended = null
                     } else if (extended == null) extended = VideoRangeFiles.open(context, budget)
                 }
+                if (ahead != null) {
+                    return ahead.read(offset, size, data, extended)
+                }
+                // Non-TorBox providers retain their own range and cancellation policy.
                 var written = 0
                 while (written < size && offset + written < session.size) {
                     val position = offset + written
@@ -78,11 +92,11 @@ class OrbitMediaProvider : ContentProvider() {
                         extended?.read(start)?.takeIf { it.size == length } ?: ByteArray(length).also {
                             synchronized(session) {
                                 try {
-                                    session.read(start, it.size, it)
+                                    checkNotNull(session.read)(start, it.size, it)
                                 } catch (failure: java.io.IOException) {
                                     if (failure is ProviderFailure && !failure.temporary) throw failure
                                     Thread.sleep(300)
-                                    session.read(start, it.size, it)
+                                    checkNotNull(session.read)(start, it.size, it)
                                 }
                             }
                             extended?.write(start, it)
@@ -95,12 +109,22 @@ class OrbitMediaProvider : ContentProvider() {
                     written += count
                 }
                 return written
-            } catch (_: Exception) {
+            } catch (_: CancellationException) {
+                throw ErrnoException("Orbit video seek", OsConstants.EINTR)
+            } catch (failure: Exception) {
+                if (failure is TorBoxPrefetchFailure) {
+                    session.trace?.stage("TorBox prefetch failed · ${(failure.cause as? ProviderFailure)?.problem ?: failure.cause?.javaClass?.simpleName}")
+                    throw ErrnoException("TorBox prefetch failed", OsConstants.EIO)
+                }
                 throw ErrnoException("Orbit video read", OsConstants.EIO)
             }
         }
 
         override fun onRelease() {
+            if (ahead != null) {
+                session.readers.remove(ahead)
+                ahead.close()
+            }
             blocks.clear()
             extended?.close()
             session.close?.invoke()
@@ -121,9 +145,18 @@ class OrbitMediaProvider : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
 
     companion object {
-        private class StreamSession(val size: Long, val read: (Long, Int, ByteArray) -> Unit, val expires: Long,
-                                    val blocks: Int, val trace: PlaybackTrace?, val close: (() -> Unit)? = null)
+        private class StreamSession(val size: Long, val read: ((Long, Int, ByteArray) -> Unit)?, val expires: Long,
+                                    val blocks: Int, val trace: PlaybackTrace?, val transfer: TorBoxTransfer? = null,
+                                    val close: (() -> Unit)? = null) {
+            val readers = CopyOnWriteArraySet<TorBoxReadAhead>()
+        }
         private val sessions = LinkedHashMap<String, StreamSession>()
+
+        internal fun seek(uri: Uri?) {
+            if (uri?.pathSegments?.firstOrNull() != "stream") return
+            val session = synchronized(sessions) { sessions[uri.lastPathSegment] } ?: return
+            session.readers.forEach { it.seek() }
+        }
 
         internal fun prepare(context: Context, scope: RequestScope, ref: TorBoxRef, verifyFile: Boolean = true,
                              status: (String) -> Unit = {}): String {
@@ -134,9 +167,9 @@ class OrbitMediaProvider : ContentProvider() {
             val id = UUID.randomUUID().toString()
             val cache = OrbitLibrary(context).preferences.getInt("stream-blocks", 8).coerceIn(1, 32)
             synchronized(sessions) {
-                sessions[id] = StreamSession(transfer.size, { start, length, buffer -> transfer.read(start, length, buffer) },
+                sessions[id] = StreamSession(transfer.size, null,
                     System.currentTimeMillis() + 6 * 60 * 60 * 1000L,
-                    cache, scope.playbackTrace)
+                    cache, scope.playbackTrace, transfer)
                 if (sessions.size > 4) sessions.remove(sessions.keys.first())
             }
             return uri(context, "stream", id)

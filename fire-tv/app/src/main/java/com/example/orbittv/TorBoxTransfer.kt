@@ -8,27 +8,34 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.util.concurrent.CancellationException
 
+internal interface TorBoxMediaSource {
+    val timeout: Int
+    fun source(ref: TorBoxRef, verify: Boolean, requestScope: RequestScope): CdnAddress
+    fun validateRedirect(value: String, original: CdnAddress): CdnAddress
+}
+
 internal class TorBoxTransfer(
-    private val providers: DirectProviders,
-    private val scope: RequestScope,
+    private val providers: TorBoxMediaSource,
+    private var scope: RequestScope,
     private val ref: TorBoxRef,
     verifyFile: Boolean = true,
     status: (String) -> Unit = {},
     private val fireTvMetrics: FireTvRangeMetrics? = null,
+    prepared: TorBoxTransfer? = null,
 ) {
     private var linkReceivedAt = 0L
     private var phase = ProbePhase.OPEN
-    private val playbackRanges = fireTvMetrics?.let { PlaybackRanges() }
-    private var address = run {
+    private var lastLinkRenewal: Long? = null
+    private var address: CdnAddress = prepared?.address ?: run {
         scope.playbackTrace?.stage(if (fireTvMetrics != null) "Resolving exact TorBox file"
             else "Resolving file · ${ref.group.path} item=${ref.download} file=${ref.file}")
         status("Resolving the TorBox file link…")
         resolveLink(verifyFile)
     }
-    private var previousSize: Long? = null
-    private var previousTag: String? = null
+    private var previousSize: Long? = prepared?.size
+    private var previousTag: String? = prepared?.validator
 
-    val size: Long = run {
+    val size: Long = prepared?.size ?: run {
         status("Validating the TorBox media response…")
         verifyPrefix()
     }
@@ -76,98 +83,49 @@ internal class TorBoxTransfer(
         }
     }
 
-    private fun resolveLink(verify: Boolean): CdnAddress = providers.source(ref, verify).also {
+    private fun resolveLink(verify: Boolean): CdnAddress = providers.source(ref, verify, scope).also {
         if (fireTvMetrics != null) linkReceivedAt = System.nanoTime()
     }
 
-    fun read(offset: Long, length: Int, buffer: ByteArray): Int {
-        if (offset >= size) return 0
-        val count = minOf(length.toLong(), size - offset).toInt()
-        if (count <= 0) return 0
-        val state = playbackRanges
-        if (state == null) {
-            receiveRange(offset, count, buffer)
-            return count
-        }
+    // Each descriptor owns its mutable link, validator and retry state. Reuse the validated probe.
+    fun playbackReader(cacheBlocks: Int): TorBoxReadAhead {
+        val stream = TorBoxTransfer(providers, scope, ref, prepared = this, fireTvMetrics = fireTvMetrics)
+        return TorBoxReadAhead(size, scope, cacheBlocks, fireTvMetrics, stream::readRange)
+    }
 
-        require(buffer.size >= count)
+    private var rangeLimit = TorBoxReadAhead.RANGE
+
+    private fun readRange(child: RequestScope, offset: Long, length: Int, emit: (ByteArray) -> Unit) {
+        scope = child
+        val count = minOf(rangeLimit, length)
+        val large = count > 512 * 1024
         val started = System.nanoTime()
-        fireTvMetrics?.startRead(count)
         var verified = 0
+        fireTvMetrics?.startRead(count)
         try {
-            scope.check()
-            receivePlaybackRange(state, offset, count, buffer)
-            verified = count
-            return verified
-        } catch (failure: IOException) {
-            state.resetSequence()
-            scope.playbackTrace?.stage("Media range read failed · ${phase.label} · ${failure.javaClass.simpleName}")
-            throw failure
-        } catch (cancel: CancellationException) {
-            state.resetSequence()
-            throw cancel
+            request(offset, offset + count - 1, coalescing = large) { input, _ ->
+                streamChunks(input, count, emit)
+                verified = count
+            }
+        } catch (_: LargerRangeRejected) {
+            // Only a 416 with the original size and strong ETag permits this fallback.
+            child.check()
+            rangeLimit = 512 * 1024
+            readOriginalRange(offset, emit)
+            verified = rangeLimit
         } finally {
+            if (verified > 0) fireTvMetrics?.recordVerifiedNetworkRead(verified)
             fireTvMetrics?.finishRead(verified, System.nanoTime() - started)
         }
     }
 
-    /** The descriptor is released. Keep the locator usable for a later open of the same stream. */
-    fun clearReadAhead() {
-        playbackRanges?.resetSequence()
-        playbackRanges?.window = null
-    }
-
-    private fun receivePlaybackRange(state: PlaybackRanges, offset: Long, count: Int, buffer: ByteArray) {
-        if (offset != state.nextOffset) state.resetSequence()
-        val window = state.window
-        if (window != null && offset >= state.windowStart && offset + count <= state.windowEnd) {
-            val index = (offset - state.windowStart).toInt()
-            window.copyInto(buffer, startIndex = index, endIndex = index + count)
-            fireTvMetrics?.recordLookAheadRead(count)
-        } else {
-            state.windowEnd = 0L
-            val target = minOf(PLAYBACK_WINDOW_BYTES.toLong(), size - offset).toInt()
-            if (state.coalescingEnabled && state.adjacentBlocks >= 2 && count == PLAYBACK_BLOCK_BYTES && target > count) {
-                val lookAhead = window ?: ByteArray(PLAYBACK_WINDOW_BYTES).also { state.window = it }
-                try {
-                    receiveRange(offset, target, lookAhead, coalescing = true)
-                    scope.check()
-                    lookAhead.copyInto(buffer, endIndex = count)
-                    state.windowStart = offset
-                    state.windowEnd = offset + target
-                    fireTvMetrics?.recordVerifiedNetworkRead(target)
-                } catch (_: LargerRangeRejected) {
-                    receiveOriginalRange(offset, count, buffer)
-                    scope.check()
-                    state.coalescingEnabled = false
-                    state.window = null
-                    fireTvMetrics?.recordVerifiedNetworkRead(count)
-                    scope.playbackTrace?.stage("Media range · verified original size after the larger request was rejected")
-                }
-            } else {
-                receiveRange(offset, count, buffer)
-                scope.check()
-                fireTvMetrics?.recordVerifiedNetworkRead(count)
-            }
-        }
-        state.nextOffset = offset + count
-        state.adjacentBlocks = if (count == PLAYBACK_BLOCK_BYTES) minOf(2, state.adjacentBlocks + 1) else 0
-    }
-
-    private fun receiveRange(offset: Long, count: Int, buffer: ByteArray, coalescing: Boolean = false) {
-        request(offset, offset + count - 1, coalescing = coalescing) { input, _ ->
-            if (input.readUpTo(buffer, 0, count) != count) throw IOException("Incomplete range")
-        }
-    }
-
-    private fun receiveOriginalRange(offset: Long, count: Int, buffer: ByteArray) {
+    private fun readOriginalRange(offset: Long, emit: (ByteArray) -> Unit) {
         try {
-            fetch(offset, offset + count - 1, probe = null, coalescing = false) { input, _ ->
-                if (input.readUpTo(buffer, 0, count) != count) throw IOException("Incomplete range")
+            fetch(offset, offset + rangeLimit - 1, probe = null, coalescing = false) { input, _ ->
+                streamChunks(input, rangeLimit, emit)
             }
         } catch (failure: IOException) {
             scope.check()
-            scope.playbackTrace?.stage("Media original range failed · ${phase.label} · ${failure.javaClass.simpleName}")
             val problem = when (failure) {
                 is ProviderFailure -> failure
                 is Expired -> if (failure.status == 401 || failure.status == 403) {
@@ -177,8 +135,19 @@ internal class TorBoxTransfer(
                 }
                 else -> providerNetworkError("TorBox media storage", failure)
             }
-            // This size fallback is the only attempt at the original range for this read.
             throw ProviderFailure(problem.message.orEmpty(), problem = problem.problem)
+        }
+    }
+
+    private fun streamChunks(input: InputStream, count: Int, emit: (ByteArray) -> Unit) {
+        var remaining = count
+        while (remaining > 0) {
+            scope.check()
+            val bytes = ByteArray(minOf(remaining, TorBoxReadAhead.CHUNK))
+            if (input.readUpTo(bytes, 0, bytes.size) != bytes.size) throw IOException("Incomplete TorBox range")
+            scope.check()
+            emit(bytes)
+            remaining -= bytes.size
         }
     }
 
@@ -198,11 +167,11 @@ internal class TorBoxTransfer(
             val expired = failure as? Expired
             val beforeHeaders = phase == ProbePhase.OPEN || phase == ProbePhase.HEADERS
             val connectionFailed = failure is ConnectException && beforeHeaders &&
-                (probe != null || playbackRanges?.canRenew() == true)
+                (probe != null || (fireTvMetrics != null && canRenew()))
             if (expired == null && !connectionFailed) throw failure
             scope.check()
             phase = ProbePhase.RENEW
-            playbackRanges?.lastLinkRenewal = System.nanoTime()
+            lastLinkRenewal = System.nanoTime()
             if (probe == null && connectionFailed) {
                 scope.playbackTrace?.stage("Media range link renewal · ConnectException before headers")
             }
@@ -281,7 +250,7 @@ internal class TorBoxTransfer(
         val window = ByteWindow.parse(connection.getHeaderField("Content-Range"))
         if (window == null || window.first != offset || window.last != minOf(end, window.total - 1) ||
             (previousSize != null && previousSize != window.total)) {
-            throw ProviderFailure("TorBox returned an invalid byte range. This file cannot be read safely.")
+            throw ProviderFailure("TorBox returned an invalid byte range. This file cannot be read safely.", problem = ProviderProblem.INCOMPATIBLE)
         }
         val tag = connection.getHeaderField("ETag")?.takeIf { it.startsWith('"') && it.endsWith('"') }
         if (previousTag != null && tag != previousTag) {
@@ -295,8 +264,8 @@ internal class TorBoxTransfer(
             contentType.endsWith("+json") || contentType.endsWith("/xml") || contentType.endsWith("+xml")) {
             throw ProviderFailure("TorBox returned an error document instead of a media file.")
         }
-        val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull()
-        if (contentLength != null && contentLength != window.last - window.first + 1) {
+        val contentLength = connection.getHeaderField("Content-Length")
+        if (contentLength != null && contentLength.toLongOrNull() != window.last - window.first + 1) {
             throw ProviderFailure("TorBox returned an incomplete byte range.")
         }
         previousSize = window.total
@@ -311,9 +280,9 @@ internal class TorBoxTransfer(
             429 -> ProviderFailure("TorBox rate limit reached. Try again later.", true)
             in 500..599 -> ProviderFailure("TorBox file storage is temporarily unavailable.", true)
             200 -> ProviderFailure("This TorBox source does not support byte-range playback or downloads.",
-                problem = if (fireTvMetrics != null) ProviderProblem.INCOMPATIBLE else ProviderProblem.SERVER)
-            416 -> if (fireTvMetrics != null) ProviderFailure("TorBox media storage rejected the file's byte range.",
-                problem = ProviderProblem.FILE) else ProviderFailure("TorBox could not open this file.")
+                problem = ProviderProblem.INCOMPATIBLE)
+            416 -> ProviderFailure("TorBox media storage rejected the file's byte range.",
+                problem = ProviderProblem.FILE)
             else -> ProviderFailure("TorBox could not open this file.")
         }
     }
@@ -326,23 +295,7 @@ internal class TorBoxTransfer(
         BODY("reading body"), RENEW("renewing link"),
     }
 
-    private class PlaybackRanges {
-        var nextOffset = -1L
-        var adjacentBlocks = 0
-        var window: ByteArray? = null
-        var windowStart = 0L
-        var windowEnd = 0L
-        var coalescingEnabled = true
-        var lastLinkRenewal: Long? = null
-
-        fun canRenew() = lastLinkRenewal?.let { System.nanoTime() - it >= CONNECT_RENEWAL_COOLDOWN_NS } ?: true
-
-        fun resetSequence() {
-            nextOffset = -1L
-            adjacentBlocks = 0
-            windowEnd = 0L
-        }
-    }
+    private fun canRenew() = lastLinkRenewal?.let { System.nanoTime() - it >= CONNECT_RENEWAL_COOLDOWN_NS } ?: true
 
     private class MediaProbe(private val trace: PlaybackTrace?) {
         fun starting(hop: Int, linkAgeMs: Long, timeoutMs: Int) {
@@ -431,8 +384,6 @@ internal class TorBoxTransfer(
     }
 
     private companion object {
-        const val PLAYBACK_BLOCK_BYTES = 512 * 1024
-        const val PLAYBACK_WINDOW_BYTES = 4 * PLAYBACK_BLOCK_BYTES
         const val CONNECT_RENEWAL_COOLDOWN_NS = 60_000_000_000L
     }
 }
