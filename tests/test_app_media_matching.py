@@ -17,7 +17,7 @@ class MediaMatchingTests(unittest.TestCase):
     def selected(self, target, names, folder='', picker=None, sizes=None):
         digest = 'b' * 40
         batch = [('urn:btih:' + digest, {'magnet': 'fixture'}, 'fixture')]
-        item = {'id': 12, 'name': folder, 'files': [
+        item = {'id': 12, 'name': folder, 'download_finished': True, 'download_present': True, 'files': [
             {'id': i, 'name': name, 'size': sizes[i] if sizes else 1000-i} for i, name in enumerate(names)]}
         responses = {'checkcached': [{'hash': digest}], 'createtorrent': {'torrent_id': 12},
                      'myitem': item, 'requestdl': 'https://fixture.invalid/file'}

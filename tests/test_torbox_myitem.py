@@ -20,7 +20,7 @@ bridge = load('bridge', 'shared-app-inputs/lib/torbox-python')
 provider = load('checkpoint', 'linux-release/work/orbit-ui-native/checkpoint/app.asar.unpacked/norbits')
 HASH = 'a' * 40
 BATCH = [('urn:btih:' + HASH, {'magnet': 'fixture'}, 'fixture')]
-ITEM = {'id': 42, 'download_finished': True, 'files': [
+ITEM = {'id': 42, 'download_finished': True, 'download_present': True, 'files': [
     {'id': 1, 'name': 'Show.S01E01.mp4', 'size': 200},
     {'id': 2, 'name': 'Show.S01E02.mkv', 'size': 100},
 ]}
@@ -95,7 +95,7 @@ class TorBoxTests(unittest.TestCase):
 
 class ProviderCompatibilityTests(unittest.TestCase):
     def test_cached_movie_preserves_reference_and_file_zero(self):
-        movie = {'id': 42, 'files': [{'id': 0, 'short_name': 'Orbit.2024.mkv', 'size': 10}]}
+        movie = {'id': 42, 'download_finished': True, 'download_present': True, 'files': [{'id': 0, 'short_name': 'Orbit.2024.mkv', 'size': 10}]}
         with patch.object(provider, 'api', side_effect=[{HASH: True}, {'torrent_id': 42}, movie, LINK]) as api:
             self.assertEqual(provider.resolve('fixture', BATCH), (*BATCH[0], LINK))
             self.assertEqual(api.call_args.kwargs['query']['file_id'], 0)
@@ -106,7 +106,7 @@ class ProviderCompatibilityTests(unittest.TestCase):
             self.assertEqual(api.call_count, 1)
 
     def test_alternate_episode_marker_still_resolves(self):
-        item = {'id': 42, 'files': [{'id': 7, 'name': 'Show.1x02.mp4'}]}
+        item = {'id': 42, 'download_finished': True, 'download_present': True, 'files': [{'id': 7, 'name': 'Show.1x02.mp4'}]}
         with patch.object(provider, 'api', side_effect=[[{'hash': HASH}], {'torrent_id': 42}, item, LINK]):
             self.assertEqual(provider.resolve('fixture', BATCH, (1, 2)), (*BATCH[0], LINK))
 
