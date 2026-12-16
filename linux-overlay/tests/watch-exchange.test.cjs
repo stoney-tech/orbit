@@ -18,7 +18,8 @@ async function exchange(t,response,queued=true){
  await fs.writeFile(path.join(folder,'watching-device.enc'),'fixture');
  await fs.writeFile(file,JSON.stringify({device:'fixture',epoch:'one',after:4,rows:[old],queue}));
  const calls=[],notifications=[];
- const client=openWatching({folder,changed:()=>notifications.push(true),safeStorage:{isEncryptionAvailable:()=>true,
+ const notified=Promise.withResolvers();
+ const client=openWatching({folder,changed:()=>{notifications.push(true);notified.resolve();},safeStorage:{isEncryptionAvailable:()=>true,
   decryptString:()=>JSON.stringify({device:'fixture',token:'a'.repeat(64)})},
   fetchImpl:async (_,options)=>{
    calls.push(JSON.parse(options.body));
@@ -27,12 +28,10 @@ async function exchange(t,response,queued=true){
  t.after(async()=>{client.close();await fs.rm(folder,{recursive:true,force:true});});
  const status=()=>client.run('status');
  await status();
- // Let the initial exchange and any atomic mirror write finish.
- for(let i=0;i<100;i++){
-  await new Promise(resolve=>setImmediate(resolve));
-  const state=await status();
-  if(state.error||notifications.length||calls.length>1||!queued&&calls.length)break;
- }
+ // The client notifies after the atomic rename, or after rejecting the page.
+ // A healthy empty poll has no changes to persist or announce.
+ if(queued||response.more)await notified.promise;
+ else await new Promise(resolve=>setImmediate(resolve));
  return {client,calls,status,notifications,stored:async()=>JSON.parse(await fs.readFile(file))};
 }
 
@@ -134,3 +133,41 @@ test('a valid page exactly 128 KiB still applies',async t=>{
  assert.equal((await status()).pending,0);
  assert.equal((await stored()).after,5);
 });
+
+test('invalid UTF-8 inside valid JSON cannot advance the cursor or acknowledge a change',async t=>{
+ const bytes=Buffer.from(update);
+ bytes[bytes.indexOf(identity.title)]=0xff;
+ const {client,status,stored}=await exchange(t,new Response(bytes));
+ const mirror=await stored();
+ assert.equal(mirror.after,4);
+ assert.deepEqual(mirror.queue,[{...old,operation:ack.operation,localTime:2}]);
+ assert.deepEqual(mirror.rows,[old]);
+ assert.deepEqual(client.find(identity),old);
+ assert.equal((await status()).pending,1);
+ assert.match((await status()).error,/invalid/i);
+});
+
+for(const code of [401,403]){
+ test('HTTP '+code+' stops sync before reading an oversized body',async t=>{
+  let cancelled=false,reads=0;
+  const body=new ReadableStream({
+   pull(controller){reads++;controller.enqueue(Buffer.alloc(limit+1));},
+   cancel(){cancelled=true;},
+  },{highWaterMark:0});
+  const response=new Response(body,{status:code,headers:code===401?{'Content-Length':String(limit+1)}:{}});
+  const {client,status,stored,calls}=await exchange(t,response);
+  const state=await status();
+  assert.equal(state.enabled,false);
+  assert.match(state.error,code===401?/no longer linked/i:/forbidden/i);
+  assert.equal(reads,0);
+  assert.equal(cancelled,true);
+  const mirror=await stored();
+  assert.equal(mirror.enabled,false);
+  assert.equal(mirror.after,4);
+  assert.deepEqual(mirror.queue,[{...old,operation:ack.operation,localTime:2}]);
+  t.mock.timers.tick(120000);
+  client.wake();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,1);
+ });
+}

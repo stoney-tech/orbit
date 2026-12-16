@@ -42,7 +42,11 @@ async function readSyncPage(response){
    bytes.set(value,size);
    size+=value.byteLength;
   }
-  return JSON.parse(new TextDecoder().decode(bytes.subarray(0,size)));
+  try{
+   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,size)));
+  }catch{
+   throw new SyncPageError('The Orbit sync service returned an invalid response.');
+  }
  }catch(error){
   if(error instanceof SyncPageError)throw error;
   return null;
@@ -124,6 +128,12 @@ function openWatching({folder,safeStorage,changed=()=>{},fetchImpl=fetch,focused
     ...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,
    redirect:'error',signal:AbortSignal.timeout(7000),
   });
+  // An authorization failure is authoritative even if its body is oversized or malformed.
+  if(response.status===401||response.status===403){
+   void response.body?.cancel().catch(()=>{});
+   const message=response.status===401?'This device is no longer linked.':'Synchronization is forbidden for this device.';
+   throw Object.assign(Error(message),{status:response.status});
+  }
   const result=await readSyncPage(response);
   if(!response.ok||!result)throw Object.assign(Error(result?.error||'The Orbit sync service is unavailable.'),{status:response.status});
   return result;
@@ -173,9 +183,15 @@ function openWatching({folder,safeStorage,changed=()=>{},fetchImpl=fetch,focused
     retry=0;next=0;
    }catch(problem){
     if(auth!==token)return;
-    if(problem.status===401){state.enabled=false;await persist().catch(()=>{});changed(null);}
+    if(problem.status===401||problem.status===403){
+     state.enabled=false;
+     error=problem.message;
+     await persist().catch(()=>{});
+     changed(null);
+     return;
+    }
     const previousError=error;
-    error=problem instanceof SyncPageError?problem.message:problem.status===401?'This device is no longer linked.':state.queue.length?'Offline · changes saved on this device.':'Waiting for Orbit synchronization.';
+    error=problem instanceof SyncPageError?problem.message:state.queue.length?'Offline · changes saved on this device.':'Waiting for Orbit synchronization.';
     next=Date.now()+Math.min(120000,5000*2**Math.min(retry++,5));
     if(problem instanceof SyncPageError&&previousError!==error)changed(null);
    }
