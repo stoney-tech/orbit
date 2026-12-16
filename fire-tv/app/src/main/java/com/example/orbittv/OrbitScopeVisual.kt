@@ -74,7 +74,8 @@ internal class OrbitScopeVisual(private val density: Float, compact: Boolean) {
             val inset = width * scopeInset
             val span = width - 2f * inset
             val resized = this@OrbitScopeVisual.width != width || this@OrbitScopeVisual.height != height
-            if (resized) {
+            // Inline owns only the trace. Keep the last fullscreen cache keys until it returns.
+            if (!inline && resized) {
                 this@OrbitScopeVisual.width = width
                 this@OrbitScopeVisual.height = height
                 grid.rewind()
@@ -91,7 +92,7 @@ internal class OrbitScopeVisual(private val density: Float, compact: Boolean) {
                     grid.lineTo(inset + span, y)
                 }
             }
-            if (resized || ambientColor != color || ambientPaint.shader == null) {
+            if (!inline && (resized || ambientColor != color || ambientPaint.shader == null)) {
                 ambientColor = color
                 ambientPaint.shader = RadialGradient(width * .5f, height * LinuxFallingLines.fallingAmbientY,
                     minOf(width, height) * LinuxFallingLines.fallingAmbientRadius, color, color and 0xffffff, Shader.TileMode.CLAMP)
@@ -112,7 +113,11 @@ internal class OrbitScopeVisual(private val density: Float, compact: Boolean) {
             val dx = span / wave.lastIndex
             trace.rewind()
             trace.moveTo(inset, baseline - wave[0] * amplitude)
-            for (point in step until wave.lastIndex step step) trace.lineTo(inset + point * dx, baseline - wave[point] * amplitude)
+            var point = step
+            while (point < wave.lastIndex) {
+                trace.lineTo(inset + point * dx, baseline - wave[point] * amplitude)
+                point += step
+            }
             trace.lineTo(inset + span, baseline - wave.last() * amplitude)
 
             val alpha = (scopeTraceAlpha(bass, options.brightness) * 255).roundToInt().coerceIn(0, 255)
