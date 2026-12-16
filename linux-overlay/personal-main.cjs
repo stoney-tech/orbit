@@ -97,11 +97,24 @@ app.whenReady().then(async()=>{
   });
  }
  tray=new Tray(path.join(__dirname,process.platform==='linux'?'icon.png':'orbit.ico'));tray.setToolTip('Orbit Personal');tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Orbit',click:()=>{win.show();win.focus();}},{label:'Quit Orbit',click:()=>{quitting=true;app.quit();}}]));tray.on('double-click',()=>{win.show();win.focus();});win.on('close',event=>{if(config.background&&!quitting&&!testing){event.preventDefault();win.hide();}});app.on('before-quit',()=>quitting=true);
- ipcMain.handle('personal-configure',(e,values)=>{if(!trusted(e))throw Error('Untrusted sender');for(const [key,value]of Object.entries(values)){if(key==='primarySearchProvider'){if(!['indexer','orion'].includes(value))throw Error('Invalid search provider');config[key]=value;continue;}if(key==='websiteURL'){const url=new URL(value);if(url.protocol!=='https:'||url.origin!==value||url.username||url.password)throw Error('Use an exact HTTPS website origin');config.websiteURL=value;continue;}if(!['background','startup','launchFullscreen','autoScan','serverStartup','hardwareAcceleration','remoteHosting'].includes(key)||typeof value!=='boolean')throw Error('Invalid setting');if(key==='startup'){if(!app.isPackaged)throw Error('Startup registration requires the installed application');app.setLoginItemSettings({openAtLogin:value});}config[key]=value;}fs.writeFileSync(configFile+'.tmp',JSON.stringify(config));fs.renameSync(configFile+'.tmp',configFile);return config;});
+ ipcMain.handle('personal-configure',(e,values)=>{if(!trusted(e))throw Error('Untrusted sender');for(const [key,value]of Object.entries(values)){if(key==='primarySearchProvider'){if(!['indexer','orion'].includes(value))throw Error('Invalid search provider');config[key]=value;continue;}if(key==='websiteURL'){const url=new URL(value);if(url.protocol!=='https:'||url.origin!==value||url.username||url.password)throw Error('Use an exact HTTPS website origin');config.websiteURL=value;continue;}if(!['background','startup','launchFullscreen','autoScan','serverStartup','hardwareAcceleration','remoteHosting'].includes(key)||typeof value!=='boolean')throw Error('Invalid setting');if(key==='startup'){if(!app.isPackaged)throw Error('Startup registration requires the installed application');app.setLoginItemSettings({openAtLogin:value});}config[key]=value;}
+  if(values.autoScan===false)library.pauseScanWatches();
+  const serialized=JSON.stringify(config);
+  try{
+   if(!fs.existsSync(configFile)||fs.readFileSync(configFile,'utf8')!==serialized){
+    fs.writeFileSync(configFile+'.tmp',serialized);
+    fs.renameSync(configFile+'.tmp',configFile);
+   }
+  }catch(error){
+   console.error('Saving personal settings failed',error);
+   throw error;
+  }
+  return config;
+ });
  ipcMain.handle('personal-home',e=>{if(!trusted(e))throw Error('Untrusted sender');return true;});
  ipcMain.handle('personal-settings',e=>{if(!trusted(e))throw Error('Untrusted sender');return config;});
 
- const library=require('./library-desktop.cjs')({app,ipcMain,dialog,win,knownMedia});
+ const library=require('./library-desktop.cjs')({app,ipcMain,dialog,win,knownMedia,autoScanEnabled:()=>config.autoScan});
  let websiteImport=null;ipcMain.handle('website-library-import',async event=>{if(!trusted(event)||event.senderFrame!==win.webContents.mainFrame)throw Error('Untrusted sender');if(websiteImport)throw Error('Website import is already running');websiteImport=(async()=>{const backupFolder=path.join(app.getPath('appData'),'Orbit Migration Backups',new Date().toISOString().replace(/[:.]/g,'-'));fs.mkdirSync(backupFolder,{recursive:true});await require('node:sqlite').backup(library.db,path.join(backupFolder,'before-website-import.sqlite'));const report=await require('./website-import-client.cjs')({app,database:path.join(require('./library-location.cjs').libraryLocation({appData:app.getPath('appData'),userData:app.getPath('userData'),isolated:process.argv.some(v=>v.startsWith('--profile-dir='))}),'library.sqlite'),progress:value=>{if(!win.isDestroyed())win.webContents.send('website-import-progress',value);}});fs.writeFileSync(path.join(backupFolder,'website-import-result.json'),JSON.stringify(report,null,2));library.notifyMusicSync();if(!win.isDestroyed())win.webContents.send('personal-library-change');return report;})();try{return await websiteImport;}finally{websiteImport=null;}});
  const hosting=require('./hosting-manager.cjs')({app,ipcMain,win,config,
   getTorBoxToken:()=>require('./torbox-credentials.cjs')({folder:app.getPath('userData'),safeStorage}).get(),
@@ -555,7 +568,22 @@ app.whenReady().then(async()=>{
   return mediaRequests(request);
  });
  ipcMain.handle('desktop-interface',(event,advanced=false)=>{if(!trusted(event))throw Error('Untrusted sender');return win.loadFile(path.join(__dirname,advanced?'personal.html':'desktop-ui/index.html'));});
- const scanTimer=setInterval(()=>{if(config.autoScan&&!library.scanning&&!library.cataloging)library.scanCatalog().catch(()=>{});},300000);app.once('before-quit',()=>clearInterval(scanTimer));if(config.autoScan&&!testing)library.scanCatalog().catch(()=>{});
+ let scanTimer;
+ async function autoScan(initial=false){
+  if(quitting||!config.autoScan||library.scanning||library.cataloging)return;
+  try{
+   if(initial||library.scanPending())await library.scanCatalog();
+  }catch(error){
+   library.invalidateScan();
+   console.error('Automatic library scan failed',error);
+  }
+ }
+ win.webContents.once('did-finish-load',()=>{
+  if(quitting)return;
+  scanTimer=setInterval(()=>void autoScan(),300000);
+  if(!testing)void autoScan(true);
+ });
+ app.once('before-quit',()=>clearInterval(scanTimer));
  const supportEmail='mailto:support@orbitmedia.app';
  const coffeePage='https://buymeacoffee.com/stoney420';
  function openAboutLink(url){
