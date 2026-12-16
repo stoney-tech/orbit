@@ -49,14 +49,28 @@ class FlaggedUnavailable(RuntimeError):
         super().__init__('TorBox flagged this download or file. It is unavailable.')
 
 
+class InvalidSafetyFlag(RuntimeError):
+    def __init__(self):
+        super().__init__('Video unavailable. TorBox returned an invalid safety flag.')
+
+
 def blocked(flag):
     # Absent/null means unscanned. Numeric zero is not the boolean False.
     return flag is not None and flag is not False
 
 
 def blocked_ids(files):
-    # A duplicate entry cannot clear a flag on the same provider file ID.
-    return {str(f.get('id')) for f in files if isinstance(f, dict) and blocked(f.get('infected'))}
+    # Membership blocks the ID. Only an explicit true row supports a positive report.
+    denied = {}
+    for file in files:
+        if isinstance(file, dict) and blocked(file.get('infected')):
+            key = str(file.get('id'))
+            denied[key] = denied.get(key, False) or file['infected'] is True
+    return denied
+
+
+def safety_error(positive):
+    return FlaggedUnavailable() if positive else InvalidSafetyFlag()
 
 
 def myitem(token, torrent_id):
@@ -74,7 +88,7 @@ def myitem(token, torrent_id):
     if item is not None and (not isinstance(item, dict) or str(item.get('id')) != str(torrent_id)):
         raise RuntimeError('TorBox returned an invalid item.')
     if item is not None and blocked(item.get('is_infected')):
-        raise FlaggedUnavailable()
+        raise safety_error(item['is_infected'] is True)
     return item
 
 
@@ -82,8 +96,9 @@ def recheck_selection(token, torrent_id, selected, *, whole_download=False):
     item = myitem(token, torrent_id)
     files = (item or {}).get('files') or []
     denied = blocked_ids(files)
-    if (whole_download and denied) or str(selected['id']) in denied:
-        raise FlaggedUnavailable()
+    selected_id = str(selected['id'])
+    if (whole_download and denied) or selected_id in denied:
+        raise safety_error(any(denied.values()) if whole_download else denied[selected_id])
     for file in files:
         if isinstance(file, dict) and file.get('id') == selected['id']:
             if not file.get('zipped') and (file.get('name') or file.get('short_name')) == (
@@ -121,16 +136,16 @@ def resolve(token, batch, episode=None, cache=None, *, file_matches=None, deferr
             files=[f for f in torrent.get('files',[]) if isinstance(f,dict) and str(f.get('name') or f.get('short_name') or '').lower().endswith(VIDEO) and f.get('id') is not None]
             denied = blocked_ids(torrent['files'])
             if denied and whole_download:
-                raise FlaggedUnavailable()
+                raise safety_error(any(denied.values()))
             only_video = len(files) == 1
             files = [f for f in files if str(f['id']) not in denied]
             if denied and not files:
-                raise FlaggedUnavailable()
+                raise safety_error(any(denied.values()))
             if file_matches is not None:
                 scored = [(file_matches(f, torrent.get('name'), only_video), f) for f in files]
                 best = max((score for score, _ in scored), default=0)
                 if denied and not best:
-                    raise FlaggedUnavailable()
+                    raise safety_error(any(denied.values()))
                 mismatched |= bool(files and not best)
                 files = [f for score, f in scored if score and score == best]
                 if deferred is not None and best == 1:
@@ -168,8 +183,9 @@ def queue(token, batch, progress, *, interval=5):
     while True:
         torrent=myitem(token,torrent_id)
         if isinstance(torrent,dict):
-            if blocked_ids(torrent.get('files') or []):
-                raise FlaggedUnavailable()
+            denied = blocked_ids(torrent.get('files') or [])
+            if denied:
+                raise safety_error(any(denied.values()))
             state=str(torrent.get('download_state') or '')[:60]
             try: pct=max(0,min(100,round(float(torrent.get('progress') or 0)*100)))
             except (TypeError,ValueError):pct=0

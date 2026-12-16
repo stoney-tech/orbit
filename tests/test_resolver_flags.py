@@ -43,9 +43,11 @@ class ResolverFlags(unittest.TestCase):
     def resolve(self, mode='play'):
         resolver.resolve_request({'title': 'Film', 'year': 2021, 'mode': mode}, 'fixture', None)
 
-    def blocked(self, mode):
-        with self.assertRaisesRegex(RuntimeError, 'flagged.*unavailable'):
+    def blocked(self, mode, positive=True):
+        with self.assertRaises(RuntimeError) as caught:
             self.resolve(mode)
+        self.assertEqual(str(caught.exception), 'TorBox flagged this download or file. It is unavailable.'
+                         if positive else 'Video unavailable. TorBox returned an invalid safety flag.')
         self.assertEqual(self.signs, [])
         self.assertNotIn('torbox-complete', [stage for stage, _ in self.events])
 
@@ -87,6 +89,22 @@ class ResolverFlags(unittest.TestCase):
         self.item['files'].append({'id': 0, 'infected': True})
         self.blocked('play')
 
+    def test_duplicate_malformed_id(self):
+        self.item['files'].append({'id': 0, 'infected': 1})
+        self.blocked('play', positive=False)
+
+    def test_positive_duplicate_wins_in_either_order(self):
+        self.item['files'].append({'id': 0, 'infected': True})
+        self.file['infected'] = 'true'
+        self.blocked('play')
+        self.item['files'].reverse()
+        self.blocked('play')
+
+    def test_deferred_selection_uses_only_selected_id(self):
+        self.file['name'] = 'Film.mkv'
+        self.latest = dict(self.item, files=[dict(self.file, infected=0), {'id': 1, 'infected': True}])
+        self.blocked('play', positive=False)
+
     def test_allowed_sibling(self):
         self.item['files'].append({'id': 1, 'name': 'Film.2021.mkv', 'size': 500, 'infected': 0})
         self.resolve()
@@ -111,7 +129,7 @@ def flag_case(stage, field, value, blocked):
             target = self.latest if field == 'is_infected' else self.latest['files'][0]
             target[field] = value
         if blocked:
-            self.blocked(mode)
+            self.blocked(mode, positive=value is True)
         else:
             self.resolve(mode)
             if mode == 'queue':
