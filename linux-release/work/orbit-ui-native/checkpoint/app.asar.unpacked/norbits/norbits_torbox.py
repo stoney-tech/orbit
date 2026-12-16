@@ -60,10 +60,15 @@ def myitem(token, torrent_id):
         raise RuntimeError('TorBox returned an invalid item.')
     return item
 
-def resolve(token, batch, episode=None, cache=None):
+class NoMatchingFile(RuntimeError):
+    pass
+
+
+def resolve(token, batch, episode=None, cache=None, *, file_matches=None):
     hashes=[key.removeprefix('urn:btih:') for key,_,_ in batch]
     cached=cached_hashes(token,hashes,cache)
     pending=False
+    mismatched=False
     for key,item,source in batch:
         if key.removeprefix('urn:btih:') not in cached: continue
         try:
@@ -76,7 +81,11 @@ def resolve(token, batch, episode=None, cache=None):
                 pending=True
                 continue
             files=[f for f in torrent.get('files',[]) if isinstance(f,dict) and str(f.get('name') or f.get('short_name') or '').lower().endswith(VIDEO) and f.get('id') is not None]
-            if episode:
+            if file_matches is not None:
+                verified = [f for f in files if file_matches(f, torrent.get('name'), len(files) == 1)]
+                mismatched |= bool(files and not verified)
+                files = verified
+            elif episode:
                 pattern=re.compile(r'(?i)(?<!\d)s0*%de0*%d(?!\d)|(?<!\d)0*%dx0*%d(?!\d)'%(episode[0],episode[1],episode[0],episode[1]))
                 files=[f for f in files if pattern.search(str(f.get('name') or f.get('short_name') or ''))]
             if not files:continue
@@ -85,9 +94,15 @@ def resolve(token, batch, episode=None, cache=None):
             address=urlsplit(url) if isinstance(url,str) else None
             if address and address.scheme=='https' and address.hostname and not address.username and not address.password:
                 return key,item,source,url
+        except HTTPError as error:
+            error.close()
+            if error.code in (401, 403):
+                raise RuntimeError('TorBox rejected the credentials.') from None
+            raise RuntimeError('TorBox is unavailable.') from None
         except (OSError, ValueError, KeyError, TypeError):
             continue
     if pending: raise RuntimeError("TorBox file is not available yet.")
+    if mismatched: raise NoMatchingFile('No matching releases were found.')
     return None
 
 def queue(token, batch, progress, *, interval=5):

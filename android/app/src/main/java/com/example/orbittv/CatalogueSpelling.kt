@@ -191,7 +191,8 @@ internal object CatalogueSpelling {
                     val literal = literalKey?.let { distance(it, key) }
                     listOfNotNull(dated, literal).minOrNull()
                 }.minOrNull()
-            minimum?.let { Match(candidate.value, it == 0, it) }
+            minimum?.let { Match(candidate.value, it == 0 && (query.season == null ||
+                (candidate.season == query.season && candidate.episode == query.episode)), it) }
         }.sortedBy(Match<T>::distance).toList()
     }
 

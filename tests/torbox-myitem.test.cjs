@@ -7,7 +7,7 @@ const {randomUUID} = require('node:crypto');
 const {getTorBoxVideoUrl, listTorBoxVideos} = require('../linux-release/web-legacy/lib/stream-torbox.ts');
 
 const fixture = randomUUID();
-const item = {id:42, download_finished:true, files:[{id:2,name:'Fixture Show S01E02.mp4'}]};
+const item = {id:42, download_finished:true, files:[{id:2,name:'Fixture Show 2026 S01E02.mp4'}]};
 const lookup = {title:'Fixture Show',season:1,episode:2,year:2026,imdbId:'tt0123456'};
 const signal = new AbortController().signal;
 const link = 'https://fixture.torbox.app/movie.mp4';

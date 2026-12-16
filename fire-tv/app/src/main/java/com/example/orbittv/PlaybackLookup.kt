@@ -94,6 +94,7 @@ internal class PlaybackLookup(
         val torBoxPolicy = plan.torBoxPolicy()
         var fileFailure: String? = null
         var discoveredFileUnavailable = false
+        var rejectedFiles = false
         var flagged = false
         fun recordFlag(failure: IOException) {
             if ((failure as? ProviderFailure)?.problem == ProviderProblem.FLAGGED) flagged = true
@@ -170,7 +171,10 @@ internal class PlaybackLookup(
                     })
                 }
                 remember(matched)
-                if (matched.none { it.match == PlayMatch.VERIFIED }) {
+                if (files.isNotEmpty() && matched.none { it.match == PlayMatch.VERIFIED }) {
+                    rejectedFiles = true
+                    details += "$label · no matching file for this title or episode"
+                } else if (matched.isEmpty()) {
                     discoveredFileUnavailable = true
                     notices += "TorBox did not confirm a matching playable file for this cached release."
                     details += "$label · cache hit did not verify a matching ready file"
@@ -502,6 +506,8 @@ internal class PlaybackLookup(
                 "Search incomplete. See provider details for the checks Orbit could not finish."
             quality.maximum != null && candidates.values.any { !quality.permits(height(it)) } ->
                 SourceLookupOutcome.NO_MATCH to "No matching file has a verified resolution within your selected maximum."
+            rejectedFiles || reviewOnly.any { it.match == PlayMatch.POSSIBLE } ->
+                SourceLookupOutcome.NO_MATCH to "No matching file was verified for this title or episode."
             sources.isEmpty() -> {
                 val configured = providers.hasDiscoveryConfiguration()
                 val needsConnection = discoveryActivity.isEmpty() && !configured
@@ -587,7 +593,9 @@ internal class PlaybackLookup(
 }
 
 internal fun VideoIdentity.playMatch(other: VideoIdentity): PlayMatch? {
-    if (season != other.season || episode != other.episode) return null
+    if ((season == null) != (episode == null) || season != other.season || episode != other.episode) return null
+    if (year != null && other.year != null && year != other.year) return null
+    if (imdb != null && other.imdb != null && !imdb.equals(other.imdb, true)) return null
     if (tmdb != null && other.tmdb != null) return PlayMatch.VERIFIED.takeIf { tmdb == other.tmdb }
     return match.playMatch(other.match)
 }

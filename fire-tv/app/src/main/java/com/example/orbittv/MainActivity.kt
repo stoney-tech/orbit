@@ -7663,7 +7663,7 @@ class MainActivity : Activity() {
                                         else "Available in your TorBox library."
                                     val target = videoIdentity?.match ?: result.identity
                                     val exact = files.filter { file ->
-                                        target == null || file.identity?.let(target::playMatch) != null
+                                        target == null || file.identity?.let(target::playMatch) == PlayMatch.VERIFIED
                                     }
                                     exact.forEach { torFileButton(matchingFiles, it, target, videoIdentity) }
                                     if (files.isNotEmpty() && exact.isEmpty()) {

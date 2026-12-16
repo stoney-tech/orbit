@@ -49,13 +49,50 @@ class PlaybackLookupTest {
 
     @Test fun episodeFileVariantsIncludeSeasonPacksAndRejectAdjacentEpisodes() {
         val target = TitleIdentity("Orbit Archive", 2026, 2, 8, null)
-        assertEquals(PlayMatch.VERIFIED, target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.2x08.mp4"))))
-        assertEquals(PlayMatch.VERIFIED, target.playMatch(requireNotNull(fileIdentity("S02E08.mp4", "Orbit Archive Season 02"))))
+        // Title-only episode names are held for review; an agreeing year (file or folder) verifies them.
+        assertEquals(PlayMatch.POSSIBLE, target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.2x08.mp4"))))
+        assertEquals(PlayMatch.VERIFIED, target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.2026.2x08.mp4"))))
+        assertEquals(PlayMatch.POSSIBLE, target.playMatch(requireNotNull(fileIdentity("S02E08.mp4", "Orbit Archive Season 02"))))
+        assertEquals(PlayMatch.VERIFIED, target.playMatch(requireNotNull(fileIdentity("S02E08.mp4", "Orbit Archive (2026) Season 02"))))
         assertEquals(PlayMatch.VERIFIED, target.playMatch(requireNotNull(
             fileIdentity("Episode 08.mp4", "Orbit Archive (2026)", "Season 02"))))
         assertNull(target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.2x07.mp4"))))
         assertNull(fileIdentity("Orbit.Archive.S02E08E09.1080p.mp4"))
         assertNull(fileIdentity("Orbit.Archive.S02E08.Sample.1080p.mp4"))
+    }
+
+    @Test fun rejectSimilarTitlesSequelsAndConflictingYears() {
+        val movie = TitleIdentity("Dune", 2021, null, null, "tt0123456")
+        for (file in listOf("Dunes.2021.mkv", "Dune.II.2021.mkv", "Dune.2021.Part.2.mkv"))
+            assertNull(fileIdentity(file)?.let(movie::playMatch))
+        assertNull(movie.playMatch(movie.copy(year = 1984)))
+        val show = VideoIdentity("Archive", 2026, 1, 2, tmdb = 520)
+        assertNull(show.playMatch(show.copy(year = 1999)))
+        val partial = show.copy(episode = null)
+        assertNull(partial.playMatch(partial))
+        assertNull(partial.match.playMatch(partial.match))
+        assertNull(fileIdentity("Archive.2026.S01E02.S01E03.mkv"))
+    }
+
+    @Test fun sameNameWorksWithoutAnAgreeingYearAreHeldForReview() {
+        val dune = TitleIdentity("Dune", 2021, null, null, null)
+        assertEquals(PlayMatch.POSSIBLE, dune.playMatch(requireNotNull(fileIdentity("Dune.1080p.BluRay.mkv"))))
+        assertNull(dune.playMatch(requireNotNull(fileIdentity("Dune.1984.1080p.BluRay.mkv"))))
+        assertEquals(PlayMatch.VERIFIED, dune.playMatch(requireNotNull(fileIdentity("Dune.2021.2160p.mkv"))))
+        assertEquals(PlayMatch.VERIFIED, dune.playMatch(requireNotNull(fileIdentity("Dune.1080p.mkv", "Dune (2021)"))))
+
+        val office = TitleIdentity("The Office", 2005, 1, 1, null)
+        assertEquals(PlayMatch.POSSIBLE, office.playMatch(requireNotNull(fileIdentity("The.Office.S01E01.1080p.WEB-DL.mkv"))))
+        assertEquals(PlayMatch.VERIFIED, office.playMatch(requireNotNull(fileIdentity("The.Office.2005.S01E01.1080p.mkv"))))
+        assertNull(office.playMatch(requireNotNull(fileIdentity("The.Office.2001.S01E01.mkv"))))
+
+        val doctor = TitleIdentity("Doctor Who", 2005, 1, 1, null)
+        assertEquals(PlayMatch.POSSIBLE, doctor.playMatch(requireNotNull(fileIdentity("Doctor.Who.S01E01.720p.mkv"))))
+        assertNull(doctor.playMatch(requireNotNull(fileIdentity("Doctor.Who.1963.S01E01.mkv"))))
+        assertNull(doctor.playMatch(requireNotNull(fileIdentity("Doctor.Who.S01E01.mkv", "Doctor Who 1963"))))
+        assertEquals(PlayMatch.VERIFIED, doctor.playMatch(requireNotNull(fileIdentity("Doctor.Who.S01E01.mkv", "Doctor Who (2005)"))))
+        assertEquals(PlayMatch.VERIFIED, doctor.copy(imdb = "tt0436992")
+            .playMatch(TitleIdentity("Doctor Who", null, 1, 1, "tt0436992")))
     }
 
     @Test fun normalizedTitlesDoNotOverrideAnExplicitIdentityConflict() {

@@ -93,3 +93,12 @@ test('one optional evidence-based retry and three suggestions at most', () => {
   const alternatives = Array.from({length: 5}, (_, index) => title(String(index + 1), 'Sillo', 2021 + index));
   assert.deepEqual(suggested('Silllo', ...alternatives).map(item => item.id), ['1', '2', '3']);
 });
+
+test('a series or partial coordinates cannot establish an exact episode', () => {
+  const series = title('tv:5', 'Silo');
+  const query = 'Silo S02E04';
+  assert.equal(ranked(query, series)[0].exact, false);
+  assert.equal(ranked(query, {...series,season:2})[0].exact, false);
+  assert.equal(ranked(query, {...series,season:2,episode:4})[0].exact, true);
+  assert.deepEqual(ranked(query, {...series,season:1,episode:4}), []);
+});

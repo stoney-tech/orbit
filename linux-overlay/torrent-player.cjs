@@ -78,6 +78,11 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
    return url;
   }catch(error){
    if(current===session&&!session.cancelled){
+    if(error?.reason==='credentials'){
+     cleanup(session);
+     current=null;
+     throw error;
+    }
     if(error?.reason==='not-found')stage(session,{stage:'search-complete',source,count:0});
     else stage(session,{stage:'search-unavailable',source});
    }
@@ -158,7 +163,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
   const signal=session.qualityController.signal;
   return createQualitySession({lookup,maximum:quality.maximum(),signal,match:quality.match,
    owned:async()=>{
-    if(!torboxToken)return [];
+    if(!torboxToken)throw Object.assign(Error('Connect TorBox in Settings → Connections before playing.'),{problem:'configuration'});
     const task=prepared;
     if(task?.quality){
      const cancel=()=>task.controller.abort();
@@ -187,9 +192,12 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
    files:id=>quality.files(id,lookup,torboxToken,signal),sign:reference=>quality.sign(reference,torboxToken,signal),
    stage:data=>stage(session,data)});
  }
+ function preparedIdentity({imdbId,title,originalTitle,year,primaryProvider},season,episode){
+  return JSON.stringify([imdbId,title,originalTitle,year,season,episode,primaryProvider]);
+ }
  async function next(session){
   let lastError;
-  const preparedKey=JSON.stringify([session.request.imdbId,session.request.season,session.request.episode,session.request.primaryProvider]);
+  const preparedKey=preparedIdentity(session.request,session.request.season,session.request.episode);
   if(prepared&&(prepared.key!==preparedKey||prepared.controller&&prepared.token!==session.request.torboxToken))discardPrepared();
   let ownedUrl=null;
   if(prepared?.controller&&!prepared.quality){
@@ -344,7 +352,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
   const session=current;
   if(closing||!session||!session.delivered||session.cancelled||!session.request.episode)return false;
   if(!Number.isInteger(season)||!Number.isInteger(episode)||season<1||season>500||episode<1||episode>5000)throw Error('Invalid next episode.');
-  const key=JSON.stringify([session.request.imdbId,season,episode,session.request.primaryProvider]);
+  const key=preparedIdentity(session.request,season,episode);
   if(prepared?.key===key)return true;
   discardPrepared();
   if(session.quality){

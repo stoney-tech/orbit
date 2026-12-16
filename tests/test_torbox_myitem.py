@@ -91,3 +91,28 @@ class TorBoxTests(unittest.TestCase):
             with patch.object(provider, 'urlopen', side_effect=[response]):
                 with self.assertRaisesRegex(RuntimeError, message):
                     provider.myitem('fixture', 42)
+
+
+class ProviderCompatibilityTests(unittest.TestCase):
+    def test_cached_movie_preserves_reference_and_file_zero(self):
+        movie = {'id': 42, 'files': [{'id': 0, 'short_name': 'Orbit.2024.mkv', 'size': 10}]}
+        with patch.object(provider, 'api', side_effect=[{HASH: True}, {'torrent_id': 42}, movie, LINK]) as api:
+            self.assertEqual(provider.resolve('fixture', BATCH), (*BATCH[0], LINK))
+            self.assertEqual(api.call_args.kwargs['query']['file_id'], 0)
+
+    def test_cache_miss_does_not_create_or_sign(self):
+        with patch.object(provider, 'api', return_value=[]) as api:
+            self.assertIsNone(provider.resolve('fixture', BATCH))
+            self.assertEqual(api.call_count, 1)
+
+    def test_alternate_episode_marker_still_resolves(self):
+        item = {'id': 42, 'files': [{'id': 7, 'name': 'Show.1x02.mp4'}]}
+        with patch.object(provider, 'api', side_effect=[[{'hash': HASH}], {'torrent_id': 42}, item, LINK]):
+            self.assertEqual(provider.resolve('fixture', BATCH, (1, 2)), (*BATCH[0], LINK))
+
+    def test_rejected_create_and_sign_credentials_are_not_search_misses(self):
+        for prefix in [[{HASH: True}], [{HASH: True}, {'torrent_id': 42}, ITEM]]:
+            denied = HTTPError('fixture', 401, '', {}, None)
+            with patch.object(provider, 'api', side_effect=prefix + [denied]):
+                with self.assertRaisesRegex(RuntimeError, 'credentials'):
+                    provider.resolve('fixture', BATCH, (1, 2))

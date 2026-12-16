@@ -14,10 +14,12 @@ const fileLimit=8,referenceLimit=2;
 // existing external providers discover candidates, and verifies only contenders.
 function createQualitySession({lookup,maximum,owned,discover,associate,files,sign,match,stage,signal}){
  const all=new Map(), attempts=new Map(), rejected=new Set(), tried=new Set();
+ let mismatched=false;
  let initialized=false, discoveryError, incomplete=false, unconfigured=false, cacheMiss=false, failedFile=false;
  const permitted=candidate=>!maximum||height(candidate.quality)>0&&height(candidate.quality)<=maximum;
  function remember(items){
   for(const item of items){
+   if(!(item.confidence>=2))continue;
    const {kind,torrentId,fileId}=item.reference;
    const key=`${kind}:${torrentId}:${fileId}`;
    all.set(key,{...item,id:key,resolutionEvidence:item.quality?'file-name':'unknown',
@@ -37,6 +39,7 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
    }else stage({stage:'search-complete',source:'TorBox library',count:rows.length});
   }catch(error){
    signal.throwIfAborted();
+   if(error.reason==='credentials'||error.problem==='configuration')throw error;
    incomplete=error.reason!=='not-found';
    stage({stage:error.reason==='not-found'?'search-complete':'search-unavailable',source:'TorBox library',count:0});
   }
@@ -64,7 +67,9 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
   attempts.set(candidate.source,(attempts.get(candidate.source)??0)+1);
   rejected.add(candidate.id);
   const id=await associate(candidate.hash);
-  const confirmed=await files(id);
+  const filesById=await files(id);
+  const confirmed=filesById.filter(file=>file.confidence>=2);
+  if(filesById.length&&!confirmed.length)throw Object.assign(Error('No matching releases were found.'),{reason:'not-found'});
   signal.throwIfAborted();
   const confidence=confirmed.reduce((best,file)=>Math.max(best,file.confidence),0);
   const exact=confirmed.filter(file=>file.confidence===confidence);
@@ -98,17 +103,24 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
      resolutionEvidence:candidate.resolutionEvidence,ready:true,delivery:'unmeasured'});
     stage({stage:'stream-ready'});
     return {url,id:candidate.id,label:candidate.label,sources:options()};
-   }catch{signal.throwIfAborted();failedFile=true;rejected.add(candidate.id);stage({stage:'candidate-unavailable'});}
+   }catch(error){
+    signal.throwIfAborted();
+    if(error.reason==='credentials'||error.problem==='configuration')throw error;
+    if(error.reason==='not-found')mismatched=true;
+    else failedFile=true;
+    rejected.add(candidate.id);
+    stage({stage:'candidate-unavailable'});
+   }
   }
   if(remaining().length){incomplete=true;stage({stage:'verification-limit'});}
-  if(failedFile)throw Error('No matching cached TorBox release was found for this title or episode.');
   if(discoveryError)throw discoveryError;
+  if(unconfigured&&!all.size)throw Object.assign(Error('No external source is configured.'),{problem:'configuration'});
+  if(failedFile)throw Error('No matching cached TorBox release was found for this title or episode.');
   if(incomplete)throw Error('Couldn’t complete the search.');
   if(all.size&&maximum&&![...all.values()].some(permitted))
    throw Error('No matching file has a verified resolution within your selected maximum.');
-  if(cacheMiss)throw Error('No matching cached TorBox release was found for this title or episode.');
-  if(unconfigured)throw Error('No external source is configured.');
-  throw Error('No matching releases were found.');
+  if(cacheMiss&&!mismatched)throw Error('No matching cached TorBox release was found for this title or episode.');
+  throw Object.assign(Error('No matching releases were found.'),{reason:'not-found'});
  }
  async function choose(id){
   signal.throwIfAborted();
