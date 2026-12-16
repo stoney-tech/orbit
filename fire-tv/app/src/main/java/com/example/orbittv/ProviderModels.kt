@@ -111,7 +111,8 @@ private val sequelSuffix = Regex("""\b(?:part|chapter|episode|volume) (?:\d+|[iv
 private val yearNumber = Regex("""\b(?:19|20)\d{2}\b""")
 private val releaseTag = Regex("""\b(?:480p|576p|720p|1080[pi]|1440p|2160p|4k|web[- ]?dl|webrip|blu[- ]?ray|bdrip|remux|x26[45]|h26[45]|hevc|hdr10)\b""", RegexOption.IGNORE_CASE)
 // Only interpret extra tags after the requested title. "Web" can be part of "Madame Web".
-private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)"""
+private const val audioLabel = """(?:dts hd ma (?:[12] 0|[2567] 1)|atmos|(?:[1-9]|1[0-6])ch)"""
+private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|$audioLabel|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)"""
 private val movieTags = Regex("""$movieTag(?:\s+$movieTag)*""")
 
 private val firstMovieTag = Regex("""^$movieTag """)
