@@ -1,10 +1,10 @@
 # Visualizer handoff
 
-Codex’s results on main `abb134f`, including PRs #25 and #29. Use real playback audio for device checks. The website and its visualizers live in a separate private repository.
+Codex verified main `abb134fb261a2a00cc5291a2f420a5dd0186d06b`. [PR #25](https://github.com/stoney-tech/orbit/pull/25) merged the native fixes and Linux-only Strands preview in `f986d44` (head `459f345`). This revision also includes PR #29. Use real playback audio for device checks. The website and its visualizers live in a separate private repository.
 
-## Shipped in source
+## Visualizers on main
 
-Android and Fire TV use the smooth, particle-free ORB-024 oscilloscope. Linux alone offers **Strands (preview)**. Classic is the default and the fallback for unknown styles. Against `459f345`, Classic matched 54,240/54,240 values over 120 frames at each of 44.1, 48 and 96 kHz, including auto-gain.
+Android and Fire TV use the smooth, particle-free ORB-024 oscilloscope. Linux alone offers **Strands (preview)**. Classic is the default and the fallback for unknown styles. Classic matched `459f345` including auto-gain. The mixed-rate run and three fixed-rate runs (44.1, 48 and 96 kHz) each matched 54,240/54,240 values over 120 frames.
 
 Strands draws six band-driven traces. Bass hits spread and twist them, release particles and zoom the scene by at most 3.5%. Approved tuning is `pulseScale .035, attack .04 s, release .2 s, strength .8, reference .45, floor .25, amplitude .19, spread .055, restSpread .07, bandFreedom .28, beatRatio 1.22, maxParticles 1200, burstParticles 130`.
 
@@ -13,16 +13,37 @@ Strands draws six band-driven traces. Bass hits spread and twist them, release p
 - **VIZ-03 and VIZ-09 fixed.** Reduced motion clears Strands particles, pending bursts and zoom immediately. Linux scopes repaint on invalidation. Android and Fire TV mobile use 80 ms, TV scope 90 ms. Xbox holds still and Falling Lines stops advancing.
 - **VIZ-04 fixed.** Parking clears all Falling Lines rows and cached paths.
 - **VIZ-05 fixed.** The audit and performance handoff are preserved.
-- **VIZ-06 open.** The Linux release owner must reconcile the stock build and digest.
+- **VIZ-06 pending a Linux release-owner decision.** The owner must decide whether to reproduce the historical artifact or establish a new reproducible baseline. Neither path requires a physical device to verify the archive. Keep the digest unchanged until the selected build is reproducible.
 - **VIZ-07 fixed.** Nebula was removed as a visualizer. Saved Nebula opens Oscilloscope. Native quality migrates once unless scope quality already exists. Fire TV retains the separate Velvet Nebula backdrop.
 - **VIZ-08 web only.** The overlay preference fallback fix belongs in the private website repo. Deployment there is unverified.
 - **VIZ-10 fixed.** Edit the cores in `shared-app-inputs/app/`. Run `node android/scripts/sync-visualizer-core.cjs` to refresh Linux sources and native Kotlin math. CI runs the same command with `--check`. All four drift probes passed.
+
+## Read-only verification on `abb134f`
+
+Codex’s results use the current source matching helper for the desktop tests and the repository baseline files for the overlay. The Linux suites overlap. Only the three native unit suites are summed.
+
+| Suite | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Android | 98 | 0 | 0 |
+| Fire TV television | 126 | 0 | 0 |
+| Fire TV mobile | 126 | 0 | 0 |
+| **Native unit total** | **350** | **0** | **0** |
+| Native ambient redraw harness | 8 | 0 | 0 |
+| Native scope rendering harness | 8 | 0 | 0 |
+| Desktop source | 58 | 0 | 0 |
+| Linux overlay | 89 | 0 | 0 |
+| Renderer | 13 | 0 | 0 |
+| Strands combined | 23 | 0 | 0 |
+| Audio policy and catalogue | 13 | 0 | 0 |
+| Catalogue scan | 8 | 0 | 0 |
+
+Linux TypeScript and the shared-core generator check both passed. All six waveform sequence hashes and eight backdrop bitmap hashes matched `459f345`. The device checklist below remains open.
 
 ## Open checks
 
 - Stock Vite output differs from the archived chunks. Historical checks reject `connector-video.cjs` and `norbits_torbox.py`. The matching checkpoint assembles and contains Strands but fails the ASAR pin. Its old matching helper also fails four yearless tests (54/58). Current main’s helper passes 58/58 in a separate fixture. Resolve the source records before release.
 - Linux legacy audit found 2 low and 8 moderate issues. Electron is blocked because the Chromium sandbox helper lacks the required root ownership and mode 4755. Native channel power adds 512 KiB per allocated analyzer.
-- The [YouTube test race](https://github.com/stoney-tech/orbit/issues/33) has a separate test fix awaiting review. Ordinary suites passed 20/20 before and after. Delayed cleanup failed 3/3 before and passed 3/3 after. Keep yt-dlp staged.
+- The [YouTube test race](https://github.com/stoney-tech/orbit/issues/33) has a separate test fix in [draft PR #34](https://github.com/stoney-tech/orbit/pull/34). Ordinary suites passed 20/20 before and after. Delayed cleanup failed 3/3 before and passed 3/3 after. Keep yt-dlp staged.
 
 ## Real-device checklist
 
