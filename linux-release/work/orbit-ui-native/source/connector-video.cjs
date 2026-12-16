@@ -313,14 +313,14 @@ async function resolveOwnedFile(reference,token,fetchImpl,signal) {
   return signOwnedFile(reference,token,fetchImpl,signal);
 }
 
-function titleFiles(item,kind,lookup,includeQuality) {
+function titleFiles(item,kind,lookup,includeQuality,token) {
   const collection=typeof item?.name==='string'?item.name.slice(0,500):'';
   const files=ownedVideos(item,kind);
   return files.flatMap(({reference,filename})=>{
     const confidence=torBoxPlaybackMatch(filename,collection,lookup,files.length===1);
     if(!confidence)return [];
     const edition=torBoxPlaybackEdition(filename,collection,lookup);
-    return [{reference,confidence,edition,...(includeQuality?{quality:resolutionTag(filename)}:{})}];
+    return [{reference,confidence,edition,...(includeQuality?{quality:resolutionTag(filename),filename:searchResultName(filename,token)}:{})}];
   });
 }
 
@@ -328,7 +328,7 @@ async function readQualityFiles(torrentId,value,token,fetchImpl,signal) {
   const lookup=playbackLookup(value);
   if(!lookup||!safeId(torrentId))throw new RelayFailure('source');
   const item=await readLibrary('torrent',{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
-  const matches=titleFiles(item,'torrent',lookup,true);
+  const matches=titleFiles(item,'torrent',lookup,true,token);
   if(!matches.length&&ownedVideos(item,'torrent').length)throw new RelayFailure('not-found');
   return matches;
 }
@@ -362,7 +362,7 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
       const items=await requestPage(kind,page);
       if (!Array.isArray(items)) throw new RelayFailure('source');
       for (const item of items.slice(0,limit)) {
-        for (const candidate of titleFiles(item,kind,lookup,quality)) {
+        for (const candidate of titleFiles(item,kind,lookup,quality,token)) {
           const {reference,confidence}=candidate;
           exactMatch ||= confidence===3;
           const key=[kind,reference.torrentId,reference.fileId].join(':');
@@ -388,16 +388,20 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
   const best=ranked[0];
   if(quality){
     const sameTitle=ranked.filter(candidate=>candidate.confidence===best.confidence);
-    if(sameTitle.some(candidate=>candidate.edition!==best.edition))throw new RelayFailure('ambiguous');
+
     // Keep the file array and retain partial scan knowledge for the quality coordinator.
     if(!sections.every(result=>result.status==='fulfilled' && result.value===true))
       Object.defineProperty(sameTitle,'incomplete',{value:true});
     return sameTitle.sort((a,b)=>height(b.quality)-height(a.quality));
   }
+  if (best.confidence===1 && (lookup.multipleYears || ranked.length>1 ||
+      !sections.every(result=>result.status==='fulfilled' && result.value===true))) {
+    throw new RelayFailure('ambiguous','choose-file');
+  }
   if (ranked.some(candidate=>candidate.confidence===best.confidence && candidate.edition!==best.edition)) {
     throw new RelayFailure('ambiguous');
   }
-  for (const candidate of ranked.filter(candidate=>candidate.edition===best.edition).slice(0,4)) {
+  for (const candidate of ranked.filter(candidate=>candidate.confidence===best.confidence && candidate.edition===best.edition).slice(0,4)) {
     try {
       return {reference:candidate.reference,source:await signOwnedFile(candidate.reference,token,fetchImpl,requestSignal)};
     } catch (error) {

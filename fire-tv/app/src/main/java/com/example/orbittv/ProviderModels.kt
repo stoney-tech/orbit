@@ -152,11 +152,13 @@ internal data class TitleIdentity(
                 it.range.first > 0 && it.value.toInt() <= currentYear + 5
             }
             if (year != null && episode == null && sequelSuffix.containsMatchIn(spaced.substring(year.range.last + 1))) return null
+            val trailingYear = release?.let { yearNumber.find(spaced, it.range.last + 1)?.value?.toInt() }
+            if (year != null && trailingYear != null && year.value.toInt() != trailingYear) return null
             val imdb = imdbPattern.find(spaced)?.value?.lowercase(Locale.ROOT)
             val name = (if (year != null) head.take(year.range.first) else head)
                 .replace(imdbPattern, "").trim(' ', '(', ')', '[', ']', '-', '·')
             if (name.isBlank() && imdb == null) return null
-            return TitleIdentity(name.ifBlank { imdb.orEmpty() }, year?.value?.toInt(),
+            return TitleIdentity(name.ifBlank { imdb.orEmpty() }, year?.value?.toInt() ?: trailingYear,
                 episode?.groupValues?.get(1)?.toInt(), episode?.groupValues?.get(2)?.toInt(), imdb)
         }
     }
@@ -180,6 +182,9 @@ internal fun fileIdentity(name: String, folder: String = "", parent: String? = n
         val title = name.take(folderSeason.find(name)?.range?.first ?: name.length).trim()
         TitleIdentity.parse(title)?.takeIf { it.season == null && it.episode == null }
     }
+    if (file?.year != null && folderTitles.any {
+            lookupTitle(it.title) == lookupTitle(file.title) && it.year != null && it.year != file.year
+        }) return null
     if (file != null && file.season != null) {
         val matching = folderTitles.firstOrNull { lookupTitle(it.title) == lookupTitle(file.title) }
         return if (matching != null) file.copy(year = file.year ?: matching.year, imdb = file.imdb ?: matching.imdb) else file
@@ -210,11 +215,11 @@ internal enum class PlayMatch { VERIFIED, POSSIBLE }
 internal fun TitleIdentity.playMatch(other: TitleIdentity): PlayMatch? {
     if ((season == null) != (episode == null) || season != other.season || episode != other.episode) return null
     if (year != null && other.year != null && year != other.year) return null
-    if (imdb != null && other.imdb != null) return PlayMatch.VERIFIED.takeIf { imdb.equals(other.imdb, true) }
     val name = lookupTitle(title)
-    if (name.isEmpty() || name != lookupTitle(other.title)) return null
-    // A title alone does not identify a work: same-name remakes and regional versions share it.
-    // Episodes and movies both need an agreeing year (a matching folder can supply it) or provider ID.
+    val candidate = lookupTitle(other.title)
+    if (name.isEmpty() || (name != candidate && candidate != "$name group")) return null
+    if (imdb != null && other.imdb != null) return PlayMatch.VERIFIED.takeIf { imdb.equals(other.imdb, true) }
+    // Missing-year files need the full candidate set before deciding whether to play.
     return if (year != null && other.year != null) PlayMatch.VERIFIED else PlayMatch.POSSIBLE
 }
 

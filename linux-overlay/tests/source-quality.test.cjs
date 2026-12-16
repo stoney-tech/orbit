@@ -199,22 +199,24 @@ test('a partial account scan reports its limit and retains a ready SD file',asyn
  assert.ok(stages.some(event=>event.stage==='search-incomplete'&&event.source==='TorBox library'));
 });
 
-test('only dated full titles with matching episode coordinates can play',()=>{
+test('yearless titles need scoped selection and explicit conflicts never qualify',()=>{
  const movie={title:'Dune',year:2021};
- for(const name of ['Dunes.2021','Dune.2.2021','Dune.1984','Dune.1080p','Dune.2021.Part.2'])
+ for(const name of ['Dunes.2021','Dune.2.2021','Dune.1984','Dune.2021.Part.2'])
   assert.equal(torBoxPlaybackMatch(name+'.mkv','',movie),0,name);
- assert.equal(torBoxPlaybackMatch('Dune.2021.mkv','',{title:'Dune'}),0);
+ assert.equal(torBoxPlaybackMatch('Dune.2021.mkv','',{title:'Dune'}),1);
+ assert.equal(torBoxPlaybackMatch('Dune.1080p.mkv','',movie),1);
+ assert.equal(torBoxPlaybackMatch('Fixture Show S01E02.mp4','',subject),1);
  assert.equal(torBoxPlaybackMatch('Dune.2021.mkv','',movie),3);
  assert.equal(torBoxPlaybackMatch('Dune.mkv','Dune (2021)',movie),2);
  assert.equal(torBoxPlaybackMatch('Dunes.mkv','Dune (2021)',movie,true),0);
- for(const name of ['Fixture Show S01E02','Fixture Show 2025 S01E02','Fixture Show 2026 S02E02',
+ for(const name of ['Fixture Show 2025 S01E02','Fixture Show 2026 S02E02',
   'Fixture Show 2026 S01E03','Fixture Show 2026','Fixture Shows 2026 S01E02'])
   assert.equal(torBoxPlaybackMatch(name+'.mkv','',subject),0,name);
  assert.equal(torBoxPlaybackMatch('Fixture Show S01E02.mkv','Fixture Show (2026)',subject),2);
  assert.equal(torBoxPlaybackMatch('E02.mkv','Fixture Show (2026) Season 1',subject),2);
 });
 
-test('title-only owned files never sign, including after a verified link fails',async()=>{
+test('a unique yearless file signs but cannot replace a failed dated match',async()=>{
  for(const verified of [false,true]){
   const signed=[];
   const mock=async url=>{
@@ -226,8 +228,8 @@ test('title-only owned files never sign, including after a verified link fails',
     [row(1,'Fixture Show S01E02.mp4'),...(verified?[row(2,filename(2,'SD'))]:[])]:[]});
   };
   await assert.rejects(resolveOwnedTitle(subject,token,mock,new AbortController().signal),
-   {reason:verified?'source':'not-found'});
-  assert.deepEqual(signed,verified?['2']:[]);
+   {reason:'source'});
+  assert.deepEqual(signed,verified?['2']:['1']);
  }
 });
 
@@ -280,4 +282,49 @@ test('myitem distinguishes a ready wrong file from a pending item',async()=>{
   new AbortController().signal);
  await assert.rejects(files(row(42,filename(3,'SD'))),{reason:'not-found'});
  assert.deepEqual(await files(null),[]);
+});
+
+test('yearless selection prefers matching year to resolution and asks before signing remakes',async()=>{
+ const title='Fresh Movie';
+ async function select(lookup,names,answer){
+  const events=[];
+  const session=createQualitySession({lookup,maximum:0,signal:new AbortController().signal,stage:()=>{},
+   owned:async()=>resolveOwnedTitle(lookup,token,async url=>Response.json({success:true,
+    data:url.pathname.includes('/torrents/')?[row(42,...names)]:[]}),new AbortController().signal,{quality:true}),
+   discover:async()=>[],pickFile:async labels=>{events.push(labels);return answer;},
+   sign:async ref=>{events.push(ref.fileId);return 'fixture';}});
+  if(answer===-1)await assert.rejects(session.next(),{reason:'choose-file'});
+  else await session.next();
+  return events;
+ }
+ const plain='Fresh.Movie.mp4', dated='Fresh.Movie.Group.2024.mp4', old='Fresh.Movie.1999.mp4';
+ assert.deepEqual(await select({title,year:2024},[plain]),[0]);
+ assert.deepEqual(await select({title,year:2024},['Fresh.Movie.2160p.mp4',dated,old]),[1]);
+ assert.deepEqual(await select({title},[dated,old],1),[[dated,old],1]);
+ assert.deepEqual(await select({title,year:2024,multipleYears:true},[plain],-1),[[plain]]);
+ assert.deepEqual(await select(subject,['Fixture Show S01E02.mkv']),[0]);
+ assert.deepEqual(await select({...subject,multipleYears:true},['Fixture Show tt0123456 S01E02.mkv']),[0]);
+});
+
+test('desktop sends only the chosen index back to the waiting Python resolver',async t=>{
+ const app=new EventEmitter();
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'orbit-choice-'));
+ t.after(async()=>{app.emit('before-quit');await fs.rm(directory,{recursive:true,force:true});});
+ const scriptPath=path.join(directory,'choice.py');
+ await fs.writeFile(scriptPath,`
+import json,sys,signal
+assert json.loads(sys.stdin.readline())['interactive']
+print(json.dumps({'stage':'choose-file','files':['Film.1984.mkv','Film.2024.mkv']}),flush=True)
+assert json.loads(sys.stdin.readline()) == 1
+print(json.dumps({'release':'fixture'}),flush=True)
+print(json.dumps({'provider':'torbox','url':'https://fixture.invalid/chosen'}),flush=True)
+signal.pause()
+`);
+ let playback;
+ const player=createPlayer({app,scriptPath,win:{isDestroyed:()=>true},
+  pickFile:async files=>files.indexOf('Film.2024.mkv'),
+  mpv:{play:async options=>{playback=options;return {id:'fixture'};}}});
+ await player.play({title:'Film'});
+ assert.equal(playback.url,'https://fixture.invalid/chosen');
+ playback.onExit({reason:'quit',started:true,code:0});
 });

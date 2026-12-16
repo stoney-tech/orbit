@@ -343,10 +343,14 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal) {
     throw new RelayFailure(sections.every(result=>result.status==='fulfilled' && result.value===true)?'not-found':'source');
   }
   const best=ranked[0];
+  if (best.confidence===1 && (lookup.multipleYears || ranked.length>1 ||
+      !sections.every(result=>result.status==='fulfilled' && result.value===true))) {
+    throw new RelayFailure('ambiguous','choose-file');
+  }
   if (ranked.some(candidate=>candidate.confidence===best.confidence && candidate.edition!==best.edition)) {
     throw new RelayFailure('ambiguous');
   }
-  for (const candidate of ranked.filter(candidate=>candidate.edition===best.edition).slice(0,4)) {
+  for (const candidate of ranked.filter(candidate=>candidate.confidence===best.confidence && candidate.edition===best.edition).slice(0,4)) {
     try {
       return {reference:candidate.reference,source:await signOwnedFile(candidate.reference,token,fetchImpl,requestSignal)};
     } catch (error) {

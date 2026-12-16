@@ -16,7 +16,8 @@ function playbackLookup(value) {
         (!integerInRange(season, 0, 999) || !integerInRange(episode, 1, 9999)))
         return;
     return { title: title.trim(), ...(typeof originalTitle === 'string' ? { originalTitle: originalTitle.trim() } : {}),
-        year: year, season: season, episode: episode };
+        year, season, episode, imdbId:typeof value.imdbId === "string" ? value.imdbId : undefined,
+        multipleYears: value.multipleYears === true };
 }
 function validTitle(value) {
     return typeof value === 'string' && value.length <= 240 && !!words(value) && !/[\u0000-\u001f\u007f]/.test(value);
@@ -24,7 +25,7 @@ function validTitle(value) {
 function integerInRange(value, min, max) {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
 }
-const words = (name) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
+const words = (name) => name.replace(/['’]/g, '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
 const yearMarker = /^(?:18[7-9]\d|19\d{2}|20\d{2}|2100)$/;
 const movieMarker = /(?<!\S)(?:18[7-9]\d|19\d{2}|20\d{2}|2100|4k|2160p|1080p|720p|576p|480p|360p|web[ ]?dl|web[ ]?rip|blu[ ]?ray|b[dr]rip|dvd[ ]?rip|hdtv|remux|hevc|x26[45]|h[ ]?26[45]|av1)(?!\S)/gu;
 const episodeMarker = /(?<![\p{L}\p{N}])(?:s(\d{1,3})[ ._-]*e(\d{1,4})|(\d{1,3})x(\d{1,4}))(?![\p{L}\p{N}])/iu;
@@ -41,10 +42,10 @@ function releaseName(filename) {
         .replace(/^\s*(?:\[[^\]]{1,60}\]\s*)+/, tags => supplementalVideo.test(words(tags)) ? tags : '');
 }
 function canonicalTitle(value) {
-    return value.replace(/^(?:the|a|an) (?=[^ ]+ [^ ]+)/, '');
+    return value;
 }
 function titleTargets(lookup) {
-    return [canonicalTitle(words(lookup.title)), ...(lookup.originalTitle ? [canonicalTitle(words(lookup.originalTitle))] : [])];
+    return [lookup.title, lookup.originalTitle].filter(Boolean).flatMap(title => [words(title), words(title)+' group']);
 }
 function datedSeries(prefix, targets, year) {
     const tail = prefix.lastIndexOf(' ');
@@ -75,19 +76,24 @@ function movieMatch(name, targets, year) {
         if (supplementalVideo.test(suffix) || sequelMarker.test(suffix) || episodeMarker.test(suffix) ||
             seasonMarker.test(suffix) || multiEpisodeMarker.test(suffix))
             return 0;
-        const releaseYear = suffix.split(' ').find(value => yearMarker.test(value));
+        const years = suffix.split(' ').filter(value => yearMarker.test(value));
+        if (year && years.some(value => Number(value) !== year)) return -1;
+        const releaseYear = years[0];
         if (!releaseYear)
             return 1;
-        return Number(releaseYear) === year ? 3 : -1;
+        return year ? 3 : 1;
     }
     return 0;
 }
 function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
-    // A title or a release year on only one side cannot identify a remake.
-    if (!lookup.year || (lookup.season === undefined) !== (lookup.episode === undefined))
+    if ((lookup.season === undefined) !== (lookup.episode === undefined))
         return 0;
     const components = filename.split(/[\\/]/);
-    const name = releaseName(components.pop() ?? '');
+    const raw = releaseName(components.pop() ?? '');
+    const id = words(raw).match(/\btt\d{5,12}\b/i)?.[0]?.toLowerCase();
+    if (id && lookup.imdbId && id !== lookup.imdbId.toLowerCase()) return 0;
+    const name = raw.replaceAll('_', ' ').replace(/\btt\d{5,12}\b/ig, ' ').trim();
+    const verified = score => score && id && lookup.imdbId ? 4 : score;
     const folders = [collection, ...components].map(releaseName);
     const targets = titleTargets(lookup);
     if (components.some(folder => supplementalFolder.test(words(folder))))
@@ -104,12 +110,16 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
         if (episodeMarker.test(suffix) || anotherEpisode.test(suffix) || supplementalVideo.test(words(suffix)))
             return 0;
         const prefix = words(name.slice(0, marker.index));
-        if (match && datedSeries(prefix, targets, lookup.year))
-            return 3;
-        if (prefix && !targets.includes(canonicalTitle(prefix)))
-            return 0;
+        const series = value => {
+            if (targets.includes(canonicalTitle(value))) return 1;
+            const tail = value.split(' ').at(-1);
+            if (!yearMarker.test(tail) || !targets.includes(canonicalTitle(value.slice(0, -5)))) return 0;
+            return !lookup.year ? 1 : datedSeries(value, targets, lookup.year) ? 3 : -1;
+        };
+        const direct = series(prefix);
+        if (prefix && direct <= 0) return 0;
         // An explicit episode supplies its own season. A bare episode needs a season folder.
-        let dated = false, season = !!match;
+        let evidence = direct, season = !!match;
         for (const folder of folders) {
             const group = seasonMarker.exec(folder) ?? episodeMarker.exec(folder);
             if (group) {
@@ -117,22 +127,22 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
                     return 0;
                 season = true;
             }
-            dated ||= datedSeries(words(group ? folder.slice(0, group.index) : folder), targets, lookup.year);
+            const folderScore = series(words(group ? folder.slice(0, group.index) : folder));
+            if (folderScore < 0) return 0;
+            evidence = Math.max(evidence, Math.min(2, folderScore));
         }
-        return dated && season ? 2 : 0;
+        return season ? verified(evidence) : 0;
     }
     const matchMovie = value => movieMatch(value, targets, lookup.year);
     const confidence = matchMovie(name);
-    if (confidence === 3)
-        return 3;
     if (confidence < 0)
         return 0;
     const folderConfidence = folders.map(matchMovie);
     const verifiedFolder = folderConfidence.some(score => score >= 2);
-    if (folderConfidence.includes(-1) && !verifiedFolder)
+    if (folderConfidence.includes(-1))
         return 0;
     if (confidence)
-        return verifiedFolder ? 2 : 0;
+        return verified(Math.max(confidence, verifiedFolder ? 2 : 0));
     if (!onlyVideo || !/^(?:movie|feature|main|video)(?: \d(?:\d)?)?$/.test(words(name)))
         return 0;
     return verifiedFolder ? 2 : 0;

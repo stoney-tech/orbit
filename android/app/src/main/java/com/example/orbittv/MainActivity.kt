@@ -2300,12 +2300,15 @@ class MainActivity : Activity() {
         if (!allowDriveEntertainment { resolveViewingEntry(entry, target) }) return
         val identity = entry.playbackIdentity() ?: return
         val feedback = column()
-        requestProviders({ scope, providers -> PlaybackLookup(applicationContext, scope, providers).openBest(identity) }) { result ->
+        val catalogue = recentCatalogue.values.toList()
+        requestProviders({ scope, providers -> PlaybackLookup(applicationContext, scope, providers, catalogue).openBest(identity) }) { result ->
             val lookup = result.getOrElse(::failedSourceLookup)
             val opened = lookup.opened
             if (opened != null) {
                 dismissViewingLookupFeedback()
                 playResolved(opened)
+            } else if (lookup.outcome == SourceLookupOutcome.CHOOSE_FILE) {
+                renderCatalogueSources(feedback, CataloguePlaybackOptions(identity, lookup))
             } else {
                 feedback.removeAllViews()
                 renderSourceLookupMessage(feedback, lookup) {
@@ -5252,8 +5255,9 @@ class MainActivity : Activity() {
         val key = Triple(route, videoIdentity.season, videoIdentity.episode)
         if (activeCatalogueSearch == key && request != null) return
         catalogueSources = null
+        val catalogue = recentCatalogue.values.toList()
         requestProviders({ scope, provider ->
-            val lookup = PlaybackLookup(applicationContext, scope, provider).openBest(videoIdentity, refreshTorBox)
+            val lookup = PlaybackLookup(applicationContext, scope, provider, catalogue).openBest(videoIdentity, refreshTorBox)
             CataloguePlaybackOptions(videoIdentity, lookup)
         }) { result ->
             val options = result.getOrElse { CataloguePlaybackOptions(videoIdentity, failedSourceLookup(it)) }
@@ -5319,6 +5323,7 @@ class MainActivity : Activity() {
 
     private fun renderSourceLookupMessage(view: LinearLayout, lookup: PlaybackLookupResult, retry: () -> Unit) {
         val message = when (lookup.outcome) {
+            SourceLookupOutcome.CHOOSE_FILE -> "Choose a file"
             SourceLookupOutcome.NO_MATCH -> if (lookup.sources.isEmpty()) "No matching source found."
                 else "No matching source is ready to play."
             SourceLookupOutcome.CONNECTIONS_REQUIRED -> "Connect a discovery source to find this title."
@@ -5357,7 +5362,7 @@ class MainActivity : Activity() {
         view.removeAllViews()
         val candidates = options.lookup.candidates
         val fileUnconfirmed = options.lookup.outcome in setOf(SourceLookupOutcome.FILE_UNCONFIRMED, SourceLookupOutcome.FLAGGED)
-        val showOutcome = candidates.isEmpty() || fileUnconfirmed
+        val showOutcome = candidates.isEmpty() || fileUnconfirmed || options.lookup.outcome == SourceLookupOutcome.CHOOSE_FILE
         if (showOutcome) renderSourceLookupMessage(view, options.lookup) { lookupTitleSources(options.identity, view) }
         if (candidates.isNotEmpty()) {
             view.addView(text(if (fileUnconfirmed) "Matching files" else "Available files", 21, true))
@@ -5459,7 +5464,11 @@ class MainActivity : Activity() {
                     runOnUiThread { if (progress.isAttachedToWindow) progress.text = message }
                 }
             }) { result ->
-                result.onSuccess(::playResolved).onFailure { progress.text = failureMessage(it) }
+                result.onSuccess(::playResolved).onFailure {
+                    if (it is ChooseFile) renderCatalogueSources(view, CataloguePlaybackOptions(it.target,
+                        PlaybackLookupResult(null, it.files, outcome = SourceLookupOutcome.CHOOSE_FILE)))
+                    else progress.text = failureMessage(it)
+                }
             }
         }
     }
@@ -5509,8 +5518,10 @@ class MainActivity : Activity() {
                                         else "Available in your TorBox library."
                                     val target = videoIdentity?.match ?: result.identity
                                     val exact = files.filter { file ->
-                                        target == null || file.identity?.let(target::playMatch) == PlayMatch.VERIFIED
+                                        target == null || file.identity?.let(target::playMatch) != null
                                     }
+                                    if (target != null && exact.any { it.identity?.let(target::playMatch) == PlayMatch.POSSIBLE })
+                                        status.text = "Choose a file"
                                     exact.forEach { torFileButton(matchingFiles, it, target, videoIdentity) }
                                     if (files.isNotEmpty() && exact.isEmpty()) {
                                         status.text = "Added to TorBox. Choose the matching episode under TorBox files."
