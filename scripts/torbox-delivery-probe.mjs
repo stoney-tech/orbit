@@ -11,9 +11,19 @@ function downloadUrl(value, key) {
   if (!/^https:\/\/[a-z0-9.-]+(?::443)?(?:[/?#]|$)/i.test(value))
     throw new ProbeError('Untrusted download destination');
   const bytes = Buffer.from(key);
-  const secrets = [key, key.slice(0, 6), key.slice(-6), bytes.toString('base64').replace(/=+$/, ''),
+  const secrets = [key, bytes.toString('base64').replace(/=+$/, ''),
     bytes.toString('base64url'), bytes.toString('hex')].map(part => part.toLowerCase());
-  const leaksKey = text => secrets.some(secret => text.toLowerCase().includes(secret));
+  // Every longer leak contains an eight-character window of the original key.
+  const fragments = new Set();
+  for (let i = 0; i + 8 <= key.length; i++) fragments.add(key.slice(i, i + 8).toLowerCase());
+  const leaksKey = text => {
+    const lower = text.toLowerCase();
+    if (secrets.some(secret => lower.includes(secret))) return true;
+    for (let i = 0; i + 8 <= lower.length; i++) {
+      if (fragments.has(lower.slice(i, i + 8))) return true;
+    }
+    return false;
+  };
   // Check before URL normalization, including nested percent escapes.
   let decoded = value;
   for (let depth = 0; ; depth++) {

@@ -72,17 +72,32 @@ for (const [form, secret] of [
   ['Base64URL', bytes.toString('base64url')],
   ['hex', bytes.toString('hex')],
   ['uppercase hex', bytes.toString('hex').toUpperCase()],
-  ['first six', key.slice(0, 6)],
-  ['last six', key.slice(-6)],
+  ['all but the first character', key.slice(1)],
+  ['all but the last character', key.slice(0, -1)],
+  ['middle eight characters', key.slice(12, 20)],
 ]) {
   test('blocks ' + form + ' before forwarding any request', async () => {
-    for (const value of [secret, encodeURIComponent(encodeURIComponent(secret))]) {
+    const escaped = [...secret].map(c => '%' + c.charCodeAt(0).toString(16)).join('');
+    for (const value of [secret, escaped, encodeURIComponent(encodeURIComponent(escaped))]) {
       const {code, calls, output} = await run(() => reply(link + '&value=' + value));
       assert.equal(code, 1);
       assert.equal(calls.length, 1);
       assert.equal(calls[0].url.hostname, 'api.torbox.app');
       assert.ok(!output.includes(secret));
     }
+  });
+}
+
+for (const [form, fragment] of [
+  ['first six', key.slice(0, 6)],
+  ['last six', key.slice(-6)],
+  ['middle seven', key.slice(12, 19)],
+  ['Base64 of first six', Buffer.from(key.slice(0, 6)).toString('base64')],
+]) {
+  test('allows ' + form + ' in an otherwise trusted destination', async () => {
+    const {code, calls} = await run(i => i === 0 ? reply(link + '&value=' + fragment) : undefined);
+    assert.equal(code, 0);
+    assert.equal(calls.length, 6);
   });
 }
 
