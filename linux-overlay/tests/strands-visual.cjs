@@ -198,3 +198,25 @@ test('enabling reduced motion clears active particles, pending emission and puls
  assert.equal(strandsStats.particles,0);
  assert.equal(strandsStats.zoom,1);
 });
+
+test('returning from Classic starts Strands with a fresh particle pool and no pulse',()=>{
+ const paint=createMusicVisual();
+ const ctx=recorder().context;
+ const quiet=signal();
+ const hit={...signal({wave:kick(100),bands:[.8,.7,.6,.5,.4,.3]}),intensity:.4};
+ const settings=options();
+ const draw=input=>paint(ctx,'oscilloscope',480,270,input,1/60,'#aabbcc',settings);
+ draw(quiet);
+ const baseline=strandsStats.particles;
+ assert.equal(baseline,0);
+ for(let i=0;i<7;i++)draw(hit);
+ assert.ok(strandsStats.particles>0);
+ assert.ok(strandsStats.zoom>1);
+ settings.scopeStyle='classic';
+ for(let i=0;i<300;i++)draw(quiet);
+ settings.scopeStyle='strands';
+ draw(quiet);
+ assert.equal(strandsStats.particles,baseline,'particles after five seconds in Classic');
+ assert.equal(strandsStats.zoom,1);
+ assert.equal(strandsStats.pulse,0);
+});

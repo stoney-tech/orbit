@@ -8,7 +8,7 @@ import {musicAnalysis,musicVisualSource} from './music-analysis';
 import {createMusicVisual,silentMusicSignal} from './music-visuals';
 import {readVisualizerOptions,visualizerChangeEvent,type VisualMode} from './visualizer-preferences';
 import {createXboxMotion,xboxBalancedScale,xboxDelta,xboxHighScale,type XboxFrame} from './xbox-visualizer';
-import {VisualizerIdle} from './visualizer-idle';
+import {idleFor,VisualizerIdle} from './visualizer-idle';
 import './visualizer.css';
 
 export {validVisualMode,visualModes,type VisualMode} from './visualizer-preferences';
@@ -87,7 +87,7 @@ function VisualizerCanvas({analyser,playing,mode,artist='',color,preview=false,r
   const xbox=mode==='xbox'?createXboxMotion():null;
   let options=readVisualizerOptions(mode);
   const drawOptions={...options};
-  const gate=new VisualizerIdle();
+  const noSourceGate=new VisualizerIdle();
   let stopped=false,visible=true,frame=0,last=0,idleTimer=0,parked=false;
   let render:XboxRenderer|undefined;
   let gl:WebGLRenderingContext|null=null,ctx:CanvasRenderingContext2D|null=null;
@@ -102,6 +102,7 @@ function VisualizerCanvas({analyser,playing,mode,artist='',color,preview=false,r
    idleTimer=0;
    if(stopped||!visible||document.hidden)return;
    const source=live.current.analyser===undefined?musicVisualSource():live.current;
+   const gate=source.analyser?idleFor(source.analyser):noSourceGate;
    if(source.playing&&source.analyser&&!gate.update(performance.now(),gate.energy(source.analyser))){
     invalidate();
    }else if(live.current.analyser===undefined||source.playing){
@@ -136,6 +137,7 @@ function VisualizerCanvas({analyser,playing,mode,artist='',color,preview=false,r
    const passed=live.current;
    const active=passed.analyser===undefined?musicVisualSource():passed;
    const signal=animating&&active.analyser&&active.playing?musicAnalysis(active.analyser,now):silentMusicSignal;
+   const gate=active.analyser?idleFor(active.analyser):noSourceGate;
    const rms=animating&&active.playing&&active.analyser&&signal.intensity<.012
     ?gate.energy(active.analyser):signal.intensity;
    const idle=animating&&gate.update(now,rms);
