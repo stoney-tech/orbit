@@ -36,7 +36,6 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     private val opener = Executors.newSingleThreadExecutor()
     private var surface: SurfaceView? = null
     private var descriptor: ParcelFileDescriptor? = null
-    private var streamUri: Uri? = null
     private var input: String? = null
     private var nativeReady = false
     private var attached = false
@@ -219,7 +218,6 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         playbackStarted = false
         val movie = requireActivity().intent.orbitPlaybackMovie() ?: return
         val uri = Uri.parse(movie.videoUrl)
-        streamUri = uri
         val app = requireContext().applicationContext
         val generation = ++loadGeneration
         main.postDelayed(timeout, 40_000)
@@ -457,7 +455,6 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         cacheReader = null
         runCatching { descriptor?.close() }
         descriptor = null
-        streamUri = null
     }
 
     private fun post(action: () -> Unit) {
@@ -627,7 +624,6 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
                 restore.restartAfter = SystemClock.elapsedRealtimeNanos()
                 playbackTrace?.stage("Restoring paused video output · native=$positionMs ms · target=${restore.targetMs} ms")
                 // This seek redraws the held frame. It must never update the user's saved position.
-                OrbitMediaProvider.seek(streamUri)
                 ipc.request(listOf(listOf("seek", restore.targetMs / 1000.0, "absolute+exact")),
                     canDispatch = { restore.active }) { result ->
                     if (pausedSurfaceRestore === restore && result?.first()?.optString("error") != "success") {
@@ -903,7 +899,6 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
 
     internal fun seekPlayback(position: Long) {
         if (!nativeReady || !playbackPrepared || playbackDuration <= 0 || playbackError != null) return
-        OrbitMediaProvider.seek(streamUri)
         val resumeAfterRestore = pausedSurfaceRestore != null && wantsPlayback
         if (pausedSurfaceRestore != null) clearPausedSurfaceRestore()
         ended = false

@@ -32,7 +32,6 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     private val opener = Executors.newSingleThreadExecutor()
     private var surface: SurfaceView? = null
     private var descriptor: ParcelFileDescriptor? = null
-    private var streamUri: Uri? = null
     private var input: String? = null
     private var nativeReady = false
     private var attached = false
@@ -184,7 +183,6 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         playbackStarted = false
         val movie = requireActivity().intent.getSerializableExtra(playbackMovieExtra, Movie::class.java) ?: return
         val uri = Uri.parse(movie.videoUrl)
-        streamUri = uri
         val app = requireContext().applicationContext
         val generation = ++loadGeneration
         main.postDelayed(timeout, 40_000)
@@ -363,7 +361,6 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         cacheReader = null
         runCatching { descriptor?.close() }
         descriptor = null
-        streamUri = null
     }
 
     private fun post(action: () -> Unit) {
@@ -540,7 +537,6 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
 
     internal fun seekPlayback(position: Long) {
         if (!nativeReady || !playbackPrepared || playbackDuration <= 0 || playbackError != null) return
-        OrbitMediaProvider.seek(streamUri)
         ended = false
         seeking = true
         main.removeCallbacks(seekTimeout)
