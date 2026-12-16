@@ -35,9 +35,24 @@ def matches_movie(release, title, year):
     return bool(match({'name': release + '.mkv'}, '', False))
 
 
+def episode_years(release, *, before_title=False):
+    marker = re.search(r'(?i)(?<![a-z0-9])s\d{1,3}[ ._-]*e\d{1,4}(?![a-z0-9])', release)
+    if not marker:
+        return set()
+    suffix = release[marker.end():]
+    if before_title:
+        suffix = re.split(r'[ ._]+-[ ._]+', suffix, maxsplit=1)[0]
+    return {word for word in title_words(suffix) if re.fullmatch(r'(?:19|20)\d{2}', word)}
+
+
 def matches_episode(release, title, year, season, episode):
     # A season pack can be checked by filename later, but an individual episode
     # must be the requested episode before its hash is sent to TorBox.
+    # Use the same title, prefix-year and episode checks for numeric titles at discovery.
+    # Eligibility permits inspection only. The file resolver still decides whether to sign.
+    if episode_years(release):
+        check = playback_file_filter({'title': title, 'year': year}, season, episode)
+        return bool(check({'name': release + '.mkv'}, '', False))
     normalized = release.replace('_', ' ')
     marker = re.search(r'(?i)(?<![A-Za-z0-9])(?:s\d{1,2}(?:e\d{1,3}(?:e\d{1,3})*)?|\d{1,2}x\d{1,3})(?![A-Za-z0-9])', normalized)
     if not marker:
@@ -71,6 +86,8 @@ def eligible(items, excluded, year, is_episode, title, season=0, episode=0):
         if is_episode:
             if not matches_episode(release, title, year, season, episode):
                 continue
+            if episode_years(release):
+                item = dict(item, requires_choice=True)
         elif not matches_movie(release, title, year):
             continue
         found.append((key, item))
@@ -158,7 +175,10 @@ def playback_file_filter(request, season, episode):
     titles = [title_words(t) for t in (request.get('title'), request.get('originalTitle'))
               if isinstance(t, str) and title_words(t)]
     marker = re.compile(r'\b(?:s(\d{1,3}) *e(\d{1,4})|(\d{1,3})x(\d{1,4}))\b')
-    technical = re.compile(r'(?:\d{3,4}p|4k|web|webdl|webrip|blu|bluray|remux|hdtv|hevc|[xh]26[45]|av1)')
+    technical = re.compile(r'(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd ?rip|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)')
+
+    def release_tag(words):
+        return technical.fullmatch(words[0]) or technical.fullmatch(' '.join(words[:2]))
 
     def folder_score(words, title):
         if words[:len(title)] != title:
@@ -171,7 +191,7 @@ def playback_file_filter(request, season, episode):
         if year and rest[0] != year:
             return -1
         rest = rest[1:]
-        if not rest or technical.fullmatch(rest[0]) or (episode and rest in (
+        if not rest or release_tag(rest) or (episode and rest in (
                 [f's{season:02}'], ['season', str(season)], ['season', f'{season:02}'])):
             return 2 if year else 1
         return 0
@@ -203,16 +223,8 @@ def playback_file_filter(request, season, episode):
                 return False
             if re.match(r' e\d+\b', text[code.end():]):
                 return False
-            if code[1]:
-                # Keep the title separator that title_words strips from the filename.
-                tail = re.split(r'(?i)s\d{1,3}[ ._-]*e\d{1,4}', stem, maxsplit=1)[-1]
-                words_after = title_words(re.split(r'[ ._]+-[ ._]+', tail, maxsplit=1)[0])
-                release = next((i for i, word in enumerate(words_after) if technical.fullmatch(word)), len(words_after))
-                if any(not re.fullmatch(r'(?:19|20)\d{2}|tt\d{5,12}', w) for w in words_after[:release]):
-                    words_after = words_after[release:]
-                suffix_years = {w for w in words_after if re.fullmatch(r'(?:19|20)\d{2}', w)}
-                if len(suffix_years) > 1 or (year and suffix_years - {year}):
-                    return False
+            # A title after a dash cannot contradict a verified prefix year.
+            suffix_years = episode_years(stem, before_title=True)
             text = text[:code.start()].strip()
         elif codes or re.search(r'\b(?:s\d+|s\d+e\d+\w*|season \d+)\b', text):
             return False
@@ -221,11 +233,11 @@ def playback_file_filter(request, season, episode):
         for title in titles:
             scores = [folder_score(title_words(folder), title) for folder in folders]
             folder = max(0, *scores) if -1 not in scores else 0
-            if episode and not words and suffix_years and year and any(title_words(f) == title for f in folders):
-                return 3
+            if episode and not words and episode_years(stem) and -1 not in scores and any(title_words(f) == title for f in folders):
+                return 4 if identified else 1
             if folder and ((episode and not words) or
                            (not episode and only_video and text in ('movie','main','feature','video'))):
-                return 3 if suffix_years and year else folder
+                return 1 if suffix_years - {year} else folder
             if words[:len(title)] != title:
                 continue
             rest = words[len(title):]
@@ -234,18 +246,18 @@ def playback_file_filter(request, season, episode):
             dates = [word for word in rest if re.fullmatch(r'(?:18|19|20)\d\d', word)]
             if year and any(date != year for date in dates):
                 continue
-            if suffix_years and any(date not in suffix_years for date in dates):
-                continue
-            dated = bool(year and (dates or suffix_years))
+            dated = bool(year and dates)
             if -1 in scores and not dated:
                 continue
             if dates and rest[0] == dates[0]:
                 rest = rest[1:]
-            if rest and (not technical.fullmatch(rest[0]) or re.search(
+            if rest and (not release_tag(rest) or re.search(
                     r'\b(?:part|chapter|volume|episode) (?:\d+|[ivxlcdm]+)\b', ' '.join(rest))):
                 continue
             if identified:
                 return 4
+            if suffix_years - {year}:
+                return 1
             return 3 if dated else max(1, folder)
         return False
     return matches
@@ -310,14 +322,17 @@ def resolve_request(request, token, cache, picker=None):
     if deferred:
         choices = list(deferred.values())
         supported, years = [], set()
-        for i, (*_, file) in enumerate(choices):
+        requires_choice = False
+        for i, (_, item, _, _, file) in enumerate(choices):
             name = str(file.get('name') or file.get('short_name') or '').split('/')[-1]
+            if episode and (episode_years(name) or item.get('requires_choice') or episode_years(item.get('title') or '')):
+                requires_choice = True
             years.update(word for word in title_words(name) if re.fullmatch(r'(?:18|19|20)\d\d', word))
             size = file.get('size')
             if episode or file.get('media_type') == 'movie' or (type(size) is int and size >= 100 * 1024 * 1024):
                 supported.append(i)
         index = supported[0] if len(supported) == 1 else 0
-        if request.get('multipleYears') or len(years) > 1 or (len(supported) != 1 and (len(choices) > 1 or errors)):
+        if requires_choice or request.get('multipleYears') or len(years) > 1 or (len(supported) != 1 and (len(choices) > 1 or errors)):
             if not picker:
                 raise ChooseFile('Choose a file.')
             names = []

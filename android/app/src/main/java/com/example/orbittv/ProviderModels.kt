@@ -110,15 +110,17 @@ private val auxiliaryFile = Regex("""\b(?:sample|trailer|featurette|extras?|bonu
 private val sequelSuffix = Regex("""\b(?:part|chapter|episode|volume) (?:\d+|[ivxlcdm]+)\b""", RegexOption.IGNORE_CASE)
 private val yearNumber = Regex("""\b(?:19|20)\d{2}\b""")
 private val releaseTag = Regex("""\b(?:480p|576p|720p|1080[pi]|1440p|2160p|4k|web[- ]?dl|webrip|blu[- ]?ray|bdrip|remux|x26[45]|h26[45]|hevc|hdr10)\b""", RegexOption.IGNORE_CASE)
+// Only interpret extra tags after the requested title. "Web" can be part of "Madame Web".
+private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd ?rip|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)"""
+private val movieTags = Regex("""$movieTag(?:\s+$movieTag)*""")
 
-private fun episodeYears(name: String, marker: MatchResult): Set<Int> {
-    if (!episodeNumber.matches(marker.value)) return emptySet()
-    // A dash introduces the episode title. Before a release tag, only a run of years is metadata.
-    val suffix = name.substring(marker.range.last + 1).substringBefore(" - ")
-    val release = releaseTag.find(suffix)?.range?.first ?: suffix.length
-    val label = suffix.take(release).replace(imdbPattern, "").replace(yearNumber, "")
-    val metadata = if (label.any { it.isLetterOrDigit() }) suffix.drop(release) else suffix
-    return yearNumber.findAll(metadata).map { it.value.toInt() }.toSet()
+// A number in the episode title is never independent series-year evidence.
+internal fun episodeYears(value: String, beforeTitle: Boolean = false): Set<Int> {
+    val name = spacedFileName(cleanName(value))
+    val marker = episodeNumber.find(name) ?: return emptySet()
+    val suffix = name.substring(marker.range.last + 1)
+    val evidence = if (beforeTitle) suffix.substringBefore(" - ") else suffix
+    return yearNumber.findAll(evidence).map { it.value.toInt() }.toSet()
 }
 
 internal val imdbPattern = Regex("""tt\d{5,12}""", RegexOption.IGNORE_CASE)
@@ -132,6 +134,7 @@ internal data class TitleIdentity(
     val season: Int?,
     val episode: Int?,
     val imdb: String?,
+    val conflictingEpisodeYear: Boolean = false,
 ) {
     val display: String get() = when {
         season != null && episode != null -> "$title · S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
@@ -141,6 +144,7 @@ internal data class TitleIdentity(
     val workKey: String? get() = imdb?.let { "$it:${if (season == null) "movie" else "show"}" }
 
     fun matches(candidate: TitleIdentity): Boolean {
+        if (candidate.conflictingEpisodeYear && (imdb == null || imdb != candidate.imdb)) return false
         if (season != candidate.season || episode != candidate.episode) return false
         if (year != null && candidate.year != year && !(imdb != null && imdb == candidate.imdb)) return false
         if (imdb != null) return imdb == candidate.imdb || (candidate.imdb == null &&
@@ -163,19 +167,22 @@ internal data class TitleIdentity(
                 it.range.first > 0 && it.value.toInt() <= currentYear + 5
             }
             if (year != null && episode == null && sequelSuffix.containsMatchIn(spaced.substring(year.range.last + 1))) return null
-            val trailingYear = release?.takeUnless {
-                episode != null && episodeNumber.matches(episode.value) && it.range.first > episode.range.last
-            }?.let { yearNumber.find(spaced, it.range.last + 1)?.value?.toInt() }
+            // Release metadata can supply a year only before the episode title begins.
+            val metadata = if (episode != null && episodeNumber.matches(episode.value))
+                spaced.take(episode.range.first) else spaced
+            val trailingYear = release?.takeIf { it.range.last < metadata.length }
+                ?.let { yearNumber.find(metadata, it.range.last + 1)?.value?.toInt() }
             if (year != null && trailingYear != null && year.value.toInt() != trailingYear) return null
-            val suffixYears = episode?.let { episodeYears(spaced, it) }.orEmpty()
             val parsedYear = year?.value?.toInt() ?: trailingYear
-            if (suffixYears.size > 1 || (parsedYear != null && suffixYears.any { it != parsedYear })) return null
+            val conflict = parsedYear != null && episode != null &&
+                episodeYears(spaced, beforeTitle = true)
+                    .any { it != parsedYear }
             val imdb = imdbPattern.find(spaced)?.value?.lowercase(Locale.ROOT)
             val name = (if (year != null) head.take(year.range.first) else head)
                 .replace(imdbPattern, "").trim(' ', '(', ')', '[', ']', '-', '·')
             if (name.isBlank() && imdb == null) return null
-            return TitleIdentity(name.ifBlank { imdb.orEmpty() }, parsedYear ?: suffixYears.singleOrNull(),
-                episode?.groupValues?.get(1)?.toInt(), episode?.groupValues?.get(2)?.toInt(), imdb)
+            return TitleIdentity(name.ifBlank { imdb.orEmpty() }, parsedYear,
+                episode?.groupValues?.get(1)?.toInt(), episode?.groupValues?.get(2)?.toInt(), imdb, conflict)
         }
     }
 }
@@ -201,14 +208,17 @@ internal fun fileIdentity(name: String, folder: String = "", parent: String? = n
     // A folder can fill a missing year. Keep explicit file evidence for the target check.
     if (file != null && file.season != null) {
         val matching = folderTitles.firstOrNull { lookupTitle(it.title) == lookupTitle(file.title) }
-        return if (matching != null) file.copy(year = file.year ?: matching.year, imdb = file.imdb ?: matching.imdb) else file
+        if (matching == null) return file
+        val year = file.year ?: matching.year
+        return file.copy(year = year, imdb = file.imdb ?: matching.imdb,
+            conflictingEpisodeYear = file.conflictingEpisodeYear || (file.year == null && year != null &&
+                episodeYears(base, beforeTitle = true).any { it != year }))
     }
     val code = sequenceOf(episodeNumber, episodeTimes, episodeWords).firstNotNullOfOrNull { it.find(base) }
     if (code != null && code.range.first == 0) {
         val series = folderTitles.firstOrNull() ?: return null
-        val suffixYears = episodeYears(base, code)
-        if (suffixYears.size > 1) return null
-        return series.copy(year = suffixYears.singleOrNull() ?: series.year,
+        return series.copy(conflictingEpisodeYear = series.year != null &&
+            episodeYears(base, beforeTitle = true).any { it != series.year },
             season = code.groupValues[1].toInt(), episode = code.groupValues[2].toInt())
     }
     val episode = episodeOnly.find(base)?.groupValues?.get(1)?.toInt()
@@ -234,8 +244,11 @@ internal fun TitleIdentity.playMatch(other: TitleIdentity): PlayMatch? {
     if (year != null && other.year != null && year != other.year) return null
     val name = lookupTitle(title)
     val candidate = lookupTitle(other.title)
-    if (name.isEmpty() || (name != candidate && candidate != "$name group")) return null
+    if (name.isEmpty()) return null
+    if (name != candidate && candidate != "$name group" &&
+        !(season == null && candidate.startsWith("$name ") && movieTags.matches(candidate.drop(name.length + 1)))) return null
     if (imdb != null && other.imdb != null) return PlayMatch.VERIFIED.takeIf { imdb.equals(other.imdb, true) }
+    if (other.conflictingEpisodeYear) return PlayMatch.POSSIBLE
     // Missing-year files need the full candidate set before deciding whether to play.
     return if (year != null && other.year != null) PlayMatch.VERIFIED else PlayMatch.POSSIBLE
 }

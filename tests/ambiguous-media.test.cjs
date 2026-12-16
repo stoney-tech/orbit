@@ -36,10 +36,30 @@ test('The Office distinguishes UK and US episodes by filename and season folder'
   assert.equal(match('S02E01.mkv', 'The Office (2005)/Season 2', office), 2);
 });
 
-test('The Office recognizes a matching year after S02E01', () => {
-  assert.equal(match('The.Office.S02E01.2005.1080p.mkv', '', office), 3);
-  assert.equal(match('S02E01.2005.mkv', 'The Office', office), 3);
-});
+const rows = require('node:fs').readFileSync(require('node:path').join(__dirname, 'episode-matching.tsv'), 'utf8')
+  .trim().split('\n').slice(1);
+for (const row of rows) {
+  const [title, year, season, episode, id, folder, filename, expected] = row.split('\t');
+  const lookup = {title, year:+year, season:+season, episode:+episode, imdbId:id === '-' ? undefined : id};
+  test('episode identity and final choice: ' + filename, () => {
+    const confidence = match(filename, folder === '-' ? '' : folder, lookup);
+    assert.equal(confidence >= 2 ? 'verified' : confidence ? 'possible' : 'reject', expected);
+    if (confidence === 1) {
+      assert.equal(yearlessChoice([{filename, confidence, bytes:500_000_000}], lookup, true), undefined);
+    }
+  });
+}
+
+const movies = require('node:fs').readFileSync(require('node:path').join(__dirname, 'movie-tags.tsv'), 'utf8');
+for (const row of movies.trim().split('\n').slice(1)) {
+  const [title, year, filename] = row.split('\t');
+  test('movie tag preserves eligibility without verifying: ' + filename, () => {
+    const lookup = {title, year:+year};
+    const confidence = match(filename, '', lookup);
+    assert.equal(confidence, 1);
+    assert.ok(yearlessChoice([{filename, confidence, bytes:500_000_000}], lookup, true));
+  });
+}
 
 test('Doctor Who distinguishes the original and revival in both directions', () => {
   assert.equal(match('Doctor.Who.1963.S02E01.mkv', '', doctor), 0);
@@ -53,15 +73,6 @@ test('embedded IMDb IDs distinguish same-name shows', () => {
   assert.equal(match('The.Office.S02E01.tt0386676.mkv', '', us), 4);
   assert.equal(match('The.Office.S02E01.tt0290978.mkv', '', us), 0);
   assert.equal(match('Doctor.Who.S02E01.tt0436992.mkv', '', revival), 4);
-});
-
-test('conflicting episode suffix cannot verify even with supporting evidence', () => {
-  const target = playbackLookup({...office, imdbId:'tt0386676'});
-  assert.equal(match('The.Office.2005.S02E01.2001.tt0386676.mkv', '', {...target, year:undefined}), 0);
-  for (const name of ['The.Office.S02E01.2001.tt0386676.mkv', 'The.Office.2005.S02E01.2001.mkv',
-    'S02E01.2001.mkv', 'The.Office.S02E01.2005.2001.mkv']) {
-    assert.equal(match(name, 'The Office (2005)', target), 0, name);
-  }
 });
 
 test('episode title years neither verify nor reject', () => {

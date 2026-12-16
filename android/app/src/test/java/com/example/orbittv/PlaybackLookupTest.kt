@@ -18,18 +18,45 @@ class PlaybackLookupTest {
         assertNull(fileIdentity("The.Office.S02E01 - 02.mkv"))
     }
 
-    @Test fun episodeSuffixYearVerifiesTheSeries() {
-        val target = TitleIdentity("The Office", 2005, 2, 1, null)
-        val file = requireNotNull(fileIdentity("The.Office.S02E01.2005.1080p.mkv"))
-        assertEquals(PlayMatch.VERIFIED, target.playMatch(file))
+    @Test fun numericEpisodeTitlesRequireAnExplicitChoiceUnlessIndependentlyVerified() {
+        val cases = java.io.File("../../tests/episode-matching.tsv").readLines().drop(1)
+        for (row in cases) {
+            val fields = row.split('\t')
+            val target = VideoIdentity(fields[0], fields[1].toInt(), fields[2].toInt(), fields[3].toInt(),
+                fields[4].takeUnless { it == "-" })
+            val name = fields[6]
+            val file = fileIdentity(name, fields[5].takeUnless { it == "-" }.orEmpty())
+            val match = file?.let(target.match::playMatch)
+            assertEquals(row, fields[7], match?.name?.lowercase() ?: "reject")
+            if (match == PlayMatch.POSSIBLE) {
+                val entry = MediaEntry(name, name, false, originalName = name)
+                val candidate = PlaybackCandidate(entry, match, true, bytes = 500_000_000)
+                assertEquals(row, PlayMatch.POSSIBLE, scopedFiles(target, listOf(candidate), emptySet()).single().match)
+            }
+        }
     }
 
-    @Test fun conflictingEpisodeSuffixCannotVerifyEvenWithSupportingEvidence() {
-        val target = TitleIdentity("The Office", 2005, 2, 1, "tt0386676")
-        for (name in listOf("The.Office.S02E01.2001.tt0386676.mkv", "The.Office.2005.S02E01.2001.mkv",
-                "S02E01.2001.mkv", "The.Office.S02E01.2005.2001.mkv")) {
-            assertNull(name, fileIdentity(name, "The Office (2005)")?.let(target::playMatch))
+    @Test fun ambiguousListingSurvivesAPlainFileNameButNeverOutranksVerifiedEvidence() {
+        val target = VideoIdentity("Show", 1917, 1, 1)
+        val plain = PlaybackCandidate(MediaEntry("plain", "Show.S01E01", false), PlayMatch.POSSIBLE, false,
+            requiresChoice = true)
+        assertEquals(PlayMatch.POSSIBLE, scopedFiles(target, listOf(plain), emptySet()).single().match)
+        val dated = PlaybackCandidate(MediaEntry("dated", "Show.1917.S01E01", false), PlayMatch.VERIFIED, false)
+        assertEquals(listOf(dated), scopedFiles(target, listOf(plain, dated), emptySet()))
+    }
+
+    @Test fun movieTagsPreserveEligibilityWithoutVerifying() {
+        for (row in java.io.File("../../tests/movie-tags.tsv").readLines().drop(1)) {
+            val (title, year, name) = row.split('\t')
+            val target = VideoIdentity(title, year.toInt())
+            val match = fileIdentity(name)?.let(target.match::playMatch)
+            assertEquals(name, PlayMatch.POSSIBLE, match)
+            val candidate = PlaybackCandidate(MediaEntry(name, name, false, originalName = name),
+                requireNotNull(match), true, bytes = 500_000_000)
+            assertEquals(name, PlayMatch.VERIFIED, scopedFiles(target, listOf(candidate), emptySet()).single().match)
         }
+        val literal = VideoIdentity("Madame Web", 2024)
+        assertEquals(PlayMatch.VERIFIED, fileIdentity("Madame.Web.2024.mkv")?.let(literal.match::playMatch))
     }
 
     @Test fun remakesNeedIndependentEvidenceBeforeScopeResolution() {

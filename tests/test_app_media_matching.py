@@ -14,9 +14,9 @@ class MediaMatchingTests(unittest.TestCase):
     movie = {'title': 'Dune', 'year': 2021}
     show = {'title': 'Orbit', 'year': 2020, 'season': 2, 'episode': 4}
 
-    def selected(self, target, names, folder='', picker=None, sizes=None):
+    def selected(self, target, names, folder='', picker=None, sizes=None, listing=''):
         digest = 'b' * 40
-        batch = [('urn:btih:' + digest, {'magnet': 'fixture'}, 'fixture')]
+        batch = [('urn:btih:' + digest, {'magnet': 'fixture', 'title': listing}, 'fixture')]
         item = {'id': 12, 'name': folder, 'files': [
             {'id': i, 'name': name, 'size': sizes[i] if sizes else 1000-i} for i, name in enumerate(names)]}
         responses = [[{'hash': digest}], {'torrent_id': 12}, item, 'https://fixture.invalid/file']
@@ -46,17 +46,48 @@ class MediaMatchingTests(unittest.TestCase):
         self.assertEqual(match({'name': 'The.Office.2005.S02E01 - 1984.mkv'}, '', True), 3)
         self.assertFalse(match({'name': 'The.Office.S02E01 - 02.mkv'}, '', True))
 
-    def test_episode_suffix_year_verifies_the_series(self):
-        target = dict(title='The Office', year=2005, season=2, episode=1, multipleYears=True)
-        self.assertEqual(self.selected(target, ['The.Office.S02E01.2005.1080p.mkv']), 0)
-        self.assertEqual(self.selected(target, ['S02E01.2005.mkv'], 'The Office'), 0)
+    def test_numeric_episode_titles_require_choice_unless_independently_verified(self):
+        rows = (ROOT / 'tests/episode-matching.tsv').read_text().splitlines()[1:]
+        for row in rows:
+            title, year, season, episode, imdb, folder, name, expected = row.split('\t')
+            target = dict(title=title, year=int(year), season=int(season), episode=int(episode))
+            if imdb != '-':
+                target['imdbId'] = imdb
+            folder = '' if folder == '-' else folder
+            with self.subTest(row=row):
+                match = resolver.playback_file_filter(target, int(season), int(episode))
+                score = match({'name': name}, folder, True)
+                self.assertEqual('verified' if score >= 2 else 'possible' if score else 'reject', expected)
+                if expected == 'possible':
+                    with self.assertRaises(resolver.ChooseFile):
+                        self.selected(target, [name], folder, sizes=[500_000_000])
+                    self.assertEqual(self.selected(target, [name], folder, picker=lambda _: 0), 0)
+                elif expected == 'verified':
+                    self.assertEqual(self.selected(target, [name], folder), 0)
+                else:
+                    self.assertIsNone(self.selected(target, [name], folder))
 
-    def test_conflicting_episode_suffix_cannot_verify_even_with_supporting_evidence(self):
-        target = dict(title='The Office', year=2005, season=2, episode=1, imdbId='tt0386676')
-        for name in ['The.Office.S02E01.2001.tt0386676.mkv', 'The.Office.2005.S02E01.2001.mkv',
-                     'S02E01.2001.mkv', 'The.Office.S02E01.2005.2001.mkv']:
+    def test_discovery_retains_ambiguous_candidates_for_review(self):
+        item = dict(title='Show.S01E01.1917.AV1', rank=1, poor_source=False,
+                    magnet='magnet:?xt=urn:btih:' + 'b' * 40)
+        self.assertTrue(resolver.eligible([item], set(), 1917, True, 'Show', 1, 1)[0][1]['requires_choice'])
+        self.assertFalse(resolver.eligible([dict(item, title='Show.2001.S01E01.1917')], set(), 1917, True, 'Show', 1, 1))
+
+    def test_ambiguous_listing_requires_a_choice_for_a_plain_episode_file(self):
+        target = dict(title='Show', year=1917, season=1, episode=1)
+        with self.assertRaises(resolver.ChooseFile):
+            self.selected(target, ['Show.S01E01.mkv'], listing='Show.S01E01.1917.AV1')
+        self.assertEqual(self.selected(target, ['Show.S01E01.1917.mkv', 'Show.1917.S01E01.mkv']), 1)
+
+    def test_movie_tags_preserve_eligibility_without_verifying(self):
+        for row in (ROOT / 'tests/movie-tags.tsv').read_text().splitlines()[1:]:
+            title, year, name = row.split('\t')
+            target = dict(title=title, year=int(year))
             with self.subTest(name=name):
-                self.assertIsNone(self.selected(target, [name], 'The Office (2005)'))
+                self.assertTrue(resolver.matches_movie(name[:-4], title, int(year)))
+                match = resolver.playback_file_filter(target, 0, 0)
+                self.assertEqual(match({'name': name}, '', True), 1)
+                self.assertEqual(self.selected(target, [name], sizes=[500_000_000]), 0)
 
     def test_dune_collection_distinguishes_remakes_before_ranking_size(self):
         target = dict(self.movie, multipleYears=True)

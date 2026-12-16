@@ -1,7 +1,7 @@
 const path = require('node:path');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
-const {playbackLookup,torBoxPlaybackMatch} = require('./connector-video-match.cjs');
+const {playbackLookup,torBoxPlaybackMatch,hasEpisodeYear} = require('./connector-video-match.cjs');
 
 const run=promisify(execFile);
 const episodeMarker=/(?<![\p{L}\p{N}])(?:s\d{1,3}[ ._-]*e\d{1,4}|\d{1,3}x\d{1,4})(?![\p{L}\p{N}])/iu;
@@ -59,6 +59,8 @@ def offers():
                 continue
             item_quality = item.get('resolution')
             result = {'hash': info[9:], 'name': name}
+            if item.get('requires_choice'):
+                result['requiresChoice'] = True
             if item_quality in (360, 480, 720, 1080, 1440, 2160):
                 result['quality'] = str(item_quality) + 'p'
             found.append(result)
@@ -88,7 +90,9 @@ function exactSourceCandidates(entries,lookup) {
       const after=name.slice(marker.index+marker[0].length);
       if (rangeSuffix.test(after) || packMarker.test(after)) continue;
     }
-    if (!results.has(hash)) results.set(hash,{hash,name,...(typeof quality==='string' && validQuality.test(quality)?{quality}:{})});
+    // Listings can reach file inspection without authorizing automatic playback.
+    const requiresChoice = lookup.episode !== undefined && (candidate.requiresChoice || hasEpisodeYear(name));
+    if (!results.has(hash)) results.set(hash,{hash,name,...(requiresChoice ? {requiresChoice:true} : {}),...(typeof quality==='string' && validQuality.test(quality)?{quality}:{})});
     if (results.size===3) break;
   }
   return [...results.values()];

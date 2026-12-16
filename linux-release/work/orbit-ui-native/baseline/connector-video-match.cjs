@@ -27,7 +27,7 @@ function integerInRange(value, min, max) {
 }
 const words = (name) => name.replace(/['’]/g, '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
 const yearMarker = /^(?:18[7-9]\d|19\d{2}|20\d{2}|2100)$/;
-const movieMarker = /(?<!\S)(?:18[7-9]\d|19\d{2}|20\d{2}|2100|4k|2160p|1080p|720p|576p|480p|360p|web[ ]?dl|web[ ]?rip|blu[ ]?ray|b[dr]rip|dvd[ ]?rip|hdtv|remux|hevc|x26[45]|h[ ]?26[45]|av1)(?!\S)/gu;
+const movieMarker = /(?<!\S)(?:18[7-9]\d|19\d{2}|20\d{2}|2100|\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd ?rip|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)(?!\S)/gu;
 const episodeMarker = /(?<![\p{L}\p{N}])(?:s(\d{1,3})[ ._-]*e(\d{1,4})|(\d{1,3})x(\d{1,4}))(?![\p{L}\p{N}])/iu;
 const seasonMarker = /(?<![\p{L}\p{N}])(?:season[ ._-]*|s)(\d{1,3})(?![\p{L}\p{N}])/iu;
 const anotherEpisode = /^(?:[ ._]*-[ ._]*(?!(?:19|20)\d{2}\b)e?|[ ._]+e)\d{1,4}(?!\d|p)/iu;
@@ -85,6 +85,16 @@ function movieMatch(name, targets, year) {
     }
     return 0;
 }
+// Technical tags never turn an episode title into a series year.
+function episodeYears(filename, beforeTitle = false) {
+    const marker = episodeMarker.exec(filename);
+    if (!marker?.[1]) return [];
+    const suffix = filename.slice(marker.index + marker[0].length);
+    const evidence = beforeTitle ? suffix.split(/[ ._]+-[ ._]+/, 1)[0] : suffix;
+    return words(evidence).split(' ').filter(word => /^(?:19|20)\d{2}$/.test(word));
+}
+exports.hasEpisodeYear = filename => episodeYears(filename ?? '').length > 0;
+
 function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
     if ((lookup.season === undefined) !== (lookup.episode === undefined))
         return 0;
@@ -109,15 +119,8 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
         const suffix = name.slice(marker.index + marker[0].length);
         if (episodeMarker.test(suffix) || anotherEpisode.test(suffix) || supplementalVideo.test(words(suffix)))
             return 0;
-        // A dash introduces the episode title. Before a release tag, only a run of years is metadata.
-        const tail = match?.[1] ? words(suffix.split(/[ ._]+-[ ._]+/, 1)[0]).split(' ') : [];
-        const release = tail.findIndex(word => /^(?:\d{3,4}p|4k|web|webdl|webrip|blu|bluray|remux|hdtv|hevc|[xh]26[45]|av1)$/.test(word));
-        const isYear = word => /^(?:19|20)\d{2}$/.test(word);
-        const start = release < 0 ? tail.length : release;
-        const metadata = tail.slice(0, start).every(isYear) ? tail : tail.slice(start);
-        const years = metadata.filter(isYear);
-        if (new Set(years).size > 1 || (lookup.year && years.some(year => Number(year) !== lookup.year))) return 0;
-        const dated = years.length > 0 && !!lookup.year;
+        const ambiguous = episodeYears(name, true)
+            .some(year => Number(year) !== lookup.year);
         const prefix = words(name.slice(0, marker.index));
         const series = value => {
             if (targets.includes(canonicalTitle(value))) return 1;
@@ -127,10 +130,8 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
         };
         const direct = series(prefix);
         if (prefix && direct <= 0) return 0;
-        if (years.length && !targets.includes(prefix) && yearMarker.test(prefix.slice(-4)) &&
-            prefix.slice(-4) !== years[0]) return 0;
         // An explicit episode supplies its own season. A bare episode needs a season folder.
-        if (direct === 3 || (direct && dated)) return verified(3);
+        if (direct === 3) return verified(ambiguous ? 1 : 3);
         let evidence = direct, season = !!match;
         for (const folder of folders) {
             const group = seasonMarker.exec(folder) ?? episodeMarker.exec(folder);
@@ -143,7 +144,7 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
             if (folderScore < 0) return 0;
             evidence = Math.max(evidence, Math.min(2, folderScore));
         }
-        return season && evidence ? verified(dated ? 3 : evidence) : 0;
+        return season && evidence ? verified(ambiguous ? 1 : evidence) : 0;
     }
     const matchMovie = value => movieMatch(value, targets, lookup.year);
     const confidence = matchMovie(name);
@@ -163,7 +164,7 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
 
 // Apply this only to exact title candidates whose identity was not settled by a year or ID.
 exports.yearlessChoice = function yearlessChoice(files, lookup, complete) {
-    if (lookup.multipleYears) return;
+    if (lookup.multipleYears || files.some(file => file.requiresChoice || exports.hasEpisodeYear(file.filename))) return;
     const years = new Set();
     for (const file of files) {
         const name = words(releaseName(file.filename ?? ''));
