@@ -10,13 +10,13 @@ Before export, run `node android/scripts/sync-visualizer-core.cjs --check` at th
 
 ## Historical rebuild procedure
 
-The commands below describe the matching release kit. Current main has a React peer conflict and stale archive inputs. See [the release handoff](../../docs/VISUALIZER_AUDIT.md#release-owner-handoff) before interpreting a digest mismatch.
+The commands below describe the matching release kit. The legacy React pins are aligned here. Historical archive inputs still need reconciliation. See [the release handoff](../../docs/VISUALIZER_AUDIT.md#release-owner-handoff) before interpreting a digest mismatch.
 
-Install the locked development dependencies from the source directory.
+Install the locked development dependencies from the source directory. The separate .sites-checkout manifest still has a React peer conflict, so the compatibility flag applies only to that install.
 
 ```sh
 npm ci --prefix web-legacy
-npm ci --prefix work/orbit-about-website/.sites-checkout
+npm ci --legacy-peer-deps --prefix work/orbit-about-website/.sites-checkout
 npm install --prefix build-tools --save-exact @electron/asar@3.4.1
 ```
 

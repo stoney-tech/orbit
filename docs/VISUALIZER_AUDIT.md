@@ -20,10 +20,10 @@ node android/scripts/sync-visualizer-core.cjs --check
 node --test linux-overlay/tests/visualizer-strands.test.cjs
 ```
 
-The Linux suite covers the selector, persistence, migration, motion transition, scheduling, response limits and Classic defaults. The 120-frame Classic comparison at 44.1, 48 and 96 kHz matches all 54,240 values from the approved scope in ac842d0. The pre-fixes renderer in b6cc250 lacks automatic gain. Disabling gain in a separate comparison reproduces that older trace exactly.
+The Linux suite covers the selector, persistence, migration, motion transition, scheduling, response limits and Classic defaults. The 120-frame Classic comparison at 44.1, 48 and 96 kHz matches all 54,240 values from the approved scope in ac842d0. The pre-fixes renderer in 75ef524 lacks automatic gain and matches 42,520 values. Disabling gain in a separate comparison reproduces that older trace exactly.
 
 ## Release owner handoff
 
-**VIZ-06 remains open.** Leave the pinned digest unchanged pending a reproducible rebuild. On b6cc250 the legacy lock already contains @emnapi/core and @emnapi/runtime 1.11.3. The previous exact 1.10.0 requirement is gone. Clean npm installation fails because react-server-dom-webpack 19.3.1 requires React and React DOM ^19.3.1 while the legacy project pins 19.2.6.
+**VIZ-06 remains open.** Leave the pinned digest unchanged pending a reproducible rebuild. On 75ef524 the legacy lock already contains @emnapi/core and @emnapi/runtime 1.11.3. The previous exact 1.10.0 requirement is gone. The legacy project pinned React and React DOM 19.2.6, below the ^19.3.1 peer range of react-server-dom-webpack 19.3.1. Aligning both to 19.3.1 requires scheduler 0.28.0 and restores clean npm installation. The audit still reports two low and eight moderate findings.
 
 The fresh Vite chunk set differs from the historical archive. The base header also rejects connector-video.cjs and repacking rejects the changed unpacked norbits_torbox.py. Testing the overlay against a matching historical checkpoint verifies the visualizer bundle separately. The resulting ASAR still fails the release pin. Reconcile these inputs before publishing. Electron sandbox startup, real-device appearance, CPU and frame timing, and installer verification remain outstanding.
