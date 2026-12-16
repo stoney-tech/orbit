@@ -124,8 +124,11 @@ internal class PlaybackLookup(
         var discoveredFileUnavailable = false
         var rejectedFiles = false
         var flagged = false
+        var invalidSafetyFlag = false
         fun recordFlag(failure: IOException) {
-            if ((failure as? ProviderFailure)?.problem == ProviderProblem.FLAGGED) flagged = true
+            if (failure !is ProviderFailure) return
+            if (failure.problem == ProviderProblem.FLAGGED) flagged = true
+            if (failure.invalidSafetyFlag) invalidSafetyFlag = true
         }
         var limitedSearch = false
         var reportStep: (String) -> Unit = status
@@ -538,6 +541,7 @@ internal class PlaybackLookup(
         val referencesFound = if (sources.isNotEmpty()) "Matching discovery references found. " else ""
         val (outcome, detail) = when {
             flagged -> SourceLookupOutcome.FLAGGED to flaggedMessage
+            invalidSafetyFlag -> SourceLookupOutcome.FILE_UNCONFIRMED to invalidFlagMessage
             fileFailure != null -> SourceLookupOutcome.FILE_UNCONFIRMED to checkNotNull(fileFailure)
             discoveredFileUnavailable -> SourceLookupOutcome.FILE_UNCONFIRMED to
                 "TorBox did not confirm a matching playable file. See provider details."
@@ -559,7 +563,7 @@ internal class PlaybackLookup(
         }
         return PlaybackLookupResult(null, rank((candidates.values + reviewOnly).distinctBy { it.entry.uri }), notices.distinct(),
             sources.values.filterNot { it.hash in queued }, emptyMessage = referencesFound + detail,
-            showConnections = !flagged && sources.isEmpty() && DiscoveryActivity.QUERY_COMPLETED !in discoveryActivity,
+            showConnections = !flagged && !invalidSafetyFlag && sources.isEmpty() && DiscoveryActivity.QUERY_COMPLETED !in discoveryActivity,
             searchDetails = details.distinct(), outcome = outcome)
     }
 

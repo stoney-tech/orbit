@@ -4597,8 +4597,8 @@ class MainActivity : Activity() {
                 body.addView(action("Connections") { show("connections") })
             }
         } else {
-            if (result.files.isEmpty()) paragraph(if (result.videos.flagged.isNotEmpty()) flaggedMessage
-                else "No ready video files on this page.")
+            if (result.files.isEmpty()) paragraph(result.videos.issueFor { true }
+                ?: result.videos.downloadIssue ?: "No ready video files on this page.")
             result.files.groupBy { it.folder.ifBlank { "Files" } }.forEach { (folder, entries) ->
                 heading(folder, 18)
                 entries.forEach { torFileButton(body, it) }
@@ -5381,7 +5381,8 @@ class MainActivity : Activity() {
             SourceLookupOutcome.CONNECTIONS_REQUIRED -> "Connect a discovery source to find this title."
             SourceLookupOutcome.INCOMPLETE -> "Couldn’t complete the search."
             SourceLookupOutcome.FLAGGED -> flaggedMessage
-            SourceLookupOutcome.FILE_UNCONFIRMED -> "Couldn’t confirm a playable file for this source."
+            SourceLookupOutcome.FILE_UNCONFIRMED -> if (lookup.emptyMessage.endsWith(invalidFlagMessage)) invalidFlagMessage
+                else "Couldn’t confirm a playable file for this source."
         }
         view.addView(text(message, 15))
         if (lookup.outcome == SourceLookupOutcome.INCOMPLETE) view.addView(action("Retry", click = retry))
@@ -5561,7 +5562,7 @@ class MainActivity : Activity() {
                                 try {
                                     p.downloadFiles(TorBoxGroup.TORRENTS, id, true)
                                 } catch (failure: ProviderFailure) {
-                                    if (failure.problem == ProviderProblem.FLAGGED) throw failure
+                                    if (failure.problem == ProviderProblem.FLAGGED || failure.invalidSafetyFlag) throw failure
                                     emptyList()
                                 }
                             }) { response ->

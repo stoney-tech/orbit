@@ -43,9 +43,13 @@ internal fun savedProviderDiagnostic(text: String): String =
         ?: ProviderProblem.SERVER.searchStatus()
 
 internal class ProviderFailure(
-    message: String, val temporary: Boolean = false, val problem: ProviderProblem = ProviderProblem.SERVER,
+    message: String, val temporary: Boolean = false, problem: ProviderProblem = ProviderProblem.SERVER,
     val retryAfterMs: Long? = null,
-) : IOException(safeProviderDiagnostic(message, problem))
+) : IOException(safeProviderDiagnostic(message, problem)) {
+    // Older safety checks use FLAGGED for both positive and malformed responses.
+    val problem = if (problem == ProviderProblem.FLAGGED && message == invalidFlagMessage) ProviderProblem.FILE else problem
+    val invalidSafetyFlag get() = problem == ProviderProblem.FILE && message == invalidFlagMessage
+}
 
 internal fun providerNetworkError(label: String, failure: IOException): ProviderFailure = when (failure) {
     is java.net.UnknownHostException -> ProviderFailure("$label hostname could not be resolved.", true, ProviderProblem.DNS)

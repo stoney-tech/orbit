@@ -364,6 +364,7 @@ ERROR_CATEGORIES = {
     'TorBox could not open the selected file.': 'unavailable',
     'TorBox did not return a playable file.': 'unavailable',
     'TorBox could not queue or download this release. Check your account and connection.': 'queue',
+    'Video unavailable. TorBox returned an invalid safety flag.': 'unavailable',
     'TorBox flagged this download or file. It is unavailable.': 'flagged',
     'TorBox could not download this release.': 'queue',
     'The provider request timed out.': 'timeout',
@@ -372,6 +373,8 @@ ERROR_CATEGORIES = {
 
 
 def diagnostic_error(exc):
+    if isinstance(exc, ChooseFile):
+        return {'category': 'choose-file', 'error': 'Choose a file.'}
     message = exc.args[0] if exc.args and type(exc.args[0]) is str else ''
     if isinstance(exc, TimeoutError):
         message = 'The provider request timed out.'

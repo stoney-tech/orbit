@@ -28,6 +28,23 @@ function harness(t,records){
 
 for(const name of ['overlay','source','baseline']){
   const dir=path.resolve(__dirname,name==='overlay'?'../linux-overlay':'../linux-release/work/orbit-ui-native/'+name);
+  for(const [category,message] of [
+    ['choose-file','Choose a file.'],
+    ['unavailable','Video unavailable. TorBox returned an invalid safety flag.'],
+    ['flagged','TorBox flagged this download or file. It is unavailable.'],
+    ['provider','The provider request failed.'],
+  ]) test(name+' safe outcome '+category,async t=>{
+    const ctx=harness(t,[{category:category==='provider'?'choose-file':category,
+      error:category==='provider'?'Choose a file. '+unsafe:message}]);
+    const downloads=require(path.join(dir,'torbox-downloads.cjs'))(ctx);
+    await downloads.start({id:1,title:'Film',year:2021});
+    for(let i=0;i<200&&!ctx.events.some(e=>e.stage==='error');i++)await sleep(10);
+    const event=downloads.list()[0];
+    assert.equal(event.stage,'error');
+    assert.ok(event.message===message);
+    assert.equal(event.category,category);
+  });
+
   for(const control of [false,true]) test(name+' download diagnostics '+(control?'control':'private'),async t=>{
     const ctx=harness(t,[{stage:'torbox-download',percent:65,state:control?'downloading':unsafe},
       {error:control?auth:unsafe}]);

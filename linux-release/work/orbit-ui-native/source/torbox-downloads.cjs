@@ -5,6 +5,12 @@ const maxRecord=16384;
 const progressStages=new Set(['search','search-complete','search-unavailable','torbox-check']);
 
 // Only known worker messages may reach IPC. Never try to decode a request target.
+const outcomes=new Map([
+ ['Choose a file.','choose-file'],
+ ['Video unavailable. TorBox returned an invalid safety flag.','unavailable'],
+ ['TorBox flagged this download or file. It is unavailable.','flagged'],
+ ['The provider request failed.','provider'],
+]);
 const messages=new Set([
  'TorBox rejected the credentials.',
  'Connect TorBox in Settings → Connections before playing.',
@@ -19,16 +25,21 @@ const messages=new Set([
  'TorBox could not open the selected file.',
  'TorBox did not return a playable file.',
  'TorBox could not queue or download this release. Check your account and connection.',
- 'TorBox flagged this download or file. It is unavailable.',
  'TorBox could not download this release.',
  'The provider request timed out.',
  'The provider could not be reached.',
  'TorBox could not verify this source. Check your connection and account.',
 ]);
 function providerMessage(text){
- if(messages.has(text))return text;
+ if(outcomes.has(text)||messages.has(text))return text;
  if(typeof text==='string'&&/^Search unavailable: (?:TorBox|Orion|Torznab)(?:, (?:TorBox|Orion|Torznab)){0,2}\.$/.test(text))return text;
  return 'The provider request failed.';
+}
+function workerFailure(text){
+ const message=providerMessage(text);
+ // Derive the category from a trusted message, never forward arbitrary worker fields.
+ const category=outcomes.get(message);
+ return {stage:'error',message,...(category?{category}:{})};
 }
 const downloadStates=new Set([
  'downloading','queued','checking','completed','cached','paused',
@@ -108,7 +119,7 @@ module.exports=function({app,win,torbox,orion,customSource,getPrimaryProvider=()
     if(!value||typeof value!=='object'||Array.isArray(value))return invalid();
     if(Object.hasOwn(value,'error')){
      if(typeof value.error!=='string'||!value.error.trim())return invalid();
-     return finish({stage:'error',message:providerMessage(value.error)},true);
+     return finish(workerFailure(value.error),true);
     }
     if(value.stage==='torbox-complete')return finish({stage:'complete'},true);
     if(value.stage==='torbox-queued')send(task,{stage:'queued'});

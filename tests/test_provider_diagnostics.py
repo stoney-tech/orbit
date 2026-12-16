@@ -35,6 +35,33 @@ class ProviderDiagnostics(unittest.TestCase):
         self.assertEqual(self.failure(TimeoutError('private')), {
             'category': 'timeout', 'error': 'The provider request timed out.'})
 
+    def test_ambiguous_without_picker(self):
+        with patch.object(sys, 'path', [str(WORKER), *sys.path]), patch('signal.signal'):
+            worker = runpy.run_path(str(WORKER / 'orbit_torrent.py'))
+        resolve = worker['resolve_request']
+        def defer(*args, deferred, **kwargs):
+            deferred[1] = ('key', {}, 'fixture', 1, {'name': 'Film.mp4'})
+
+        with patch.dict(resolve.__globals__, torbox_candidates=lambda *_: [('key', {}, 'fixture')],
+                        orion_candidates=lambda *_: [], candidates=lambda *_: [],
+                        torbox_resolve=defer, progress=lambda *_args, **_kwargs: None), \
+                self.assertRaises(worker['ChooseFile']) as caught:
+            resolve({'title': 'Film', 'multipleYears': True, 'mode': 'queue'}, 'fixture', None)
+        self.assertEqual(worker['diagnostic_error'](caught.exception),
+                         {'category': 'choose-file', 'error': 'Choose a file.'})
+
+    def test_invalid_safety_flag(self):
+        message = 'Video unavailable. TorBox returned an invalid safety flag.'
+        self.assertEqual(self.failure(RuntimeError(message)), {'category': 'unavailable', 'error': message})
+
+    def test_positive_safety_flag(self):
+        message = 'TorBox flagged this download or file. It is unavailable.'
+        self.assertEqual(self.failure(RuntimeError(message)), {'category': 'flagged', 'error': message})
+
+    def test_unrecognized_error_remains_generic(self):
+        self.assertEqual(self.failure(RuntimeError('Choose a file. private detail')),
+                         {'category': 'provider', 'error': 'The provider request failed.'})
+
     def bridge(self, error):
         with patch.dict(sys.modules), patch.object(sys, 'path', [str(BRIDGE), *sys.path]):
             sys.modules.pop('norbits_torbox', None)
