@@ -76,11 +76,43 @@ internal class TvAmbientThumbnail(
 // Mutually exclusive experiment flags. No default change without Sean's approval.
 internal enum class AuroraExperiment { OFF, CACHED_TINT, HALF_SIZE, TWO_STOP }
 
+// Count transitions, including cache hits. A half-second without a change starts a fresh window.
+internal class AuroraChurn {
+    private val changes = LongArray(8)
+    private var next = 0
+    private var count = 0
+    private var last = 0L
+    private var started = false
+    var fallback = false
+        private set
+
+    fun update(now: Long, changed: Boolean) {
+        if (!started || now - last >= 500_000_000L) {
+            started = true
+            count = 0
+            next = 0
+            fallback = false
+            last = now
+            return
+        }
+        if (!changed) return
+        last = now
+        if (count == changes.size) {
+            if (now - changes[next] < 1_000_000_000L) fallback = true
+        } else count++
+        changes[next] = now
+        next = (next + 1) % changes.size
+    }
+}
+
+internal fun interface AuroraClock { fun nanos(): Long }
+
 /** Low-resolution, immutable light masks are stretched and colored by the hardware Canvas. */
 internal class TvAmbientRenderer(
     context: Context? = null,
     thumbnail: Boolean = false,
     private val experiment: AuroraExperiment = AuroraExperiment.OFF,
+    private val clock: AuroraClock? = null,
     onReady: (() -> Unit)? = null,
 ) {
     private val vivid = lazy(LazyThreadSafetyMode.NONE) { TvVividBackdrop(context, thumbnail, onReady) }
@@ -99,6 +131,8 @@ internal class TvAmbientRenderer(
         var first: PorterDuffColorFilter? = null
         var second: PorterDuffColorFilter? = null
         var baked: Bitmap? = null
+        var writer: Canvas? = null
+        var dirty = true
         var radial: RadialGradient? = null
         var lens: ColorMatrixColorFilter? = null
         var keyTone = 0
@@ -109,6 +143,7 @@ internal class TvAmbientRenderer(
             width == w && height == h && base == bg && primary == key && secondary == other && followsAccent == follows
     }
 
+    private val churn = if (experiment == AuroraExperiment.CACHED_TINT) AuroraChurn() else null
     private val palettes = Array(4) { Palette() }
     private var nextSlot = 0
     private var current = palettes[0]
@@ -140,6 +175,11 @@ internal class TvAmbientRenderer(
             return
         }
         releaseVividArtwork()
+        if (churn != null && style == TvAmbientStyle.AURORA) {
+            val changed = current.primary != primary || current.secondary != secondary ||
+                current.base != base || current.followsAccent != followsAccent
+            churn.update(clock?.nanos() ?: System.nanoTime(), changed)
+        }
         if (!current.matches(width, height, base, primary, secondary, followsAccent)) {
             current = palettes.firstOrNull { it.matches(width, height, base, primary, secondary, followsAccent) }
                 ?: preparePalette(width, height, base, primary, secondary, followsAccent)
@@ -234,7 +274,7 @@ internal class TvAmbientRenderer(
         slot.start = gradientColors[0]
         slot.middle = gradientColors[1]
         slot.end = gradientColors[2]
-        slot.baked = null
+        slot.dirty = true
         slot.radial = null
         slot.width = width
         slot.height = height
@@ -300,13 +340,21 @@ internal class TvAmbientRenderer(
         }
         val filter = current.lens ?: buildColloidLight(current.keyTone, current.returnTone)
             .also { current.lens = it }
-        if (experiment == AuroraExperiment.CACHED_TINT) {
-            // All three placements use the same source. Keep transforms and opacity live.
+        if (churn != null && !churn.fallback) {
+            // Each FIFO slot owns a mutable raster. Clear before SRC_OVER so transparent
+            // areas cannot retain a previous tint. Never recycle a bitmap held by a display list.
             val tinted = current.baked ?: Bitmap.createBitmap(colloid.width, colloid.height,
                 Bitmap.Config.ARGB_8888).also {
-                val tint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter }
-                Canvas(it).drawBitmap(colloid, null, RectF(0f, 0f, it.width.toFloat(), it.height.toFloat()), tint)
                 current.baked = it
+                current.writer = Canvas(it)
+            }
+            if (current.dirty) {
+                tinted.eraseColor(Color.TRANSPARENT)
+                lensPaint.alpha = 255
+                lensPaint.colorFilter = filter
+                destination.set(0f, 0f, tinted.width.toFloat(), tinted.height.toFloat())
+                current.writer!!.drawBitmap(colloid, null, destination, lensPaint)
+                current.dirty = false
             }
             light(canvas, tinted, x, y, width, height, rotation, null, alpha)
         } else {

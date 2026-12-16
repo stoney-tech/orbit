@@ -1,5 +1,7 @@
 # Aurora colloid experiment for Sean
 
+[Latest buffer reuse and RGB tests](REUSE.md) supersede the original miss-allocation figures below. The earlier measurements remain here for comparison.
+
 [Follow-up stress results](STRESS.md) cover all named themes and quick swatches, cache eviction, and matched timings at 1080p and 4K.
 
 **No default visual change ships without Sean's approval.** The renderer defaults to `AuroraExperiment.OFF`. The three arms are mutually exclusive constructor flags. There is no user setting. This experiment is based on PR #38 at `75361e1`.

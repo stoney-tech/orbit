@@ -1,5 +1,7 @@
 # Aurora cached-tint stress results
 
+[Latest buffer reuse and RGB tests](REUSE.md) supersede the original miss-allocation figures below. The earlier measurements remain here for comparison.
+
 **Recommendation for Sean** — keep the default OFF. A is a candidate for a device trial with stable or repeating colors. An ever-changing palette can allocate a new 35 KiB bitmap every frame, so test continuous RGB cycling and memory pressure on a low-end Stick first.
 
 ## Codex's measurements

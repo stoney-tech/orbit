@@ -110,9 +110,16 @@ class AuroraHarness {
         fun read(out: IntArray) = bitmap.getPixels(out, 0, w, 0, 0, w, h)
     }
 
+    // Keep the pixel sweep and compulsory-miss benchmark on A, independent of host speed.
+    private fun activeTint(): TvAmbientRenderer {
+        var now = 0L
+        return TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT,
+            clock = AuroraClock { now += 250_000_000L; now })
+    }
+
     // Use identical prebuilt inputs. Pixel reads, comparisons and reflection stay outside timed loops.
     private fun benchmark(s: Surface, label: String, cycle: List<Palette>) {
-        val renderers = arrayOf(TvAmbientRenderer(), TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT))
+        val renderers = arrayOf(TvAmbientRenderer(), activeTint())
         val times = Array(2) { LongArray(5) }
         val heap = Array(2) { LongArray(5) }
         repeat(12) { i -> for (r in renderers) s.draw(r, cycle[i % cycle.size], i * .058) }
@@ -141,6 +148,50 @@ class AuroraHarness {
         return slots.mapNotNull { slot ->
             slot!!.javaClass.getDeclaredField("baked").apply { isAccessible = true }.get(slot) as Bitmap?
         }
+    }
+
+    @Test fun stressFallbackAndRecovery() {
+        val gate = AuroraChurn()
+        gate.update(0, true)
+        for (i in 1..32) {
+            gate.update(i * 125_000_000L, true)
+            check(!gate.fallback)
+        }
+        gate.update(4_100_000_000L, true)
+        check(gate.fallback)
+        gate.update(4_599_999_999L, false)
+        check(gate.fallback)
+        gate.update(4_600_000_000L, false)
+        check(!gate.fallback)
+
+        val s = Surface(640, 360)
+        val a = IntArray(s.w * s.h)
+        val b = IntArray(a.size)
+        val colors = palettes()
+        var now = 0L
+        val r = TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT, clock = AuroraClock { now })
+        repeat(9) { i ->
+            now = i * 50_000_000L
+            s.draw(r, colors[i], 1.0)
+        }
+        val slots = cached(r)
+        val generations = slots.map { it.generationId }
+        check(slots.size == 4)
+        for (i in 9..24) {
+            now = i * 50_000_000L
+            s.draw(r, colors[i], 1.0)
+            s.read(a)
+            s.draw(TvAmbientRenderer(), colors[i], 1.0)
+            s.read(b)
+            check(a.contentEquals(b))
+        }
+        check(slots.map { it.generationId } == generations)
+        now += 500_000_000L
+        s.draw(r, colors[24], 1.0)
+        s.read(a)
+        s.draw(activeTint(), colors[24], 1.0)
+        s.read(b)
+        check(a.contentEquals(b) && cached(r) == slots && slots.map { it.generationId } != generations)
     }
 
     @Test fun stress() {
@@ -187,7 +238,7 @@ class AuroraHarness {
 
     private fun comparePalettes(s: Surface, colors: List<Palette>) {
         val ref = TvAmbientRenderer()
-        val test = TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT)
+        val test = activeTint()
         val a = IntArray(s.w * s.h)
         val b = IntArray(a.size)
         var count = 0
@@ -209,21 +260,23 @@ class AuroraHarness {
                 count++
             }
         }
-        // Revisit the first four FIFO entries, then require a fresh bitmap after the fifth key.
-        val fresh = TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT)
+        // Revisit the first four FIFO entries, then require a fresh tint in the same buffer.
+        val fresh = activeTint()
         val keys = colors.take(5)
         for (p in keys.take(4)) s.draw(fresh, p, 1.0)
         val full = cached(fresh)
         check(full.distinct().size == 4)
         for (p in keys.take(4)) s.draw(fresh, p, 2.0)
         check(cached(fresh) == full)
+        val generation = full.first().generationId
         s.draw(fresh, keys.last(), 1.0)
-        check(full.first() !in cached(fresh))
+        check(cached(fresh) == full && generation != full.first().generationId)
         s.draw(fresh, keys.first(), 2.0)
         s.read(a)
-        s.draw(TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT), keys.first(), 2.0)
+        s.draw(activeTint(), keys.first(), 2.0)
         s.read(b)
         check(a.contentEquals(b))
+        check(cached(fresh) == full)
         val live = cached(test)
         check(live.size == 4 && cached(ref).isEmpty())
         println("VERIFIED ${s.w} pairs=$count bytes=${live.sumOf { it.allocationByteCount }}")

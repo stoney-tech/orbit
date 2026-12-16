@@ -40,6 +40,9 @@ def run(folder, platform, baseline):
     tv = platform == 'fire-tv'
     prepare(project / 'app', tv)
     tests = ['--tests', '*.AmbientHarness']
+    if tv and os.environ.get('ORBIT_AURORA_CYCLE') == '1':
+        shutil.copy(here / 'AuroraCycleTest.kt', project / 'app/src/test/java' / package)
+        tests += ['--tests', '*.AuroraCycleTest']
     stress = os.environ.get('ORBIT_AURORA_STRESS') == '1'
     if tv and (os.environ.get('ORBIT_AURORA_DIR') or stress):
         shutil.copy(here / 'AuroraHarness.kt', project / 'app/src/test/java' / package)
@@ -54,6 +57,9 @@ def run(folder, platform, baseline):
         build.write("""
 dependencies { testImplementation("org.robolectric:robolectric:4.16.1") }
 tasks.withType<Test>().configureEach {
+    if (System.getenv("ORBIT_AURORA_CYCLE") == "1") {
+        jvmArgs("-Xlog:gc=info:file=aurora-gc.log:uptimemillis")
+    }
     systemProperty("ambient.check", System.getenv("AMBIENT_CHECK"))
     systemProperty("robolectric.dependency.dir", System.getenv("AMBIENT_SDK"))
     systemProperty("robolectric.offline", "true")
