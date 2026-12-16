@@ -1,5 +1,7 @@
 package com.example.orbittv
 
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,10 +10,13 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.graphics.ColorUtils.blendARGB
+import java.lang.ref.WeakReference
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.FutureTask
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -71,8 +76,8 @@ private fun vividChannel(channel: Int, exposure: Double): Int {
 }
 
 /** Native Canvas backdrops with one static artwork image and separately animated light forms. */
-internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean, onReady: (() -> Unit)?) {
-    private val art = TvVividArtwork(context?.applicationContext, onReady)
+internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean, private val onReady: (() -> Unit)?) {
+    private val art = TvVividArtwork(context)
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bounds = RectF()
     private val source = Rect()
@@ -96,7 +101,7 @@ internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean
         if (strength <= 0f) return
         val clip = canvas.save()
         canvas.clipRect(0f, 0f, width, height)
-        if (!thumbnail) art.request(next)
+        if (!thumbnail) art.request(next, onReady)
         val bitmap = art.image
         val artwork = bitmap ?: art.preview
         if (artwork != null) {
@@ -146,45 +151,86 @@ internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean
 }
 
 /** One retained full image per visible renderer. Queued changes coalesce to the latest choice. */
-private class TvVividArtwork(private val context: Context?, private val onReady: (() -> Unit)?) {
+private class TvVividArtwork(context: Context?) : Application.ActivityLifecycleCallbacks {
+    private val app = context?.applicationContext
+    private val activity = context as? Activity
     private var desired: TvVividScene? = null
-    private var pending = false
+    private var pending: FutureTask<Unit>? = null
+    private var ready: (() -> Unit)? = null
+    private var generation = 0L
+    private var registered = false
     var image: Bitmap? = null
         private set
-    val preview: Bitmap? get() = context?.let(Shared::atlas)
+    val preview: Bitmap? get() = app?.let(Shared::atlas)
 
-    fun request(scene: TvVividScene) {
-        if (scene == desired) return
+    fun request(scene: TvVividScene, onReady: (() -> Unit)?) {
+        if (scene == desired || app == null) return
+        if (!registered && activity != null) {
+            activity.registerActivityLifecycleCallbacks(this)
+            registered = true
+        }
         desired = scene
+        ready = onReady
         image = null
-        if (!pending) loadDesired()
+        if (pending == null) loadDesired()
     }
 
     fun release() {
+        if (registered) {
+            activity?.unregisterActivityLifecycleCallbacks(this)
+            registered = false
+        }
         desired = null
+        ready = null
         image = null
+        pending?.let {
+            generation++
+            it.cancel(true)
+            Shared.worker.remove(it)
+            pending = null
+        }
     }
 
     private fun loadDesired() {
         val scene = desired ?: return
-        val app = context ?: return
-        pending = true
+        val context = app ?: return
+        val token = ++generation
+        // Neither an uninterruptible decode nor its posted completion should own the view.
+        val owner = WeakReference(this)
+        val task = FutureTask<Unit> {
+            val loaded = Shared.read(context, "${scene.id}.webp")
+            Shared.main.post { owner.get()?.complete(token, scene, loaded) }
+            Unit
+        }
+        pending = task
         try {
-            Shared.worker.execute {
-                val loaded = Shared.read(app, "${scene.id}.webp")
-                Shared.main.post {
-                    pending = false
-                    if (scene == desired) {
-                        image = loaded
-                        if (loaded != null) onReady?.invoke()
-                    } else loadDesired()
-                }
-            }
+            Shared.worker.execute(task)
         } catch (_: RejectedExecutionException) {
-            pending = false
-            // The same artwork still renders from the shared small atlas.
+            // Permit the next draw to request the same scene again.
+            release()
         }
     }
+
+    private fun complete(token: Long, scene: TvVividScene, loaded: Bitmap?) {
+        if (generation != token) return
+        pending = null
+        if (scene != desired) {
+            loadDesired()
+            return
+        }
+        image = loaded
+        val callback = ready
+        ready = null
+        if (loaded != null) callback?.invoke()
+    }
+
+    override fun onActivityStopped(activity: Activity) = release()
+    override fun onActivityDestroyed(activity: Activity) = release()
+    override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+    override fun onActivityStarted(activity: Activity) = Unit
+    override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityPaused(activity: Activity) = Unit
+    override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
 
     private object Shared {
         val main = Handler(Looper.getMainLooper())
