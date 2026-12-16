@@ -183,6 +183,8 @@ test('paired Music Sync queues only approved YouTube IDs and restores verified d
   assert.deepEqual(Object.keys(item).sort(),['done','id','state','title','total']);
  }
  assert.ok(!JSON.stringify(complete).includes(profile));
+ // The worker publishes completion before its finally block removes the scratch directory.
+ await Promise.all(host.worker.active.values());
  const savedAudio=fs.readdirSync(audioFolder),savedVideo=fs.readdirSync(videoFolder);
  assert.deepEqual(savedAudio,['Orbit test audio [orbitaudio1].mp3']);
  assert.deepEqual(savedVideo,['Orbit test video [orbitvideo1].mp4']);
