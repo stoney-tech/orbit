@@ -76,43 +76,11 @@ internal class TvAmbientThumbnail(
 // Mutually exclusive experiment flags. No default change without Sean's approval.
 internal enum class AuroraExperiment { OFF, CACHED_TINT, HALF_SIZE, TWO_STOP }
 
-// Count transitions, including cache hits. A half-second without a change starts a fresh window.
-internal class AuroraChurn {
-    private val changes = LongArray(8)
-    private var next = 0
-    private var count = 0
-    private var last = 0L
-    private var started = false
-    var fallback = false
-        private set
-
-    fun update(now: Long, changed: Boolean) {
-        if (!started || now - last >= 500_000_000L) {
-            started = true
-            count = 0
-            next = 0
-            fallback = false
-            last = now
-            return
-        }
-        if (!changed) return
-        last = now
-        if (count == changes.size) {
-            if (now - changes[next] < 1_000_000_000L) fallback = true
-        } else count++
-        changes[next] = now
-        next = (next + 1) % changes.size
-    }
-}
-
-internal fun interface AuroraClock { fun nanos(): Long }
-
 /** Low-resolution, immutable light masks are stretched and colored by the hardware Canvas. */
 internal class TvAmbientRenderer(
     context: Context? = null,
     thumbnail: Boolean = false,
     private val experiment: AuroraExperiment = AuroraExperiment.OFF,
-    private val clock: AuroraClock? = null,
     onReady: (() -> Unit)? = null,
 ) {
     private val vivid = lazy(LazyThreadSafetyMode.NONE) { TvVividBackdrop(context, thumbnail, onReady) }
@@ -143,7 +111,6 @@ internal class TvAmbientRenderer(
             width == w && height == h && base == bg && primary == key && secondary == other && followsAccent == follows
     }
 
-    private val churn = if (experiment == AuroraExperiment.CACHED_TINT) AuroraChurn() else null
     private val palettes = Array(4) { Palette() }
     private var nextSlot = 0
     private var current = palettes[0]
@@ -175,11 +142,6 @@ internal class TvAmbientRenderer(
             return
         }
         releaseVividArtwork()
-        if (churn != null && style == TvAmbientStyle.AURORA) {
-            val changed = current.primary != primary || current.secondary != secondary ||
-                current.base != base || current.followsAccent != followsAccent
-            churn.update(clock?.nanos() ?: System.nanoTime(), changed)
-        }
         if (!current.matches(width, height, base, primary, secondary, followsAccent)) {
             current = palettes.firstOrNull { it.matches(width, height, base, primary, secondary, followsAccent) }
                 ?: preparePalette(width, height, base, primary, secondary, followsAccent)
@@ -340,7 +302,7 @@ internal class TvAmbientRenderer(
         }
         val filter = current.lens ?: buildColloidLight(current.keyTone, current.returnTone)
             .also { current.lens = it }
-        if (churn != null && !churn.fallback) {
+        if (experiment == AuroraExperiment.CACHED_TINT) {
             // Each FIFO slot owns a mutable raster. Clear before SRC_OVER so transparent
             // areas cannot retain a previous tint. Never recycle a bitmap held by a display list.
             val tinted = current.baked ?: Bitmap.createBitmap(colloid.width, colloid.height,

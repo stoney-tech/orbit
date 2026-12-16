@@ -110,12 +110,7 @@ class AuroraHarness {
         fun read(out: IntArray) = bitmap.getPixels(out, 0, w, 0, 0, w, h)
     }
 
-    // Keep the pixel sweep and compulsory-miss benchmark on A, independent of host speed.
-    private fun activeTint(): TvAmbientRenderer {
-        var now = 0L
-        return TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT,
-            clock = AuroraClock { now += 250_000_000L; now })
-    }
+    private fun activeTint() = TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT)
 
     // Use identical prebuilt inputs. Pixel reads, comparisons and reflection stay outside timed loops.
     private fun benchmark(s: Surface, label: String, cycle: List<Palette>) {
@@ -150,48 +145,32 @@ class AuroraHarness {
         }
     }
 
-    @Test fun stressFallbackAndRecovery() {
-        val gate = AuroraChurn()
-        gate.update(0, true)
-        for (i in 1..32) {
-            gate.update(i * 125_000_000L, true)
-            check(!gate.fallback)
-        }
-        gate.update(4_100_000_000L, true)
-        check(gate.fallback)
-        gate.update(4_599_999_999L, false)
-        check(gate.fallback)
-        gate.update(4_600_000_000L, false)
-        check(!gate.fallback)
-
+    @Test fun stressRapidRotationKeepsReusingTints() {
         val s = Surface(640, 360)
-        val a = IntArray(s.w * s.h)
-        val b = IntArray(a.size)
-        val colors = palettes()
-        var now = 0L
-        val r = TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT, clock = AuroraClock { now })
-        repeat(9) { i ->
-            now = i * 50_000_000L
-            s.draw(r, colors[i], 1.0)
+        try {
+            val actual = IntArray(s.w * s.h)
+            val expected = IntArray(actual.size)
+            val colors = palettes().take(5)
+            val r = activeTint()
+            repeat(4) { s.draw(r, colors[it], 0.0) }
+            val slots = cached(r)
+            check(slots.distinct().size == 4)
+            // Five keys defeat a four-slot FIFO on every draw, even after many rotations.
+            repeat(32) { frame ->
+                val key = colors[(frame + 4) % colors.size]
+                val phase = frame * .058
+                val reused = slots[frame % slots.size]
+                val generation = reused.generationId
+                s.draw(r, key, phase)
+                check(cached(r) == slots && reused.generationId != generation)
+                s.read(actual)
+                s.draw(activeTint(), key, phase)
+                s.read(expected)
+                check(actual.contentEquals(expected)) { "Stale tint on frame $frame" }
+            }
+        } finally {
+            s.bitmap.recycle()
         }
-        val slots = cached(r)
-        val generations = slots.map { it.generationId }
-        check(slots.size == 4)
-        for (i in 9..24) {
-            now = i * 50_000_000L
-            s.draw(r, colors[i], 1.0)
-            s.read(a)
-            s.draw(TvAmbientRenderer(), colors[i], 1.0)
-            s.read(b)
-            check(a.contentEquals(b))
-        }
-        check(slots.map { it.generationId } == generations)
-        now += 500_000_000L
-        s.draw(r, colors[24], 1.0)
-        s.read(a)
-        s.draw(activeTint(), colors[24], 1.0)
-        s.read(b)
-        check(a.contentEquals(b) && cached(r) == slots && slots.map { it.generationId } != generations)
     }
 
     @Test fun stress() {

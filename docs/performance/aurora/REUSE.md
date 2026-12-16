@@ -1,83 +1,45 @@
-# Aurora A — buffer reuse and churn control
+# Aurora A — buffer reuse and RGB cycling
 
-**All defaults remain OFF.** This follow-up compares the experiment against `49ab8d9`. C is parked. Keep A experimental until a physical Stick has been checked for display-list reuse, GPU uploads, color changes and pauses.
+**Keep all experiments OFF by default.** For the cached-tint experiment, use the four reusable buffers without a rate limit. Mean elapsed draw time beat OFF at both resolutions and both cycle speeds. The N30 branch never switched to the original lenses, so its timing differences do not measure fallback performance. The older eight-change limit spent 1,787 of 1,800 frames using the original path on the 18 s cycle. It has been removed.
 
-## Policy
+## Codex's one-minute comparisons
 
-One Aurora renderer owns four FIFO slots. A lazily gives each slot one mutable 112×80 ARGB_8888 bitmap and one Canvas bound to that bitmap. Eviction invalidates the tint. The next active A draw clears the slot to transparent and redraws it with the existing lens paint and destination rectangle. The three on-screen placements reuse the result. No bitmap is recycled or passed between renderers. While bypassed, stale slots remain dirty until actually needed.
+OFF uses the original lenses. A keeps reusing the tint buffers at any color speed. N30 used the same buffers with the old rolling window enlarged to 30 changes per second. Time columns are milliseconds per entire draw, excluding pacing sleeps. Both allocation columns are cumulative bytes within the timed interval.
 
-I chose **eight observed palette transitions per rolling second**. At the ninth transition within a second, use the original OFF lens path for all three placements. Even a cache hit counts as a palette change. Keep using OFF until 500 ms without a change, then start a fresh window and repaint if needed. The clock is monotonic. Unchanged draws and size-only changes do not count toward the limit.
+| Canvas | Cycle s | Arm | Elapsed s | Mean ms | P95 ms | Max ms | JVM B | Bitmap B | GC count | GC pause ms |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 640×360 | 18 | OFF | 60.000 | 13.222 | 17.132 | 107.797 | 1,359,896 | 0 | 0 | 0.0 |
+| 640×360 | 18 | A | 60.000 | 4.844 | 6.162 | 48.394 | 953,800 | 107,520 | 0 | 0.0 |
+| 640×360 | 18 | N30 | 60.001 | 4.860 | 6.236 | 27.241 | 839,560 | 107,520 | 0 | 0.0 |
+| 640×360 | 45 | OFF | 60.000 | 12.525 | 14.657 | 36.843 | 325,520 | 0 | 0 | 0.0 |
+| 640×360 | 45 | A | 60.000 | 4.396 | 5.461 | 46.812 | 327,848 | 107,520 | 0 | 0.0 |
+| 640×360 | 45 | N30 | 60.000 | 4.520 | 6.657 | 23.774 | 327,880 | 107,520 | 0 | 0.0 |
+| 1920×1080 | 18 | OFF | 60.005 | 83.600 | 95.905 | 134.501 | 471,560 | 0 | 0 | 0.0 |
+| 1920×1080 | 18 | A | 60.000 | 33.651 | 36.440 | 93.020 | 524,840 | 107,520 | 0 | 0.0 |
+| 1920×1080 | 18 | N30 | 60.000 | 34.206 | 39.038 | 94.339 | 473,888 | 107,520 | 0 | 0.0 |
+| 1920×1080 | 45 | OFF | 60.000 | 82.097 | 89.747 | 130.925 | 324,928 | 0 | 0 | 0.0 |
+| 1920×1080 | 45 | A | 60.000 | 34.464 | 39.375 | 94.453 | 327,256 | 107,520 | 0 | 0.0 |
+| 1920×1080 | 45 | N30 | 60.000 | 33.280 | 36.573 | 63.140 | 327,256 | 107,520 | 0 | 0.0 |
 
-The threshold separates slow color sweeps from the default and faster sweeps. At 30 samples/s for one minute, using the app's actual integer hue conversion, the measured transition counts were:
+### Decision criteria
 
-| Seconds per revolution | Changes in 60 s | Changes/s |
-|---:|---:|---:|
-| 90 | 240 | 4 |
-| 60 | 360 | 6 |
-| 45 | 480 | 8 |
-| 30 | 720 | 12 |
-| 18 (default) | 1,199 | 19.98 |
-| 6 | 1,799 | 29.98 |
+A without a limit beat OFF on both mean and P95 in four of four workloads. It did not win every individual metric. On the 45 s cycle at 640×360 its maximum was 46.812 ms versus 36.843 ms for OFF. N30 had a lower mean than A at 1080p on the 45 s cycle, but it never bypassed tinting. These single runs cannot establish a difference between identical draw paths or a reduction in GC pauses.
 
-The half-second hold spans twice the 250 ms between changes of the slowest tested cycle. It avoids resuming mid-cycle after a short stall. This is a policy choice to limit repeated texture updates. A hardware crossover has not been measured. The original unbaked path costs more host raster CPU. In particular, even fast changes among four already-cached entries can trigger it.
+### Measurement and interpretation
 
-## Before and after
-
-**Allocation result:** after the four slots are warm, A adds zero median JVM bytes and zero new bitmap bytes per forced miss over OFF. A complete palette miss still costs 1,592 JVM bytes in this five-key workload. The common renderer builds immutable gradient and filter objects when their inputs change. Their allocation remains in both modes.
-
-### Active A with a controlled clock
-
-The host benchmark advances the gate's clock by 250 ms per draw so that the real A path, including its cache misses, is exercised at both resolutions. Draws are not paced by the injected clock. The [original paired benchmark](STRESS.md) provides the before numbers. CPU is indicative thread time per entire frame, with 12 warm-ups then five batches of 10. Values are median batch means. Each pair is before → after.
-
-| Resolution | Palette pattern | JVM B/frame | New bitmap B/frame | A CPU ms/frame |
-|---|---|---:|---:|---:|
-| 1080p | Steady | 0 → 0 | 0 → 0 | 35.82 → 78.09 |
-| 1080p | Four hits | 0 → 0 | 0 → 0 | 34.25 → 37.32 |
-| 1080p | Five-key FIFO eviction | 2,880 → 1,592 | 35,840 → 0 | 35.12 → 35.05 |
-| 4K | Steady | 0 → 0 | 0 → 0 | 151.90 → 150.59 |
-| 4K | Four hits | 0 → 0 | 0 → 0 | 147.97 → 154.17 |
-| 4K | Five-key FIFO eviction | 2,880 → 1,592 | 35,840 → 0 | 151.20 → 146.53 |
-
-The 1080p steady result was unusually high during concurrent testing. A focused repeat with the memory agent measured 37.71 ms for A and 79.21 ms for OFF. With that agent both eviction paths measured 1,784 JVM bytes per miss. Treat these as host observations only. In the original uninstrumented stress run the highest post-change ten-frame mean allocation on A misses was 1,595.2 B/frame at 1080p and 1,592 at 4K.
-
-### 60-second default RGB cycle
-
-| Measurement | Before | After |
-|---|---:|---:|
-| Scheduled frames | 1,800 | 1,800 |
-| Color changes | 1,199 | 1,199 |
-| JVM bytes in draws | 2,988,600 | 1,274,056 |
-| Mean JVM B/frame | 1,660.33 | 707.81 |
-| New tint buffers after warm-up | 1,199 | 3 |
-| Cumulative new tint pixel bytes | 42,972,160 | 107,520 |
-| GC collections / pauses | 0 / 0 | 0 / 0 |
-| Total logged GC pause ms | 0 | 0 |
-| Mean draw CPU ms | 5.64 | 13.55 |
-| Mean wall ms per draw | 7.44 | 14.32 |
-| P95 wall ms per draw | 15.05 | 20.25 |
-| Entries into fallback | 0 | 1 |
-| Frames drawn with original lenses | 0 | 1,787 |
-
-One slot was filled in warm-up. The remaining three fill during the measured minute. The full cache retains 143,360 pixel bytes at either size. The cumulative bytes above are allocation traffic, not live memory. No pause improvement was demonstrated. The gate reduced repeated tint work but gave up most of A's CPU advantage while cycling. Test both sustained cycling and slow palette changes on hardware before considering a default change.
-
-### Correctness
-
-The clock boundary test allows exactly eight changes/s, switches to OFF above that, and checks the 499,999,999 ns and 500,000,000 ns recovery boundary. Sixteen bypass frames must match OFF exactly, with no buffer writes. The settled frame must match a new A renderer and refresh the dirty buffer. The forced eviction checks verify the same four identities, changed generation on reuse and pixel parity with a freshly built tint.
-
-The [546 recorded comparisons](stress.csv) from the parent were checked again with A active. All SSIM and maximum-difference values matched. Minimum SSIM was 0.999934486 at 1080p and 0.999938353 at 4K, both on white/black at phase 15.75. No channel differed by more than one 8-bit level.
-
-The [Java size probe](../tv-backdrop-cache.md) measured 2,616 B for A's palette graph and gate at both sizes, up from 2,272 B. Four Canvas wrappers add 224 B and the gate plus timestamp array add 120 B. This counts shallow Canvas wrappers and excludes native backing, renderer-wide scratch space and the test clock. OFF's four-slot graph stayed at 2,016 B. Tints are never recycled manually. On a TV, check that queued hardware draws see the intended bitmap generation across rapid eviction.
+- The benchmark used a disposable copy of `4491c8e` with the original renderer, an ungated A path, and the previous gate with a 30-entry time window. It ran serially on API 34 Robolectric native Canvas in one JVM. At each resolution the 18 s order was OFF, A, N30. The 45 s order was reversed. Each row is one run. Peak timings can include scheduling or JIT work.
+- Each renderer warmed up with 60 draws of its first color. The clock covered 60 seconds of the app's precomputed RGB sequence. At 640×360 the target was 30 Hz (1,800 draws). At 1920×1080 the baseline took around 80 ms per draw, so the target was 10 Hz (600 draws). Draw counts match across arms within each resolution. Slower draws catch up without skipping scheduled samples. Use within-resolution comparisons.
+- The 18 s and 45 s cycles produced 1,199 and 480 color transitions at 640×360 and 599 and 479 at 1080p. Neither workload can sustain more than 30 changes/s. N30 is a control for the cost of monitoring.
+- Elapsed draw time uses the monotonic clock, including thread allocation and CPU counter reads. P95 is the nearest-rank value. JVM bytes sum calling-thread heap allocations during draws only. GC count is the JVM-wide collector MXBean delta. Pause time sums stop-the-world GC log events ending in the measurement window. No GC was forced.
+- Bitmap bytes count new tint pixel buffers observed on the Canvas, separately from wrappers. Warm-up fills one slot and the remaining three allocate 107,520 bytes total. Four mutable 112×80 ARGB_8888 buffers retain 143,360 bytes at either resolution. No new buffer is needed on a warm eviction. Shared source masks, output surfaces, native object internals, and GPU copies are excluded.
+- Each FIFO slot owns a Canvas. Eviction marks the tint dirty. The next use clears it and redraws the tint in place. The original gradient and filter objects can still allocate when colors change. The [stress checks](STRESS.md) compare active A against OFF and reused buffers against a fresh A renderer.
+- These measurements cover software rendering. Verify hardware display-list behavior, texture uploads, GC and frame pacing on a low-end Fire TV Stick before considering any default change.
 
 ## Reproduction
 
-Run after staging the app inputs. The baseline command uses the current test fixture with the archived app.
+After staging the normal app inputs, the first command runs all eight surviving OFF and A combinations. Omit `ORBIT_AURORA_MATRIX` for one 640×360 A run on the default 18 s cycle. The historical N30 control is absent from the product and tests.
 
 ```sh
-ORBIT_AURORA_CYCLE=1 python3 scripts/ambient/run.py --baseline 49ab8d9
-ORBIT_AURORA_CYCLE=1 python3 scripts/ambient/run.py
+ORBIT_AURORA_CYCLE=1 ORBIT_AURORA_MATRIX=1 python3 scripts/ambient/run.py
 ORBIT_AURORA_STRESS=1 ORBIT_BACKDROP_COST=1 python3 scripts/ambient/run.py
 ```
-
-The recorded cycle runs used a checksum-verified local copy of the same Robolectric API 34 jar and the Fire TV task. The host test draws 1,800 scheduled frames over 60 real seconds on a 640×360 software Canvas after 60 warm-up draws of the initial color. The 18 s RGB sequence is prepared using `TvColorSettings.withPhase` outside the measurement. This smaller target allows the host to exercise rapid changes instead of limiting hue updates to its 4K software raster speed.
-
-The probe checks all three placements and identifies OFF by its color matrix. It counts distinct new tint buffers outside the last four observed identities. Java heap and thread CPU cover the draw calls. Wall time includes measurement overhead and excludes pacing sleeps. GC counts are JVM-wide collector MXBean deltas. Pause time sums the JVM's logged stop-the-world GC events ending inside the uptime window. No collection is forced. These are host results. Android ART, native memory and GPU measurements remain open.

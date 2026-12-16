@@ -1,39 +1,35 @@
 # Aurora cached-tint stress results
 
-[Latest buffer reuse and RGB tests](REUSE.md) supersede the original miss-allocation figures below. The earlier measurements remain here for comparison.
+[RGB decision and allocation measurements](REUSE.md) cover the current implementation. A uses four reusable tint buffers without a churn limit. OFF is still the default. Workloads below exercise rapid color changes, including more keys than fit in the FIFO.
 
-**Recommendation for Sean** — keep the default OFF. A is a candidate for a device trial with stable or repeating colors. An ever-changing palette can allocate a new 35 KiB bitmap every frame, so test continuous RGB cycling and memory pressure on a low-end Stick first.
+## Current verification
 
-## Codex's measurements
-
-The single comparison to use for 1080p is **79.01 ms OFF versus 35.82 ms A** for a warm, steady palette on the host. These are whole-frame CPU times. They are not display frame rates.
+Each active A frame is compared with OFF. The additional rapid-rotation test fills the four slots, then makes 32 consecutive misses using five distinct keys. It requires stable buffer identities, a new generation for the reused slot and pixel equality with a fresh A renderer on every draw.
 
 | Resolution | Comparisons | Minimum SSIM | Worst input | Phase | Max absolute RGB difference |
 |---|---:|---:|---|---:|---:|
 | 1920×1080 | 273 | 0.999934486 | white-black | 15.75 | 1 |
 | 3840×2160 | 273 | 0.999938353 | white-black | 15.75 | 1 |
 
-Each pair below is OFF / A. Allocations are calling-thread Java heap bytes per frame. The last column is the largest batch mean.
+### Whole-frame stress runs after removing the rate limit
+
+Each pair is OFF / A. These are thread CPU timings from the unpaced stress harness. The [one-minute runs](REUSE.md) measure elapsed draw time instead. Allocation counts are JVM heap bytes per frame. The last column is the largest ten-frame mean.
 
 | Width | Workload | CPU ms/frame | Median B/frame | Highest batch B/frame |
 |---:|---|---:|---:|---:|
-| 640 | steady | 12.48 / 4.01 | 0 / 0 | 0 / 0 |
-| 1920 | steady | 79.01 / 35.82 | 0 / 0 | 0 / 0 |
-| 1920 | hits | 78.76 / 34.25 | 0 / 0 | 0 / 0 |
-| 1920 | evict | 80.93 / 35.12 | 1592 / 2880 | 1664.8 / 22684 |
-| 3840 | steady | 320.70 / 151.90 | 0 / 0 | 0 / 0 |
-| 3840 | hits | 308.08 / 147.97 | 0 / 0 | 0 / 0 |
-| 3840 | evict | 299.20 / 151.20 | 1592 / 2880 | 1592 / 2880 |
+| 640 | steady | 12.00 / 4.05 | 0 / 0 | 0 / 0 |
+| 1920 | steady | 81.93 / 36.59 | 0 / 0 | 0 / 0 |
+| 1920 | hits | 78.90 / 34.67 | 0 / 0 | 0 / 0 |
+| 1920 | evict | 86.05 / 40.07 | 1592 / 1592 | 1592 / 1595.2 |
+| 3840 | steady | 305.37 / 151.56 | 0 / 0 | 0 / 0 |
+| 3840 | hits | 304.95 / 151.53 | 0 / 0 | 0 / 0 |
+| 3840 | evict | 303.74 / 152.42 | 1592 / 1592 | 1592 / 1592 |
 
-### Retained memory and churn
-
-At both resolutions the four-slot Java graphs were 2,016 B OFF and 2,272 B A, including wrappers. A retained four 112×80 ARGB_8888 buffers totaling 143,360 B. OFF retained zero cached pixel bytes. The difference was 143,616 accounted bytes per renderer. Both used the same shared 35,840 B source mask, 147,456 B ribbon mask and 16 shader/filter handles. The [identity walk](../tv-backdrop-cache.md) excludes opaque native internals, runtime infrastructure, GPU copies and the destination.
-
-On a five-key rotation every key misses. A therefore creates 35,840 pixel bytes per frame on top of the JVM figures. Fifty measured misses mean 1,792,000 pixel bytes created even though only four entries remain referenced. Evicted bitmaps may await collection. A high batch in the 1080p churn run is included above rather than discarded. The probe cannot assign that outlier to a specific call.
+A retained four 112×80 ARGB_8888 tint buffers totaling 143,360 bytes at both resolutions. Forced eviction reused all four. Preparing new gradient and filter colors still cost a median 1,592 JVM bytes per frame on both paths. No extra pixel storage was allocated per warm miss. The common 35,840-byte source mask, 147,456-byte ribbon mask, output surface and GPU copies are outside this cache.
 
 ## What was tested
 
-Run `ORBIT_AURORA_STRESS=1 ORBIT_BACKDROP_COST=1 python3 scripts/ambient/run.py` after staging the usual app inputs. The stress filter selects only OFF and A. C stays parked. The recorded runs used the pinned API 34 SDK jar from local cache and split the two stress methods across disposable Fire TV projects. No change to the app or its defaults.
+Run `ORBIT_AURORA_STRESS=1 ORBIT_BACKDROP_COST=1 python3 scripts/ambient/run.py` after staging the usual app inputs. The stress filter selects only OFF and A. C stays parked. The current run uses the pinned API 34 SDK jar from local cache and executes both comparison sweeps and the rapid-rotation test in a disposable Fire TV project.
 
 [Per-frame comparison results](stress.csv) cover 91 input cases at phases 0, 3.25 and 15.75 at each size. Cases count configurations, so the same color can occur under different settings. Each ordered sweep uses one persistent renderer per arm and switches palette every frame. Luma SSIM uses the [original 8×8 block method](README.md). The maximum is over all pixels and RGB channels. Each resolution also verifies identity reuse for four slots, FIFO eviction by the fifth key and exact agreement between a rebuilt A frame and a fresh A renderer.
 

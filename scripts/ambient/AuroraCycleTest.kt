@@ -22,13 +22,14 @@ class AuroraCycleTest {
     private class Probe(image: Bitmap) : Canvas(image) {
         val buffers = arrayOfNulls<Bitmap>(4)
         var created = 0
-        var original = false
+        var originalDraws = 0
         var placements = 0
         override fun drawBitmap(b: Bitmap, src: Rect?, dst: RectF, p: Paint?) {
             if (b.width == 112 && b.height == 80) {
                 placements++
-                original = p?.colorFilter != null
-                if (!original && buffers.none { it === b }) {
+                if (p?.colorFilter != null) {
+                    originalDraws++
+                } else if (buffers.none { it === b }) {
                     check(b.allocationByteCount == 35840)
                     buffers[created++ % 4] = b
                 }
@@ -37,21 +38,34 @@ class AuroraCycleTest {
         }
     }
 
-    @Test fun rgbMinute() {
-        val frames = 1800
-        val settings = TvColorSettings(rgbEnabled = true)
-        fun ramp(seconds: Int) = settings.copy(cycleSeconds = seconds).let { config ->
-            IntArray(frames) { config.withPhase(it * 12.0 / config.cycleSeconds) }
+    @Test fun rgbMinutes() {
+        val matrix = System.getenv("ORBIT_AURORA_MATRIX") == "1"
+        if (!matrix) {
+            measure(640, 18, AuroraExperiment.CACHED_TINT)
+            return
         }
-        for (period in intArrayOf(90, 60, 45, 30, 18, 6)) {
-            val c = ramp(period)
-            println("RAMP period=$period changes=" + (1 until frames).count { c[it] != c[it - 1] })
+        for (width in intArrayOf(640, 1920)) {
+            val modes = listOf(AuroraExperiment.OFF, AuroraExperiment.CACHED_TINT)
+            for (period in intArrayOf(18, 45)) {
+                for (mode in if (period == 18) modes else modes.reversed()) {
+                    measure(width, period, mode)
+                }
+            }
         }
-        val colors = ramp(settings.cycleSeconds)
-        val target = Probe(Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888))
-        val renderer = TvAmbientRenderer(experiment = AuroraExperiment.CACHED_TINT)
-        fun draw(i: Int) = renderer.draw(target, 640f, 360f, TvAmbientStyle.AURORA, settings.theme.backdrop,
-            colors[i], null, true, 1f, i / 30.0)
+    }
+
+    private fun measure(width: Int, period: Int, mode: AuroraExperiment) {
+        val height = width * 9 / 16
+        val fps = if (width == 640) 30 else 10
+        val frames = fps * 60
+        val settings = TvColorSettings(rgbEnabled = true, cycleSeconds = period)
+        val colors = IntArray(frames) { settings.withPhase(it * 360.0 / fps / period) }
+        val changes = (1 until frames).count { colors[it] != colors[it - 1] }
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val target = Probe(output)
+        val renderer = TvAmbientRenderer(experiment = mode)
+        fun draw(i: Int) = renderer.draw(target, width.toFloat(), height.toFloat(), TvAmbientStyle.AURORA,
+            settings.theme.backdrop, colors[i], null, true, 1f, i.toDouble() / fps)
         val clock = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
         check(clock.isThreadAllocatedMemoryEnabled && clock.isThreadCpuTimeEnabled)
         val beans = ManagementFactory.getGarbageCollectorMXBeans()
@@ -59,17 +73,15 @@ class AuroraCycleTest {
         val runtime = ManagementFactory.getRuntimeMXBean()
         repeat(60) { draw(0) }
         target.placements = 0
+        target.originalDraws = 0
         val initial = target.created
         val gc = beans.sumOf { it.collectionCount }
         var cpu = 0L
         var heap = 0L
-        var fallback = 0
-        var transitions = 0
-        var previous = false
         val from = runtime.uptime
         val start = System.nanoTime()
         for (i in 0 until frames) {
-            val due = start + i * 1_000_000_000L / 30
+            val due = start + i * 1_000_000_000L / fps
             while (System.nanoTime() < due) LockSupport.parkNanos(due - System.nanoTime())
             val t = System.nanoTime()
             val c = clock.currentThreadCpuTime
@@ -78,11 +90,6 @@ class AuroraCycleTest {
             heap += clock.currentThreadAllocatedBytes - h
             cpu += clock.currentThreadCpuTime - c
             durations[i] = System.nanoTime() - t
-            if (target.original) {
-                fallback++
-                if (!previous) transitions++
-            }
-            previous = target.original
         }
         val end = start + 60_000_000_000L
         while (System.nanoTime() < end) LockSupport.parkNanos(end - System.nanoTime())
@@ -97,10 +104,15 @@ class AuroraCycleTest {
         check(collections == 0L || pauses.isNotEmpty())
         durations.sort()
         check(target.placements == frames * 3)
-        println("RGB frames=$frames uptimeMs=$from..$to " +
-            "heap=$heap buffers=${target.created-initial} gc=$collections pauses=${pauses.size} pauseMs=${pauses.sum()} " +
+        val off = mode == AuroraExperiment.OFF
+        check(target.originalDraws == if (off) frames * 3 else 0)
+        check(target.created == if (off) 0 else 4)
+        val created = target.created - initial
+        output.recycle()
+        println("RGB width=$width period=$period arm=$mode changes=$changes frames=$frames uptimeMs=$from..$to " +
+            "heap=$heap bitmapBytes=${created * 35840} gc=$collections pauses=${pauses.size} pauseMs=${pauses.sum()} " +
             "cpuMs=${cpu/frames/1e6} " +
             "wallMs=${durations.average()/1e6} p95Ms=${durations[frames*95/100-1]/1e6} " +
-            "fallback=$fallback transitions=$transitions")
+            "maxMs=${durations.last()/1e6}")
     }
 }
