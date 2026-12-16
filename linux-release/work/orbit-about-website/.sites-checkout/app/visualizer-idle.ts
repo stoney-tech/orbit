@@ -22,3 +22,15 @@ export class VisualizerIdle {
   return Math.sqrt(power/this.pcm.length);
  }
 }
+
+// The ambient light and every visible canvas follow the same playback source.
+// Replacing the analyser starts a fresh quiet window without retaining the old node.
+const gates=new WeakMap<AnalyserNode,VisualizerIdle>();
+export function idleFor(analyser:AnalyserNode){
+ let gate=gates.get(analyser);
+ if(!gate){
+  gate=new VisualizerIdle();
+  gates.set(analyser,gate);
+ }
+ return gate;
+}

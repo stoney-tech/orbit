@@ -1,3 +1,4 @@
+import {idleFor} from './visualizer-idle';
 import {xboxBassEnd,xboxMidsEnd} from './xbox-math';
 
 type Analysis = {
@@ -59,7 +60,12 @@ export function observeMusicLight(getAnalyser:()=>AnalyserNode|null,playing:()=>
   const analyser=getAnalyser();
   const enabled=root.dataset.orbitBackgroundReactive==='true' && root.dataset.motion!=='false' &&
    !motion.matches && !document.hidden && !document.querySelector('.orbit-browser-video,.embedded-mpv-player');
-  const desired=enabled && playing() && analyser ? Math.min(1,musicAnalysis(analyser).bass*1.45) : 0;
+  let desired=0;
+  if(enabled && playing() && analyser){
+   const gate=idleFor(analyser);
+   const now=performance.now();
+   if(!gate.update(now,gate.energy(analyser)))desired=Math.min(1,musicAnalysis(analyser,now).bass*1.45);
+  }
   energy=enabled ? energy+(desired-energy)*(desired>energy ? .48 : .25) : 0;
   const next=Math.round(energy*100)/100;
   if(next!==painted){painted=next;root.style.setProperty('--orbit-audio-energy',String(next));}
