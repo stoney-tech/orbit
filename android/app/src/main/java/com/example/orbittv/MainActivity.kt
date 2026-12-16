@@ -4101,7 +4101,17 @@ class MainActivity : Activity() {
             body.addView(query)
             val status = text("", 14)
             val results = column()
-            body.addView(action("Search sources") { searchPluginSources(query.text.toString().trim(), status, results) })
+            query.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    // Invalidate even if the user types the original text again before a reply.
+                    cancelProviderRequest()
+                    status.text = ""
+                    results.removeAllViews()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+            body.addView(action("Search sources") { searchPluginSources(query, status, results) })
             if (pluginCatalogue.enabled(localLibraryPluginId)) body.addView(action("Local library") {
                 pluginSelection = PluginSelection(null, null, "Local library")
                 show("plugin-library")
@@ -4154,7 +4164,8 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun searchPluginSources(query: String, status: TextView, results: LinearLayout) {
+    private fun searchPluginSources(field: EditText, status: TextView, results: LinearLayout) {
+        val query = field.text.toString().trim()
         cancelProviderRequest()
         results.removeAllViews()
         if (query.length !in 2..160) { status.text = "Enter between 2 and 160 characters."; return }
@@ -4170,7 +4181,7 @@ class MainActivity : Activity() {
             val servers = if (pluginCatalogue.enabled(jellyfinPluginId)) runCatching(jellyfin::connections) else Result.success(emptyList())
             val connections = servers.getOrDefault(emptyList())
             runOnUiThread {
-                if (generation != requestVersion || isDestroyed) return@runOnUiThread
+                if (isDestroyed || !currentPluginSearch(generation, requestVersion, query, field.text)) return@runOnUiThread
                 if (connections.isEmpty()) {
                     status.text = servers.exceptionOrNull()?.let(::failureMessage)
                         ?: if (results.childCount == 0) "No matching media." else ""
@@ -4182,7 +4193,7 @@ class MainActivity : Activity() {
                 for (connection in connections) providerExecutor.submit {
                     val response = runCatching { jellyfin.browse(connection.id, null, query, 0, scope) }
                     runOnUiThread update@{
-                        if (generation != requestVersion || isDestroyed) return@update
+                        if (isDestroyed || !currentPluginSearch(generation, requestVersion, query, field.text)) return@update
                         response.onSuccess { renderPluginRows(results, connection, it.items) }
                             .onFailure { failure = failureMessage(it) }
                         if (--remaining == 0) status.text = failure ?: if (results.childCount == 0) "No matching media." else ""
@@ -7201,3 +7212,6 @@ class MainActivity : Activity() {
         }
     }
 }
+
+internal fun currentPluginSearch(generation: Long, version: Long, submitted: String, entered: CharSequence) =
+    generation == version && submitted == entered.toString().trim()
