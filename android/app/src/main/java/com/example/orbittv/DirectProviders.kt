@@ -117,7 +117,7 @@ internal const val flaggedMessage = "Video unavailable. TorBox marked the file a
 internal const val invalidFlagMessage = "Video unavailable. TorBox returned an invalid safety flag."
 
 internal fun flaggedFailure(message: String = flaggedMessage) =
-    ProviderFailure(message, problem = ProviderProblem.FLAGGED)
+    ProviderFailure(message, problem = if (message == invalidFlagMessage) ProviderProblem.FILE else ProviderProblem.FLAGGED)
 
 // Missing and JSON null mean unscanned. Never coerce strings or numbers to a Boolean.
 private fun JSONObject.infectionIssue(field: String): String? {

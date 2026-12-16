@@ -5381,7 +5381,8 @@ class MainActivity : Activity() {
             SourceLookupOutcome.CONNECTIONS_REQUIRED -> "Connect a discovery source to find this title."
             SourceLookupOutcome.INCOMPLETE -> "Couldn’t complete the search."
             SourceLookupOutcome.FLAGGED -> lookup.emptyMessage
-            SourceLookupOutcome.FILE_UNCONFIRMED -> "Couldn’t confirm a playable file for this source."
+            SourceLookupOutcome.FILE_UNCONFIRMED -> if (lookup.emptyMessage == invalidFlagMessage) invalidFlagMessage
+                else "Couldn’t confirm a playable file for this source."
         }
         view.addView(text(message, 15))
         if (lookup.outcome == SourceLookupOutcome.INCOMPLETE) view.addView(action("Retry", click = retry))

@@ -31,7 +31,7 @@ class TorBoxFlagMatrixTest(private val field: String, private val value: Any?, p
         fun expect(action: () -> Unit) {
             if (!deny) return action()
             val error = assertThrows(ProviderFailure::class.java) { action() }
-            assertEquals(ProviderProblem.FLAGGED, error.problem)
+            assertEquals(if (value == true) ProviderProblem.FLAGGED else ProviderProblem.FILE, error.problem)
             assertEquals(if (value == true) flaggedMessage else invalidFlagMessage, error.message)
         }
         expect { savedTorBoxFiles(row, TorBoxGroup.TORRENTS, account) }
@@ -65,7 +65,7 @@ class TorBoxFlagMatrixTest(private val field: String, private val value: Any?, p
             if (deny) {
                 assertTrue(result.files.isEmpty())
                 val error = assertThrows(ProviderFailure::class.java) { result.available() }
-                assertEquals(ProviderProblem.FLAGGED, error.problem)
+                assertEquals(if (value == true) ProviderProblem.FLAGGED else ProviderProblem.FILE, error.problem)
                 if (value == true) assertEquals(flaggedMessage, error.message)
                 else assertEquals("Video unavailable. TorBox returned an invalid safety flag.", error.message)
             } else {
@@ -96,11 +96,39 @@ class TorBoxSafetyTest {
         }.problem)
     }
 
+    @Test fun malformedDownloadBlocksPendingSave() {
+        val row = item().put("download_finished", false).put("is_infected", "false")
+        val failure = assertThrows(ProviderFailure::class.java) {
+            savedTorBoxFiles(row, TorBoxGroup.TORRENTS, account)
+        }
+        assertEquals(ProviderProblem.FILE, failure.problem)
+        assertEquals(invalidFlagMessage, failure.message)
+    }
+
+    @Test fun malformedFileBlocksDeviceCompletion() {
+        val failure = assertThrows(ProviderFailure::class.java) {
+            fixtureRef.requireAvailable(account) { _, _ -> itemReply(item(video().put("infected", JSONArray()))).payload!! }
+        }
+        assertEquals(ProviderProblem.FILE, failure.problem)
+        assertEquals(invalidFlagMessage, failure.message)
+    }
+
+    @Test fun allowedSafetyControlsRemainAvailable() {
+        for (flag in listOf(false, JSONObject.NULL, null)) {
+            val row = item(video().put("infected", flag)).put("is_infected", flag)
+            assertEquals(fixtureRef, savedTorBoxFiles(row, TorBoxGroup.TORRENTS, account).single().ref)
+            fixtureRef.requireAvailable(account) { _, _ -> itemReply(row).payload!! }
+        }
+    }
+
     @Test fun pendingDownloadRemainsPending() {
         assertTrue(videos(item().put("download_finished", false)).available().isEmpty())
     }
 
-    @Test fun listedCandidateAndExpiredLinksRequireVerification() {
+    @Test fun listedCandidateAndExpiredLinksRequireVerification() = renewal(true, ProviderProblem.FLAGGED)
+    @Test fun malformedRenewalDoesNotSignAgain() = renewal("true", ProviderProblem.FILE)
+
+    private fun renewal(flag: Any, expected: ProviderProblem) {
         for (code in listOf(401, 403, 404, 410, -1)) {
             val checks = mutableListOf<String>()
             val source = object : TorBoxMediaSource by FixtureMedia {
@@ -108,7 +136,7 @@ class TorBoxSafetyTest {
                     return ref.checkedLink(account) { endpoint, _ ->
                         checks += endpoint.substringAfterLast('/')
                         if (endpoint.endsWith("requestdl")) linkReply(200)
-                        else itemReply(item(video()).put("is_infected", checks.size > 1))
+                        else itemReply(item(video()).put("is_infected", if (checks.size > 1) flag else false))
                     }
                 }
             }
@@ -118,7 +146,8 @@ class TorBoxSafetyTest {
             val failure = assertThrows(ProviderFailure::class.java) {
                 TorBoxTransfer(source, scope, fixtureRef, fireTvMetrics = FireTvRangeMetrics())
             }
-            assertEquals(ProviderProblem.FLAGGED, failure.problem)
+            assertEquals(expected, failure.problem)
+            assertEquals(if (flag == true) flaggedMessage else invalidFlagMessage, failure.message)
             assertEquals(listOf("myitem", "requestdl", "myitem"), checks)
         }
     }
@@ -166,17 +195,21 @@ class TorBoxLinkTest {
         assertEquals(invalidFlagMessage, result.fold(::torBoxSaveMessage) { it.message })
     }
 
-    @Test fun savedPickChangedAfterListing() {
+    @Test fun savedPickChangedAfterListing() = changedPick(true, ProviderProblem.FLAGGED)
+    @Test fun malformedSavedPickDoesNotSign() = changedPick(0, ProviderProblem.FILE)
+
+    private fun changedPick(flag: Any, expected: ProviderProblem) {
         for (group in TorBoxGroup.entries) {
             val pick = videos(item(video()), group).available().single().ref
-            val changed = item(video().put("infected", true), video(1))
+            val changed = item(video().put("infected", flag), video(1))
             val failure = assertThrows(ProviderFailure::class.java) {
                 pick.checkedLink(account) { endpoint, _ ->
                     assertEquals("${group.path}/myitem", endpoint)
                     itemReply(changed)
                 }
             }
-            assertEquals(ProviderProblem.FLAGGED, failure.problem)
+            assertEquals(expected, failure.problem)
+            assertEquals(if (flag == true) flaggedMessage else invalidFlagMessage, failure.message)
         }
     }
 
