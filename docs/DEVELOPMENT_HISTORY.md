@@ -92,3 +92,62 @@ The path id limits the link to one file, but the link cannot be used without the
 - Same file path, re-authorized with the key, retested 8.4 min after it was saved (10:25 PM CST): still 206 with `ftyp`.
 - The URL from the first requestdl call (about 10:15 PM) was not kept, because it contains the key.
 - No TTL was observed within this window. Longer expiry is untested, and no TTL is documented in the response.
+
+## 2026-12-15 (later): T3 question. Can Orbit authorize while TorBox serves bytes directly, without the key reaching the browser?
+
+Run: 10:49–10:52 PM CST, server-side only, on the same "Sintel" MP4 (torrent item, file 0, 49,205,262 bytes). Same constraints as above: no search, no new files, no createstream/conversion, no computer, no purchases.
+
+Account: `/user/me` reports `plan: 1`, which looks like Essential. Neither the API key nor the account Auth ID was printed or recorded.
+
+### What TorBox's official docs say (quoted)
+- **api-docs.torbox.app/docs/authentication:**
+  - "The key gives full access to your account, so keep it out of source control and client-side code."
+  - "The download link endpoints (`/torrents/requestdl`, `/usenet/requestdl`, `/webdl/requestdl` and their `/batch` variants) take the key as the `token` query parameter".
+  - "With `redirect=true` this URL works as a permalink that redirects to the CDN link. To invalidate such permalinks, reset your API key or delete the item from your dashboard."
+  - "A URL with `token=` contains your key. Share it only with people you would give your key to."
+  - OAuth: "The access token you receive is the user's API key: there is no refresh token and it does not expire."
+- **api-docs.torbox.app/operations/request_torrent_download_link:**
+  - "This endpoint opens the link for 3 hours for downloads. … The 1 hour time limit is simply for starting downloads."
+  - Parameters: `token` ("Your API Key"), `torrent_id`, `file_id`, `zip_link`, `user_ip` ("The user's IP to determine the closest CDN"), `redirect`, `append_name`.
+  - Responses include `307`.
+  - There is no scoped, short-lived or public-link parameter.
+- **support.torbox.app/en/articles/15315517:** "TorBox download links are valid for 3 hours." An expired link "returns an invalid presigned token error".
+- **support.torbox.app/en/articles/15531689-torbox-t3:**
+  - "T3 (TorBox Tunneled Transfer) is TorBox's S3 Compatible service … currently, TorBox's T3 is Read Only".
+  - "Server URL: https://t3.nexus", "Access Key ID: Your TorBox Auth ID", "Secret Access Key: Your TorBox API Key".
+  - "T3 is only served over CloudFlare".
+- **torbox.app/changelog:**
+  - v9.3.1 adds `files`/`active` to `/mylist`.
+  - v9.3 adds `/requestdl/batch`.
+  - The T3 entries are v9.1 ("Allows v4a authentication … T3 supports all authentication types available") and v9.3 (efficiency).
+  - `/myitem` is listed in the API reference (`GET /v1/api/torrents/myitem`).
+  - No entry adds scoped or key-free download links.
+- **torbox.app/pricing:** Essential ($3/mo) includes "API Access", "3rd Party Apps" and "Web Downloads". It does not include "Web Player"; that and "Unlimited Usenet Downloads + NNTP" are Pro-only.
+
+### Per-variant results (Range `bytes=0-15` unless noted)
+
+| Variant | Browser-facing URL | Key in URL (raw/decoded) | Works without key | Result |
+|---|---|---|---|---|
+| requestdl `redirect=true` | 307 → `nexus-240.cnam.tb-cdn.io/dld/<36>?token` | yes | no (token removed → 400) | FAILED |
+| requestdl `redirect=false` | `nexus-240.cnam.tb-cdn.io/dld/<36>?token` | yes | no (400) | FAILED |
+| requestdl `user_ip=8.8.8.8` | `nexus-336.wnam.tb-cdn.io/dld/<36>?token` (different CDN node) | yes | no (400) | FAILED |
+| requestdl `append_name=true` | `…/dld/<36>?token&filename` | yes | n/a | FAILED |
+| requestdl `zip_link=true` | `store-085.wnam.tb-cdn.io/zip/<36>?token` | yes | n/a | FAILED (also a zip, not playable) |
+| `requestdl/batch` (GET) | `nexus-220.cnam.tb-cdn.io/…?token` | yes | n/a | FAILED |
+| T3 SigV2 presigned URL (`AWSAccessKeyId/Expires/Signature`, no key in URL) | `t3.nexus/torbox/<object>` | no | — | FAILED: 400 `InvalidRequest`: "Query string authentication (presigned URLs) is not accepted, sign the request in the Authorization header instead." |
+| T3 SigV4 presigned URL (`us-east-1` and `auto`) | same | no | — | FAILED: same 400 |
+| T3 header-signed GET (server-side, for comparison) | — | — | — | Works (206, `bytes 0-15/49205262`, `ftyp`) but needs the key to sign. A `<video>` element can't send an Authorization header. |
+
+Notes:
+- T3 is reachable on this plan: ListBuckets 200 (`torbox`), 123 top-level prefixes, and the Sintel object is found by matching size.
+- The `/dld/<36>` path id is not the account Auth ID.
+- The scope tests from the first checkpoint still apply: the path id is file-specific (altered → 400) and an altered token gives 401. Because every key-free variant failed at authorization, the CORS, range, identity and seek checks were not repeated. They already PASSED on the key-bearing `/dld/` URL earlier today.
+
+### Conclusion
+- No variant passed. On the current plan, TorBox offers no official way for Orbit's server to authorize a browser to fetch bytes directly from TorBox without the browser holding the account key.
+- `requestdl` links always embed the key.
+- T3 rejects presigned URLs.
+- WebDAV uses the key or the password as Basic auth, per the support article.
+- OAuth tokens are the key itself.
+- The hosted, account-isolated relay remains the fallback, and it is still BLOCKED pending confirmation that the hosting plan allows relaying video bytes.
+- A relay could fetch from either the `/dld/` link or T3 with header signing. Both were shown to return exact 206 ranges server-side.
