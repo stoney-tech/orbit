@@ -1,7 +1,7 @@
 Orbit bundles the unmodified native libraries from mpv-android's 2026-09-17
 app-default-universal-release.apk.
 
-Original release and checksum:
+Release, APK checksum and FFmpeg revision (see "Full set of build dependencies"):
 https://github.com/mpv-android/mpv-android/releases/tag/2026-09-17
 SHA-256 c3b505e45b919b767b9867e7f0d16fd823d77bc7c9a6e6b181b80ea60c018a70
 
