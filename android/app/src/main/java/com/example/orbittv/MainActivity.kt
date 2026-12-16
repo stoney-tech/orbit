@@ -11,6 +11,7 @@ import android.net.ConnectivityManager
 import android.view.WindowManager
 import java.util.concurrent.Future
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
 import android.content.ServiceConnection
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -2454,12 +2455,17 @@ class MainActivity : Activity() {
         val scope = RequestScope()
         homeCatalogueScope = scope
         homeCatalogueRefreshAfter = System.currentTimeMillis() + 60_000
-        providerExecutor.execute {
-            val providers = DirectProviders(this, scope)
-            val movies = runCatching { providers.discoverCatalogue(false) }
-            val series = runCatching { providers.discoverCatalogue(true) }
-            val featured = runCatching { providers.trendingCatalogue() }.getOrDefault(emptyList()).take(5)
-            try { scope.check() } catch (_: CancellationException) { return@execute }
+        fun fetch(read: DirectProviders.() -> List<CatalogueItem>) =
+            CompletableFuture.supplyAsync({ runCatching { DirectProviders(this, scope).read() } }, providerExecutor)
+
+        val moviesTask = fetch { discoverCatalogue(false) }
+        val seriesTask = fetch { discoverCatalogue(true) }
+        val featuredTask = fetch { trendingCatalogue() }
+        CompletableFuture.allOf(moviesTask, seriesTask, featuredTask).thenRunAsync({
+            val movies = moviesTask.join()
+            val series = seriesTask.join()
+            val featured = featuredTask.join().getOrDefault(emptyList()).take(5)
+            try { scope.check() } catch (_: CancellationException) { return@thenRunAsync }
             movies.getOrNull()?.takeIf(List<CatalogueItem>::isNotEmpty)?.let { streamCache.save("movies", it) }
             series.getOrNull()?.takeIf(List<CatalogueItem>::isNotEmpty)?.let { streamCache.save("series", it) }
             if (featured.isNotEmpty()) streamCache.save("featured", featured)
@@ -2481,6 +2487,9 @@ class MainActivity : Activity() {
                 val emptyCatalogue = homeTitles.isEmpty() && homeSeries.isEmpty() && homeFeatured.isEmpty()
                 if (changed || emptyCatalogue || previousError != homeCatalogueError) scheduleStreamRefresh()
             }
+        }, providerExecutor).exceptionally { error ->
+            android.util.Log.e("OrbitHome", "Home catalogue refresh failed", error)
+            null
         }
     }
 
