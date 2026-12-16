@@ -1,0 +1,98 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const os=require('node:os');
+const {openWatching}=require('../watching-client.cjs');
+
+const identity={kind:'movie',imdb:'tt9900001',title:'Example',season:0,episode:0};
+const old={key:'movie-1',identity,position:20,duration:100,status:'progress',updated:1,revision:4};
+const page={epoch:'one',cursor:4,records:[],acknowledgements:[],more:false,reset:false};
+const ack={operation:'change',accepted:true};
+
+async function exchange(t,response,queued=true){
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:100000});
+ const folder=await fs.mkdtemp(path.join(os.tmpdir(),'watch-exchange-'));
+ const file=path.join(folder,'watching-mirror.json');
+ const queue=queued?[{...old,operation:ack.operation,localTime:2}]:[];
+ await fs.writeFile(path.join(folder,'watching-device.enc'),'fixture');
+ await fs.writeFile(file,JSON.stringify({device:'fixture',epoch:'one',after:4,rows:[old],queue}));
+ const calls=[],notifications=[];
+ const client=openWatching({folder,changed:()=>notifications.push(true),safeStorage:{isEncryptionAvailable:()=>true,
+  decryptString:()=>JSON.stringify({device:'fixture',token:'a'.repeat(64)})},
+  fetchImpl:async (_,options)=>{
+   calls.push(JSON.parse(options.body));
+   return Response.json(response);
+  }});
+ t.after(async()=>{client.close();await fs.rm(folder,{recursive:true,force:true});});
+ const status=()=>client.run('status');
+ await status();
+ // Let the initial exchange and any atomic mirror write finish.
+ for(let i=0;i<100;i++){
+  await new Promise(resolve=>setImmediate(resolve));
+  const state=await status();
+  if(state.error||notifications.length||calls.length>1||!queued&&calls.length)break;
+ }
+ return {client,calls,status,notifications,stored:async()=>JSON.parse(await fs.readFile(file))};
+}
+
+test('malformed reset page preserves cursor, records and queued changes',async t=>{
+ const {client,status,stored,notifications}=await exchange(t,{...page,reset:true,cursor:6,acknowledgements:[ack],
+  records:[{...old,revision:5,position:35},null]});
+ assert.equal((await stored()).after,4);
+ assert.deepEqual(client.find(identity),old);
+ assert.equal((await status()).pending,1);
+ assert.match((await status()).error,/invalid/i);
+ assert.equal(notifications.length,1);
+});
+
+test('HTTP 200 without progress stops after one exchange',async t=>{
+ const {calls,status}=await exchange(t,page);
+ assert.equal(calls.length,1);
+ assert.equal((await status()).pending,1);
+ assert.match((await status()).error,/progress/i);
+});
+
+test('stalled exchanges back off even on wake',async t=>{
+ const {client,calls}=await exchange(t,page);
+ for(const [i,delay] of [5000,10000,20000,40000,80000,120000,120000].entries()){
+  t.mock.timers.tick(delay-1);
+  client.wake();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,i+1);
+  t.mock.timers.tick(1);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,i+2);
+  assert.equal(calls.at(-1).after,4);
+  assert.equal(calls.at(-1).changes[0].operation,ack.operation);
+ }
+});
+
+test('a matching acknowledgement with unchanged cursor drains the queue',async t=>{
+ const {status,calls}=await exchange(t,{...page,acknowledgements:[ack]});
+ assert.equal((await status()).pending,0);
+ assert.equal((await status()).error,'');
+ assert.equal(calls.length,1);
+});
+
+test('empty idle poll is healthy',async t=>{
+ const {status,calls}=await exchange(t,page,false);
+ assert.equal((await status()).error,'');
+ assert.equal(calls.length,1);
+});
+
+test('invalid record fields, unrelated acknowledgements and stalled pagination are rejected',async t=>{
+ for(const invalid of [
+  {cursor:5,records:[{...old,position:101}]},
+  {cursor:5,records:[{...old,revision:1.5}]},
+  {cursor:5,records:[{...old,identity:{kind:'movie'}}]},
+  {acknowledgements:[{...ack,operation:'other'}]},
+  {more:true},
+ ]){
+  await t.test(JSON.stringify(invalid),async child=>{
+   const {status,stored}=await exchange(child,{...page,...invalid},!invalid.more);
+   assert.match((await status()).error,/invalid|progress/i);
+   assert.equal((await stored()).after,4);
+  });
+ }
+});

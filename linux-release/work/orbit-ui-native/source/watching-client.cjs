@@ -21,6 +21,38 @@ function fromDesktopTitle(item,season=item?.season,episode=item?.episode,watchli
   season:tv&&!watchlist?Number(season||0):0,episode:tv&&!watchlist?Number(episode):0,
   title:String(item.series||item.title||'').slice(0,240)};
 }
+class SyncPageError extends Error {}
+const integer=(value,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
+function validRecord(row){
+ const id=row?.identity;
+ if(!kinds.has(id?.kind)||!statuses.has(row.status)||typeof row.key!=='string'||!row.key.trim()||
+    !integer(row.revision,1)||!integer(row.updated)||!integer(row.duration,0,maxTime)||
+    !integer(row.position,0,row.duration))return false;
+ if(id.imdb==null&&id.tmdb==null||id.imdb!=null&&!(typeof id.imdb==='string'&&/^tt[0-9]{7,12}$/.test(id.imdb))||
+    id.tmdb!=null&&!integer(id.tmdb,1,10000000000)||id.title!=null&&typeof id.title!=='string')return false;
+ if(id.kind==='episode' ? !integer(id.season,0,500)||!integer(id.episode,1,5000) :
+    (id.season??0)!==0||(id.episode??0)!==0)return false;
+ return listKinds.has(id.kind)===(row.status==='saved'||row.status==='removed')&&
+   (row.status!=='progress'||row.position<row.duration);
+}
+
+// Validate the entire exchange before applying a reset, removing writes or moving the cursor.
+function validatePage(result,state,changes){
+ const invalid=()=>{throw new SyncPageError('The Orbit sync service returned an invalid response.');};
+ if(typeof result.epoch!=='string'||!result.epoch.trim()||!integer(result.cursor)||
+    result.reset!==undefined&&typeof result.reset!=='boolean'||result.more!==undefined&&typeof result.more!=='boolean'||
+    !Array.isArray(result.records)||!result.records.every(validRecord)||!Array.isArray(result.acknowledgements))invalid();
+ const ack=new Set();
+ for(const entry of result.acknowledgements){
+  if(typeof entry?.accepted!=='boolean'||!changes.some(row=>row.operation===entry.operation)||ack.has(entry.operation))invalid();
+  ack.add(entry.operation);
+ }
+ const newEpoch=result.reset&&state.epoch!==result.epoch;
+ if(!newEpoch&&(result.cursor<state.after||state.epoch&&result.epoch!==state.epoch))invalid();
+ if(!newEpoch&&result.cursor===state.after&&!ack.size&&(changes.length||result.more||result.records.length))
+  throw new SyncPageError('Orbit synchronization made no progress. Retrying later.');
+ return ack;
+}
 function mergeRecords(previous,records){
  const merged=[...previous];
  for(const item of records){
@@ -81,7 +113,7 @@ function openWatching({folder,safeStorage,changed=()=>{},fetchImpl=fetch,focused
  function retryLater(){
   clearTimeout(timer);
   if(!enabled()||!state.queue.length&&(!active||!focused()))return;
-  timer=setTimeout(()=>void sync(),Math.max(5000,next-Date.now()));
+  timer=setTimeout(()=>void sync(),next ? Math.max(0,next-Date.now()) : 5000);
   timer.unref();
  }
  async function sync(){
@@ -96,25 +128,29 @@ function openWatching({folder,safeStorage,changed=()=>{},fetchImpl=fetch,focused
      const changes=state.queue.slice(0,20).map(({localTime,...row})=>row);
      const result=await request('exchange',{epoch:state.epoch,after:state.after,changes},auth);
      if(auth!==token||!enabled())return;
-     if(!Array.isArray(result.records)||!Array.isArray(result.acknowledgements)||!Number.isSafeInteger(result.cursor))
-      throw Error('The Orbit sync service returned an invalid response.');
+     const ack=validatePage(result,state,changes);
      const oldEpoch=state.epoch;
-     const ack=new Set(result.acknowledgements.map(value=>value.operation));
      const rejected=result.acknowledgements.some(value=>!value.accepted);
      const replaced=result.reset&&oldEpoch&&oldEpoch!==result.epoch;
+     const advanced=result.cursor!==state.after;
      state={...state,epoch:result.epoch,after:result.cursor,last:Date.now(),
       rows:mergeRecords(result.reset?[]:state.rows,result.records),
       queue:replaced?[]:state.queue.filter(row=>!ack.has(row.operation))};
-     if(result.records.length||result.reset||ack.size){await persist();changed(null);}
+     const updated=advanced||result.records.length||result.reset||ack.size;
+     if(updated)await persist();
+     const previousError=error;
      error=replaced?'The hosted history was cleared.':rejected?'A newer device update was kept.':'';
+     if(updated||previousError!==error)changed(null);
      if(!result.more&&!state.queue.length)break;
     }
     retry=0;next=0;
    }catch(problem){
     if(auth!==token)return;
     if(problem.status===401){state.enabled=false;await persist().catch(()=>{});changed(null);}
-    error=problem.status===401?'This device is no longer linked.':state.queue.length?'Offline · changes saved on this device.':'Waiting for Orbit synchronization.';
-    next=Date.now()+Math.min(120000,3000*2**Math.min(retry++,6));
+    const previousError=error;
+    error=problem instanceof SyncPageError?problem.message:problem.status===401?'This device is no longer linked.':state.queue.length?'Offline · changes saved on this device.':'Waiting for Orbit synchronization.';
+    next=Date.now()+Math.min(120000,5000*2**Math.min(retry++,5));
+    if(problem instanceof SyncPageError&&previousError!==error)changed(null);
    }
   })().finally(()=>{
    busy=null;
@@ -172,7 +208,7 @@ function openWatching({folder,safeStorage,changed=()=>{},fetchImpl=fetch,focused
   }
   throw Error('Unknown synchronization action.');
  }
- const wake=()=>{next=0;void sync();};
+ const wake=()=>{void sync();};
  void ready.then(wake);
  return {enabled,records,find,watchingEntry,local,run,wake,close(){closed=true;clearTimeout(timer);},
   watchlist(){return enabled()?visibleRows().filter(row=>listKinds.has(row.identity.kind)):[];}};
