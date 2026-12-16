@@ -29,8 +29,8 @@ const words = (name) => name.replace(/['’]/g, '').normalize('NFKD').replace(/\
 const yearMarker = /^(?:18[7-9]\d|19\d{2}|20\d{2}|2100)$/;
 const movieTag = /(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)/;
 const movieMarker = new RegExp('(?<!\\S)(?:' + yearMarker.source.slice(1,-1) + '|' + movieTag.source + ')(?!\\S)', 'gu');
-// VI is a tag inside release metadata, never strip it from the start of the suffix.
-const technicalTokens = new RegExp('\\b(?:' + movieTag.source + '|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )vi)\\b', 'g');
+// VI can be a language tag, except at the start of the suffix or after Pt.
+const technicalTokens = new RegExp('\\b(?:' + movieTag.source + '|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )(?<!\\bpt )vi)\\b', 'g');
 const episodeMarker = /(?<![\p{L}\p{N}])(?:s(\d{1,3})[ ._-]*e(\d{1,4})|(\d{1,3})x(\d{1,4}))(?![\p{L}\p{N}])/iu;
 const seasonMarker = /(?<![\p{L}\p{N}])(?:season[ ._-]*|s)(\d{1,3})(?![\p{L}\p{N}])/iu;
 const anotherEpisode = /^(?:[ ._]*-[ ._]*(?!(?:19|20)\d{2}\b)e?|[ ._]+e)\d{1,4}(?!\d|p)/iu;
@@ -73,7 +73,7 @@ function hasMovieSequel(filename, lookup) {
     const name = words(releaseName(filename.split(/[\\/]/).pop()));
     const title = titleTargets(lookup).filter(t => name === t || name.startsWith(t + ' '))
         .sort((a,b) => b.length - a.length)[0];
-    return !!title && /\b(?:part|chapter|volume|episode|(?:part|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b/.test(name.slice(title.length + 1).replace(technicalTokens, ' '));
+    return !!title && /\b(?:part|chapter|volume|episode|(?:part|pt ?|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b/.test(name.slice(title.length + 1).replace(technicalTokens, ' '));
 }
 exports.hasMovieSequel = hasMovieSequel;
 

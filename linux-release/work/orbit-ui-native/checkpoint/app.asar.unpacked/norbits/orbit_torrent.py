@@ -170,8 +170,8 @@ def torbox_candidates(request, cache):
 
 
 MOVIE_TAG = re.compile(r'(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)')
-# Treat VI as metadata after a tag, while retaining a leading sequel numeral.
-TECHNICAL_TOKENS = re.compile(r'\b(?:' + MOVIE_TAG.pattern + r'|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )vi)\b')
+# VI can be a language tag, except at the start of the suffix or after Pt.
+TECHNICAL_TOKENS = re.compile(r'\b(?:' + MOVIE_TAG.pattern + r'|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )(?<!\bpt )vi)\b')
 
 
 def movie_sequel(name, request):
@@ -179,7 +179,7 @@ def movie_sequel(name, request):
     titles = [title_words(t) for t in (request.get('title'), request.get('originalTitle')) if t]
     title = max((t for t in titles if words[:len(t)] == t), key=len, default=[])
     suffix = TECHNICAL_TOKENS.sub(' ', ' '.join(words[len(title):]))
-    return bool(title and re.search(r'\b(?:part|chapter|volume|episode|(?:part|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b', suffix))
+    return bool(title and re.search(r'\b(?:part|chapter|volume|episode|(?:part|pt ?|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b', suffix))
 
 
 def playback_file_filter(request, season, episode):

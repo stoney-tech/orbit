@@ -115,9 +115,9 @@ private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?:
 private val movieTags = Regex("""$movieTag(?:\s+$movieTag)*""")
 
 private val firstMovieTag = Regex("""^$movieTag """)
-// VI can be a language tag inside the release metadata. A leading VI is title evidence.
-private val technicalTokens = Regex("""\b(?:$movieTag|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )vi)\b""")
-private val sequelNumber = Regex("""\b(?:part|chapter|volume|episode|(?:part|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b""")
+// VI can be a language tag, except at the start of the suffix or after Pt.
+private val technicalTokens = Regex("""\b(?:$movieTag|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )(?<!\bpt )vi)\b""")
+private val sequelNumber = Regex("""\b(?:part|chapter|volume|episode|(?:part|pt ?|chapter|vol(?:ume)?)?(?:[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))\b""")
 private fun numberedSuffix(suffix: String) = sequelNumber.containsMatchIn(technicalTokens.replace(suffix, " "))
 
 internal fun movieSequel(filename: String, title: String): Boolean {
