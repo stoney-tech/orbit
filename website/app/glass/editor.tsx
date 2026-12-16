@@ -12,6 +12,7 @@ import './appearance-editor.css';
 
 const colors = [
  {name:'Emerald',value:'#65e7c5'},
+ {name:'Violet',value:'#9a7dff'},
  {name:'Indigo',value:'#92b0ff'},
  {name:'Amber',value:'#f4c673'},
  {name:'Rose',value:'#f2a2bf'},

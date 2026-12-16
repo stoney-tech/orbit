@@ -25,11 +25,35 @@
  font-size: .83rem;
 }
 .appearance-accent-presets button span {
- width:10px;
- height:10px;
+ width:28px;
+ height:28px;
  flex:none;
  border-radius:50%;
  background:var(--preset-color);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 45%,transparent);
+}
+.orbit-theme .appearance-accent-presets button[aria-pressed='true'] span {
+ box-shadow:0 0 0 3px color-mix(in srgb,var(--preset-color) 55%,#fff),0 0 16px var(--preset-color);
+}
+.orbit-theme .launch-setting input[type=range],
+.orbit-theme .theme-editor input[type=range] {
+ accent-color:var(--liquid-primary);
+}
+.orbit-theme .theme-toggle input[type=checkbox] {
+ appearance:none;
+ width:48px;
+ height:28px;
+ margin:0;
+ border:0;
+ border-radius:999px;
+ background:#ffffff24;
+ box-shadow:inset 0 1px 0 #fff3;
+ background-image:radial-gradient(circle at 14px 50%,#fff 0 9px,transparent 10px);
+ background-repeat:no-repeat;
+}
+.orbit-theme .theme-toggle input[type=checkbox]:checked {
+ background-color:var(--liquid-primary);
+ background-image:radial-gradient(circle at 34px 50%,#fff 0 9px,transparent 10px);
 }
 .appearance-editor-preview {
  align-self:start;

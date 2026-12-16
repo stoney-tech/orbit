@@ -49,6 +49,10 @@ None of those eight videos is an Orbit aurora mockup or a capture of the live bl
 | Linux desktop | 1.5.3-beta.1.stability.3 installer; overlay in `linux-overlay` | Needs the npm companion and Electron | Not built here |
 | PS4 | Not in this repository | None | No |
 
+## Second pass on the same branch
+
+Floating bottom bars, segmented library tabs, search fields, sidebar active rows, and the Now Playing transport use the same frosted pill treatment. Violet `#9a7dff` is an accent preset, and the Appearance checkbox uses a shared switch. Provider and stream-home rows use the shared glass row.
+
 ## This change
 
 Default Dark Glass now uses the existing Emerald accent `#65e7c5`, with green-black surfaces and the existing purple secondary. Music, Stream, settings, and the video control bar use the shared frosted fill, blur, rim, and emerald active pill. Screen structure is unchanged. Indigo, Amber, Rose, Light, and Midnight remain available. Midnight keeps its blue accent.
