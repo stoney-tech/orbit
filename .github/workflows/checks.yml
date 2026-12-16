@@ -43,9 +43,12 @@ jobs:
             echo "::error::Android SDK platform android-37.0 is missing from the Ubuntu 24.04 runner."
             exit 1
           fi
-      - name: Install the shared asset generator dependencies
-        run: npm ci --workspaces=false --include=dev --no-audit --no-fund
+      - name: Install shared generator dependencies and check visualizer sources
         working-directory: shared-app-inputs
+        run: |
+          # Use the locked compiler despite the existing React peer mismatch in this input package.
+          npm ci --legacy-peer-deps --workspaces=false --include=dev --no-audit --no-fund
+          node ../android/scripts/sync-visualizer-core.cjs --check
       - name: Stage the existing pinned Android resource
         run: |
           input="$RUNNER_TEMP/yt-dlp"

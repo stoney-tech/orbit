@@ -22,6 +22,16 @@ node --test linux-overlay/tests/visualizer-strands.test.cjs
 
 The Linux suite covers the selector, persistence, migration, motion transition, scheduling, response limits and Classic defaults. The 120-frame Classic comparison at 44.1, 48 and 96 kHz matches all 54,240 values from the approved scope in ac842d0. The pre-fixes renderer in 75ef524 lacks automatic gain and matches 42,520 values. Disabling gain in a separate comparison reproduces that older trace exactly.
 
+### Native playback regression checks
+
+Both native apps calculate RMS from channel power at the playback head before downmixing. The ring uses one additional float per stored frame (512 KiB while allocated). The waveform and spectrum retain the existing mono conversion. Equal and opposite channels paint a flat center line while channel power keeps the scene active.
+
+`PlaybackPowerTest` checks a ring wrap, time alignment, silence, the hysteresis band, immediate wake and stereo cancellation. In the 48 kHz fixture, 40 parked polls previously submitted 40 jobs. They now submit zero. Audio starts just after a quiet poll. The first live window reaches the renderer at 125 ms instead of 250 ms on the fixture clock. This measures analysis availability, excluding physical display latency.
+
+Run `python3 scripts/ambient/run.py` after staging the native build inputs. The disposable Robolectric harness checks lifecycle, redraws, Canvas geometry, smoothing, sensitivity and settling. Compare the printed scope hashes with `python3 scripts/ambient/run.py --baseline 0382cf5`. The scope tests cover Android and Fire TV using the same PCM inputs. The native unit suites also check the exact Xbox and Falling Lines control labels and order.
+
+The existing Android job in `.github/workflows/checks.yml` checks the four Linux files and generated Kotlin sources before building. Run the same generator check from the repository root before exporting Linux sources.
+
 ## Release owner handoff
 
 **VIZ-06 remains open.** Leave the pinned digest unchanged pending a reproducible rebuild. On 75ef524 the legacy lock already contains @emnapi/core and @emnapi/runtime 1.11.3. The previous exact 1.10.0 requirement is gone. The legacy project pinned React and React DOM 19.2.6, below the ^19.3.1 peer range of react-server-dom-webpack 19.3.1. Aligning both to 19.3.1 requires scheduler 0.28.0 and restores clean npm installation. The audit still reports two low and eight moderate findings.
