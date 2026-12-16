@@ -29,7 +29,7 @@ def prepare(app, tv):
     (app / 'src/test/java' / package / 'AmbientHarness.kt').write_text(test)
 
 
-def run(folder, platform, baseline):
+def run(folder, platform, baseline, cost):
     project = folder / platform
     if baseline:
         archive = subprocess.check_output(['git','archive',baseline,platform], cwd=root)
@@ -43,6 +43,17 @@ def run(folder, platform, baseline):
     if (project / 'app/src/main/java' / package / 'OrbitScopeVisual.kt').exists():
         shutil.copy(here / 'ScopeHarness.kt', project / 'app/src/test/java' / package)
         tests += ['--tests', '*.ScopeHarness']
+    if cost:
+        view = project / 'app/src/main/java' / package / 'OrbitMotionView.kt'
+        # Expose only in the disposable measurement copy.
+        view.write_text(view.read_text().replace('private fun drawAmbient(', 'fun drawAmbient(')
+                        .replace('private class GlassOrb', 'class GlassOrb')
+                        .replace('private val orb by', 'val orb by'))
+        template = (here / 'CostHarness.kt').read_text()
+        extra = (here / 'CostTv.inc').read_text() if tv else ''
+        (project / 'app/src/test/java' / package / 'CostHarness.kt').write_text(
+            template.replace('        // TV_COST', extra))
+        tests += ['--tests', '*.CostHarness']
     with (project / 'app/build.gradle.kts').open('a') as build:
         build.write("""
 dependencies { testImplementation("org.robolectric:robolectric:4.16.1") }
@@ -61,6 +72,8 @@ tasks.withType<Test>().configureEach {
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline', help='Git revision to measure without regression assertions')
+    parser.add_argument('--cost', action='store_true', help='Measure native Skia draws and analysis on the host JVM')
+    parser.add_argument('--sdk-jar', type=Path, help='Reuse a cached copy of the same pinned Robolectric jar')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
@@ -68,11 +81,14 @@ if __name__ == '__main__':
         os.environ['AMBIENT_SDK'] = temp
         version = '14-robolectric-10818077-i7'
         jar = f'android-all-instrumented-{version}.jar'
-        subprocess.run(['curl','-fsSL','--retry','2','-o',folder / jar,
-                        f'https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/{version}/{jar}'], check=True)
+        if args.sdk_jar:
+            shutil.copyfile(args.sdk_jar, folder / jar)
+        else:
+            subprocess.run(['curl','-fsSL','--retry','2','-o',folder / jar,
+                            f'https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/{version}/{jar}'], check=True)
         with (folder / jar).open('rb') as sdk:
             if hashlib.file_digest(sdk, 'sha256').hexdigest() != '3fdac2d463f431c6b8d83b9d0ca739e795de75fffedee648c6761bd4bd864701':
                 raise RuntimeError('Unexpected Robolectric SDK checksum')
         for name in ['android','fire-tv']:
             print(name, flush=True)
-            run(folder, name, args.baseline)
+            run(folder, name, args.baseline, args.cost)
