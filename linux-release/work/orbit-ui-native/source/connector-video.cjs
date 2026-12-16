@@ -39,7 +39,8 @@ const inputOptions = ['-protocol_whitelist','http,tcp','-format_whitelist','mov,
 const movOptions = ['-enable_drefs','0','-use_absolute_path','0'];
 
 class RelayFailure extends Error {
-  constructor(reason) {super('PC video relay '+reason);this.reason=reason;}
+  // Keep the relay protocol reason stable while distinguishing local provider failures.
+  constructor(reason,problem=reason) {super('PC video relay '+problem);this.reason=reason;this.problem=problem;}
 }
 
 function safeId(value) {
@@ -129,8 +130,9 @@ function ownedVideos(item,kind) {
 }
 
 async function readLibrary(kind,query,token,fetchImpl,signal,page=false,responseMs=8_000) {
+  if (!page && !token) throw new RelayFailure('credentials','configuration');
   requireTorBoxKey(token);
-  const listUrl=new URL(endpoints[kind].section+'/mylist',api);
+  const listUrl=new URL(endpoints[kind].section+(page?'/mylist':'/myitem'),api);
   listUrl.search=new URLSearchParams({...query,files:'true'}).toString();
   const response=await fetchImpl(listUrl,{
     redirect:'manual',signal:AbortSignal.any([signal,AbortSignal.timeout(responseMs)]),
@@ -142,16 +144,20 @@ async function readLibrary(kind,query,token,fetchImpl,signal,page=false,response
   }
   const payload=await boundedJson(response,2*1024*1024).catch(()=>null);
   if (payload?.error==='BAD_TOKEN' || payload?.error==='NO_AUTH') throw new RelayFailure('credentials');
+  if (!page && response.status===404 && payload?.data===null) return null;
   if (page && response.status===403 && collectionUnavailable.has(payload?.error)) return [];
   if (page && response.status===404 && payload?.error==='ITEM_NOT_FOUND') return [];
   if (!response.ok || payload?.success!==true) {
-    const failure=new RelayFailure('source');
+    const failure=new RelayFailure('source',page?'source':'provider');
     if (response.status===429 || response.status>=500) {
       failure.retryable=true;
       const retryAfter=response.headers.get('Retry-After');
       if (/^\d{1,9}$/.test(retryAfter??'')) failure.retryAfterMs=Number(retryAfter)*1000;
     }
     throw failure;
+  }
+  if (!page && (!payload.data || Array.isArray(payload.data) || payload.data.id!==Number(query.id))) {
+    throw new RelayFailure('source');
   }
   return payload.data;
 }
@@ -293,9 +299,8 @@ async function signOwnedFile(reference,token,fetchImpl,signal) {
 
 async function resolveOwnedFile(reference,token,fetchImpl,signal) {
   const {kind,torrentId,fileId}=reference;
-  const data=await readLibrary(kind,{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
-  const item=(Array.isArray(data)?data:[data]).find(entry=>entry?.id===torrentId);
-  if (!ownedVideos(item,kind).some(file=>file.reference.fileId===fileId)) throw new RelayFailure('source');
+  const item=await readLibrary(kind,{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
+  if (!ownedVideos(item,kind).some(file=>file.reference.fileId===fileId)) throw new RelayFailure('source','unavailable');
   return signOwnedFile(reference,token,fetchImpl,signal);
 }
 
@@ -313,8 +318,7 @@ function titleFiles(item,kind,lookup,includeQuality) {
 async function readQualityFiles(torrentId,value,token,fetchImpl,signal) {
   const lookup=playbackLookup(value);
   if(!lookup||!safeId(torrentId))throw new RelayFailure('source');
-  const data=await readLibrary('torrent',{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
-  const item=(Array.isArray(data)?data:[data]).find(entry=>entry?.id===torrentId);
+  const item=await readLibrary('torrent',{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
   return titleFiles(item,'torrent',lookup,true);
 }
 

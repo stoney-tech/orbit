@@ -34,7 +34,8 @@ const inputOptions = ['-protocol_whitelist','http,tcp','-format_whitelist','mov,
 const movOptions = ['-enable_drefs','0','-use_absolute_path','0'];
 
 class RelayFailure extends Error {
-  constructor(reason) {super('PC video relay '+reason);this.reason=reason;}
+  // Keep the relay protocol reason stable while distinguishing local provider failures.
+  constructor(reason,problem=reason) {super('PC video relay '+problem);this.reason=reason;this.problem=problem;}
 }
 
 function safeId(value) {
@@ -124,8 +125,9 @@ function ownedVideos(item,kind) {
 }
 
 async function readLibrary(kind,query,token,fetchImpl,signal,page=false) {
+  if (!page && !token) throw new RelayFailure('credentials','configuration');
   requireTorBoxKey(token);
-  const listUrl=new URL(endpoints[kind].section+'/mylist',api);
+  const listUrl=new URL(endpoints[kind].section+(page?'/mylist':'/myitem'),api);
   listUrl.search=new URLSearchParams({...query,files:'true'}).toString();
   const response=await fetchImpl(listUrl,{
     redirect:'manual',signal:AbortSignal.any([signal,AbortSignal.timeout(8_000)]),
@@ -137,9 +139,13 @@ async function readLibrary(kind,query,token,fetchImpl,signal,page=false) {
   }
   const payload=await boundedJson(response,2*1024*1024).catch(()=>null);
   if (payload?.error==='BAD_TOKEN' || payload?.error==='NO_AUTH') throw new RelayFailure('credentials');
+  if (!page && response.status===404 && payload?.data===null) return null;
   if (page && response.status===403 && collectionUnavailable.has(payload?.error)) return [];
   if (page && response.status===404 && payload?.error==='ITEM_NOT_FOUND') return [];
-  if (!response.ok || payload?.success!==true) throw new RelayFailure('source');
+  if (!response.ok || payload?.success!==true) throw new RelayFailure('source',page?'source':'provider');
+  if (!page && (!payload.data || Array.isArray(payload.data) || payload.data.id!==Number(query.id))) {
+    throw new RelayFailure('source');
+  }
   return payload.data;
 }
 
@@ -280,9 +286,8 @@ async function signOwnedFile(reference,token,fetchImpl,signal) {
 
 async function resolveOwnedFile(reference,token,fetchImpl,signal) {
   const {kind,torrentId,fileId}=reference;
-  const data=await readLibrary(kind,{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
-  const item=(Array.isArray(data)?data:[data]).find(entry=>entry?.id===torrentId);
-  if (!ownedVideos(item,kind).some(file=>file.reference.fileId===fileId)) throw new RelayFailure('source');
+  const item=await readLibrary(kind,{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
+  if (!ownedVideos(item,kind).some(file=>file.reference.fileId===fileId)) throw new RelayFailure('source','unavailable');
   return signOwnedFile(reference,token,fetchImpl,signal);
 }
 

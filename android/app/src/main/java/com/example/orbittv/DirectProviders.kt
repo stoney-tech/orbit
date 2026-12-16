@@ -114,6 +114,28 @@ else (0 until length()).mapNotNull(::optJSONObject)
 
 internal data class TorBoxPage(val files: List<TorBoxFile>, val hasMore: Boolean, val signature: Int = 0)
 internal data class TorBoxDownload(val group: TorBoxGroup, val id: Long)
+
+private fun downloadId(row: JSONObject, group: TorBoxGroup) = sequenceOf("id", group.idField, "download_id")
+    .map { row.optLong(it, -1) }.firstOrNull { it > 0 } ?: -1L
+
+internal val TorBoxGroup.listEndpoint get() = "$path/mylist"
+
+internal fun TorBoxDownload.readItem(fresh: Boolean, request: (String, Map<String, Any>) -> JSONObject): JSONObject? {
+    val reply = try {
+        request("${group.path}/myitem", mapOf("id" to id, "files" to true, "bypass_cache" to fresh))
+    } catch (failure: ProviderFailure) {
+        // The bridge reports HTTP 404 as FILE before decoding the null body.
+        if (failure.problem == ProviderProblem.FILE) return null
+        throw failure
+    }
+    if (reply.has("data") && reply.isNull("data")) return null
+    return reply.optJSONObject("data")?.takeIf { downloadId(it, group) == id }
+        ?: throw ProviderFailure("TorBox returned an incompatible item.", problem = ProviderProblem.INCOMPATIBLE)
+}
+
+internal fun missingTorBoxItem(newlySubmitted: Boolean): TorBoxFileStatus =
+    if (newlySubmitted) TorBoxFileStatus.Pending else TorBoxFileStatus.Unavailable
+
 internal data class TorBoxSearchHit(val download: TorBoxDownload, val torrentHash: String?, val mayMatch: Boolean)
 internal data class TorBoxSearchPage(val hits: List<TorBoxSearchHit>, val hasMore: Boolean, val incomplete: Boolean = false)
 internal sealed interface TorBoxFileStatus {
@@ -558,7 +580,7 @@ internal class DirectProviders(
         val options = mutableMapOf<String, Any>("offset" to page.coerceAtLeast(0) * pageSize, "limit" to pageSize, "files" to true)
         if (fresh) options["bypass_cache"] = true
         val diagnostic = torLibraryStatusId(group)
-        val response = torRequest("${group.path}/mylist", account.key, options, requestTimeout = requestTimeout,
+        val response = torRequest(group.listEndpoint, account.key, options, requestTimeout = requestTimeout,
             requestScope = requestScope, diagnostic = diagnostic, readTimeout = readTimeout)
         val rows = response.optJSONArray("data")
             ?: throw recordFailure(diagnostic, ProviderFailure(
@@ -571,11 +593,11 @@ internal class DirectProviders(
     fun downloadFiles(group: TorBoxGroup, id: Long, fresh: Boolean = false,
                       requestTimeout: Int = timeout, requireFinished: Boolean = false): List<TorBoxFile> {
         val account = torBox()
-        val response = torRequest("${group.path}/mylist", account.key,
-            mapOf("id" to id, "files" to true, "bypass_cache" to fresh), requestTimeout = requestTimeout)
-        val items = response.optJSONObject("data")?.let(::listOf) ?: response.objects("data")
-        val ready = if (requireFinished) items.filter { item -> item.optBoolean("download_finished", true) } else items
-        return files(ready, group, account).filter { it.ref.download == id }
+        val item = TorBoxDownload(group, id).readItem(fresh) { endpoint, query ->
+            torRequest(endpoint, account.key, query, requestTimeout = requestTimeout)
+        } ?: return emptyList()
+        if (requireFinished && !item.optBoolean("download_finished", true)) return emptyList()
+        return files(listOf(item), group, account)
     }
 
     fun searchDownloads(identity: TitleIdentity, page: Int, policy: TorBoxSearchPolicy, deadline: Long): TorBoxSearchPage {
@@ -617,20 +639,12 @@ internal class DirectProviders(
     fun fileStatus(download: TorBoxDownload, policy: TorBoxSearchPolicy, deadline: Long,
                    newlySubmitted: Boolean = false): TorBoxFileStatus {
         val account = torBox()
-        val (group, id) = download
-        val response = try {
-            retryTorBoxRead("file availability", scope, policy, deadline) { connect, read ->
-                torRequest("${group.path}/mylist", account.key, mapOf("id" to id, "files" to true, "bypass_cache" to true),
-                    requestTimeout = connect, readTimeout = read)
+        val group = download.group
+        val item = retryTorBoxRead("file availability", scope, policy, deadline) { connect, read ->
+            download.readItem(fresh = true) { endpoint, query ->
+                torRequest(endpoint, account.key, query, requestTimeout = connect, readTimeout = read)
             }
-        } catch (failure: ProviderFailure) {
-            scope.check()
-            if (failure.problem != ProviderProblem.FILE) throw failure
-            return if (newlySubmitted) TorBoxFileStatus.Pending else TorBoxFileStatus.Unavailable
-        }
-        val items = response.optJSONObject("data")?.let(::listOf) ?: response.objects("data")
-        val item = items.firstOrNull { downloadId(it, group) == id }
-            ?: return if (newlySubmitted) TorBoxFileStatus.Pending else TorBoxFileStatus.Unavailable
+        } ?: return missingTorBoxItem(newlySubmitted)
         if (item.optBoolean("airlocked") || item.optBoolean("is_infected")) return TorBoxFileStatus.Unavailable
         if (!item.has("download_finished")) throw ProviderFailure("TorBox did not report whether the file was ready.",
             problem = ProviderProblem.INCOMPATIBLE)
@@ -1083,9 +1097,6 @@ internal class DirectProviders(
         return validateCdn(next, key)?.takeUnless { it.carriesKey }
             ?: throw ProviderFailure("TorBox returned an unsafe download redirect.")
     }
-
-    private fun downloadId(row: JSONObject, group: TorBoxGroup) = sequenceOf("id", group.idField, "download_id")
-        .map { row.optLong(it, -1) }.firstOrNull { it > 0 } ?: -1L
 
     private fun files(items: List<JSONObject>, group: TorBoxGroup, account: TorBoxAccount) = items
         .filter { it.optBoolean("download_finished") && it.optBoolean("download_present", true) &&

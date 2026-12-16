@@ -38,23 +38,39 @@ export async function openTorBoxToken(sealed: string, userId: string, masterKey:
   }
 }
 
-async function torBoxRequest(token: string, endpoint: 'mylist' | 'requestdl', query: URLSearchParams) {
+async function torBoxRequest(token: string, endpoint: 'mylist' | 'myitem' | 'requestdl', query: URLSearchParams) {
   const url = new URL(endpoint, apiBase);
   url.search = query.toString();
+  const single = endpoint === 'myitem';
+  if (single && !token) throw new Error('Connect TorBox before playing.');
+  const failed = 'TorBox did not complete the request. Check your connection and API key.';
+  let response: Response;
   try {
-    const response = await fetch(url, {
+    response = await fetch(url, {
       headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
       redirect: 'error',
       signal: AbortSignal.timeout(7000),
     });
-    if (!response.ok) throw new Error();
-    const body: { success?: boolean; data?: unknown } = await response.json();
-    if (body.success !== true) throw new Error();
-    return body.data;
   } catch {
-    // Never expose a provider URL or error body. The link endpoint authenticates via a query parameter.
-    throw new Error('TorBox did not complete the request. Check your connection and API key.');
+    // Never expose the provider URL or error body.
+    throw new Error(single ? 'Could not reach TorBox. Check your connection.' : failed);
   }
+  if (!single && !response.ok) throw new Error(failed);
+  const body: { success?: boolean; error?: string; data?: unknown } | null = await response.json().catch(() => null);
+  if (!single) {
+    if (body?.success !== true) throw new Error(failed);
+    return body.data;
+  }
+  if (response.status === 401 || body?.error === 'BAD_TOKEN' || body?.error === 'NO_AUTH') {
+    throw new Error('TorBox rejected the API credentials.');
+  }
+  if (response.status === 404 && body?.data === null) return null;
+  if (!response.ok || body?.success !== true) throw new Error('TorBox is unavailable.');
+  if (!body.data || typeof body.data !== 'object' || !('id' in body.data) ||
+      Array.isArray(body.data) || body.data.id !== Number(query.get('id'))) {
+    throw new Error('TorBox returned an invalid item.');
+  }
+  return body.data;
 }
 
 export type TorBoxVideo = { torrentId: number; fileId: number; title: string };
@@ -88,7 +104,7 @@ export async function listTorBoxVideos(token: string, offset = 0) {
 
 export async function getTorBoxVideoUrl(token: string, torrentId: number, fileId: number) {
   if (!validId(torrentId) || !validId(fileId)) throw new Error('Invalid TorBox video.');
-  const item = await torBoxRequest(token, 'mylist', new URLSearchParams({ id: String(torrentId), files: 'true' }));
+  const item = await torBoxRequest(token, 'myitem', new URLSearchParams({ id: String(torrentId), files: 'true' }));
   if (!videosFrom(item).some(video => video.torrentId === torrentId && video.fileId === fileId)) {
     throw new Error('This video is unavailable in your TorBox library.');
   }

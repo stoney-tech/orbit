@@ -1,5 +1,6 @@
 """Cached TorBox playback; no credential or download URL is logged."""
 import json, re, uuid
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -43,9 +44,26 @@ def multipart(values):
         body+=('--'+boundary+'\r\nContent-Disposition: form-data; name="'+key+'"\r\n\r\n'+str(value)+'\r\n').encode()
     return body+('--'+boundary+'--\r\n').encode(), 'multipart/form-data; boundary='+boundary
 
+def myitem(token, torrent_id):
+    try:
+        item = api(token, 'myitem', query={'id': torrent_id, 'files': 'true', 'bypass_cache': 'true'})
+    except HTTPError as error:
+        error.close()
+        if error.code == 404: return None
+        if error.code in (401, 403): raise RuntimeError('TorBox rejected the credentials.') from None
+        raise RuntimeError('TorBox is unavailable.') from None
+    except OSError:
+        raise RuntimeError('Could not reach TorBox.') from None
+    except ValueError:
+        raise RuntimeError('TorBox returned an invalid item.') from None
+    if item is not None and (not isinstance(item, dict) or str(item.get('id')) != str(torrent_id)):
+        raise RuntimeError('TorBox returned an invalid item.')
+    return item
+
 def resolve(token, batch, episode=None, cache=None):
     hashes=[key.removeprefix('urn:btih:') for key,_,_ in batch]
     cached=cached_hashes(token,hashes,cache)
+    pending=False
     for key,item,source in batch:
         if key.removeprefix('urn:btih:') not in cached: continue
         try:
@@ -53,9 +71,10 @@ def resolve(token, batch, episode=None, cache=None):
             created=api(token,'createtorrent',body=body,content_type=kind)
             torrent_id=created.get('torrent_id') if isinstance(created,dict) else None
             if torrent_id is None: continue
-            torrent=api(token,'mylist',query={'id':torrent_id,'bypass_cache':'true'})
-            if isinstance(torrent,list): torrent=next((x for x in torrent if str(x.get('id'))==str(torrent_id)),None)
-            if not isinstance(torrent,dict):continue
+            torrent=myitem(token,torrent_id)
+            if torrent is None or torrent.get('files') is None:
+                pending=True
+                continue
             files=[f for f in torrent.get('files',[]) if isinstance(f,dict) and str(f.get('name') or f.get('short_name') or '').lower().endswith(VIDEO) and f.get('id') is not None]
             if episode:
                 pattern=re.compile(r'(?i)(?<!\d)s0*%de0*%d(?!\d)|(?<!\d)0*%dx0*%d(?!\d)'%(episode[0],episode[1],episode[0],episode[1]))
@@ -68,6 +87,7 @@ def resolve(token, batch, episode=None, cache=None):
                 return key,item,source,url
         except (OSError, ValueError, KeyError, TypeError):
             continue
+    if pending: raise RuntimeError("TorBox file is not available yet.")
     return None
 
 def queue(token, batch, progress, *, interval=5):
@@ -81,8 +101,7 @@ def queue(token, batch, progress, *, interval=5):
     if torrent_id is None: raise ValueError('TorBox did not accept this release.')
     progress('torbox-queued')
     while True:
-        torrent=api(token,'mylist',query={'id':torrent_id,'bypass_cache':'true'})
-        if isinstance(torrent,list):torrent=next((x for x in torrent if str(x.get('id'))==str(torrent_id)),None)
+        torrent=myitem(token,torrent_id)
         if isinstance(torrent,dict):
             state=str(torrent.get('download_state') or '')[:60]
             try: pct=max(0,min(100,round(float(torrent.get('progress') or 0)*100)))
