@@ -114,29 +114,35 @@ function requireTorBoxKey(token) {
   return token;
 }
 
-function ownedVideos(item,kind,onInfected) {
-  if (item?.is_infected===true) {
-    // Title scans need metadata to distinguish a blocked match from an unrelated download.
-    if (onInfected) onInfected(videoMetadata(item,kind));
-    return [];
-  }
-  return videoMetadata(item,kind);
+// Missing/null means unscanned. Only an explicit false or no flag is allowed.
+function blocksVideo(flag) {
+  return flag != null && flag !== false;
 }
 
-function videoMetadata(item,kind) {
+function ownedVideos(item,kind,onInfected) {
   if (!item || !safeId(item.id) || item.download_finished!==true || item.download_present===false ||
       item.airlocked===true || !Array.isArray(item.files)) return [];
-  const files=new Map();
+  const files=new Map(), blocked=new Map();
+  const downloadBlocked=blocksVideo(item.is_infected);
+  // Signing uses the ID, so a second row cannot clear a blocked ID.
+  const blockedIds=new Set();
   for (const file of item.files) {
-    if (!file || !safeId(file.id) || files.has(file.id) || file.infected===true || file.zipped===true) continue;
+    if (file && blocksVideo(file.infected)) blockedIds.add(file.id);
+  }
+  for (const file of item.files) {
+    if (!file || !safeId(file.id) || file.zipped===true) continue;
+    const target=downloadBlocked || blockedIds.has(file.id) ? blocked : files;
+    if (target.has(file.id)) continue;
     const cleanPath=value=>typeof value==='string'?value.replace(/[\x00-\x1f\x7f-\x9f]/g,'').trim().slice(-1000):'';
     const full=cleanPath(file.absolute_path);
     const name=[cleanPath(file.name),cleanPath(file.short_name),full].find(value=>videoFile.test(value));
     if (!name) continue;
     const filename=full && full.split(/[\\/]/).at(-1)===name?full:name;
-    files.set(file.id,{reference:{kind,torrentId:item.id,fileId:file.id},filename,
+    target.set(file.id,{reference:{kind,torrentId:item.id,fileId:file.id},filename,
       bytes:Number.isSafeInteger(file.size)?file.size:undefined,mediaType:file.media_type});
   }
+  // Retain blocked metadata only to distinguish an unavailable title from a miss.
+  if (blocked.size && onInfected) onInfected([...blocked.values()]);
   return [...files.values()];
 }
 
@@ -345,7 +351,9 @@ async function readQualityFiles(torrentId,value,token,fetchImpl,signal) {
   const lookup=playbackLookup(value);
   if(!lookup||!safeId(torrentId))throw new RelayFailure('source');
   const item=await readLibrary('torrent',{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
-  const matches=titleFiles(item,'torrent',lookup,true,token,()=>{throw new RelayFailure('source','unavailable');});
+  let blockedMatch=false;
+  const matches=titleFiles(item,'torrent',lookup,true,token,()=>{blockedMatch=true;});
+  if(!matches.length&&blockedMatch)throw new RelayFailure('source','unavailable');
   if(!matches.length&&ownedVideos(item,'torrent').length)throw new RelayFailure('not-found');
   return matches;
 }

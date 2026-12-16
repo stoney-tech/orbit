@@ -49,6 +49,61 @@ for (const [name,dir] of Object.entries({
   });
 
   if (name !== 'baseline') {
+    for (const field of ['is_infected','infected']) {
+      for (const [label,value,blocked] of [
+        ['absent',undefined,false],['null',null,false],['false',false,false],['true',true,true],
+        ['string','false',true],['empty string','',true],['zero',0,true],['one',1,true],
+        ['object',{},true],['array',[],true],
+      ]) test(name+' 064 '+field+' '+label,async t => {
+        const row = structuredClone(item);
+        if (value !== undefined) (field === 'infected' ? row.files[0] : row)[field] = value;
+        const logs = [];
+        for (const method of ['log','info','warn','error','debug'])
+          t.mock.method(console,method,(...args)=>logs.push(args));
+        let signs = 0;
+        const fetch = async url => {
+          if (url.pathname.endsWith('/requestdl')) { signs++; return ok(link); }
+          if (url.pathname.endsWith('/myitem')) return ok(row);
+          return ok(url.pathname.includes('/torrents/') ? [row] : []);
+        };
+        const direct = () => relay.resolveOwnedFile(ref,fixture,fetch,signal);
+        const quality = () => relay.readQualityFiles(42,lookup,fixture,fetch,signal);
+        const title = () => relay.resolveOwnedTitle(lookup,fixture,fetch,signal,{quality:true});
+        if (blocked) {
+          for (const request of [direct,quality,title])
+            await assert.rejects(request(),{reason:'source',problem:'unavailable'});
+          assert.equal(signs,0);
+        } else {
+          assert.equal(await direct(),link);
+          assert.equal(signs,1);
+          for (const request of [quality,title]) {
+            const rows = await request();
+            assert.deepEqual(rows[0].reference,ref);
+            assert.doesNotMatch(JSON.stringify(rows),/clean|virus.free|malware.free|safe to play/i);
+          }
+        }
+        assert.doesNotMatch(JSON.stringify(logs),/clean|virus.free|malware.free|safe to play/i);
+      });
+    }
+
+    test(name+' 064 malformed file flag does not block an allowed sibling',async () => {
+      const row = {...item,files:[{...item.files[0],id:3,infected:0},item.files[0]]};
+      const rows = await relay.readQualityFiles(42,lookup,fixture,async()=>ok(row),signal);
+      assert.deepEqual(rows.map(file=>file.reference),[ref]);
+    });
+
+    test(name+' 064 conflicting duplicate file IDs fail closed in either order',async () => {
+      const bad = {id:2,infected:'false'};
+      for (const files of [[bad,item.files[0]],[item.files[0],bad]]) {
+        const fetch = async url => {
+          assert.ok(url.pathname.endsWith('/myitem'));
+          return ok({...item,files});
+        };
+        await assert.rejects(relay.resolveOwnedFile(ref,fixture,fetch,signal),{problem:'unavailable'});
+        await assert.rejects(relay.readQualityFiles(42,lookup,fixture,fetch,signal),{problem:'unavailable'});
+      }
+    });
+
     const infected = {...item,is_infected:true};
     const {createQualitySession} = require(path.join(folder,'source-quality.cjs'));
     for (const [kind,group] of Object.entries({torrent:'torrents',usenet:'usenet',webdl:'webdl'})) {
