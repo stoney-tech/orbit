@@ -37,7 +37,9 @@ internal class OrbitMusicSignal {
 
 /** A read-only tap on the PCM Media3 sends to the audio sink. */
 @OptIn(UnstableApi::class)
-internal class OrbitAudioAnalysis : BaseAudioProcessor() {
+internal class OrbitAudioAnalysis(
+    private var visualizerWorker: java.util.concurrent.ExecutorService? = null
+) : BaseAudioProcessor() {
     @Volatile private var analyzing = false
     private val samples by lazy { FloatArray(1 shl 16) }
     private val levels by lazy { Array(256) { FloatArray(5) } }
@@ -47,7 +49,7 @@ internal class OrbitAudioAnalysis : BaseAudioProcessor() {
     private val xboxInput by lazy { FloatArray(WebsiteXboxMath.xboxFftSize) }
     private val xboxOutput by lazy { WebsiteXboxSignal() }
     private val xboxPublished by lazy { WebsiteXboxSignal() }
-    private var visualizerWorker: java.util.concurrent.ExecutorService? = null
+    private val playbackPower by lazy { PlaybackPower(fullRateSamples.size) }
     private var workerBusy = false
     private var fullRateGeneration = 0
     private var xboxPublishedGeneration = -1
@@ -139,6 +141,7 @@ internal class OrbitAudioAnalysis : BaseAudioProcessor() {
         if (firstSampleUs == C.TIME_UNSET) firstSampleUs = inputPresentationUs
         val fullRate = xboxEnabled
         if (fullRate && fullRateFirstUs == C.TIME_UNSET) fullRateFirstUs = inputPresentationUs
+        val power = if (fullRate) playbackPower else null
         val scale = 1f / (32768f * format.channelCount)
         val order = input.order()
         input.order(ByteOrder.LITTLE_ENDIAN)
@@ -148,15 +151,23 @@ internal class OrbitAudioAnalysis : BaseAudioProcessor() {
             val left = input.getShort(offset).toInt()
             val right = if (format.channelCount > 1) input.getShort(offset + 2).toInt() else left
             var sum = if (format.channelCount > 1) left + right else left
-            for (channel in 2 until format.channelCount) sum += input.getShort(offset + 2 * channel)
+            var sumSquares = left.toFloat() * left
+            if (format.channelCount > 1) sumSquares += right.toFloat() * right
+            for (channel in 2 until format.channelCount) {
+                val value = input.getShort(offset + 2 * channel).toInt()
+                sum += value
+                sumSquares += value.toFloat() * value
+            }
             val mono = sum * scale
-            if (fullRate) {
+            if (power != null) {
+                val index = fullRateFrames.toInt() and fullRateSamples.lastIndex
+                power.record(index, sumSquares, format.channelCount)
                 // Match Web Audio's speaker downmix for 5.1 as well as ordinary mono/stereo PCM.
                 val sample = if (format.channelCount == 6) (
                     (left + right) * .70710677f + input.getShort(offset + 4) +
                         (input.getShort(offset + 8) + input.getShort(offset + 10)) * .5f
                     ) / 32768f else mono
-                fullRateSamples[fullRateFrames.toInt() and fullRateSamples.lastIndex] = sample
+                fullRateSamples[index] = sample
                 fullRateFrames++
                 offset += format.bytesPerFrame
                 continue
@@ -227,15 +238,31 @@ internal class OrbitAudioAnalysis : BaseAudioProcessor() {
     }.also { visualizerWorker = it }
 
     @Synchronized
-    fun copyXboxInto(target: WebsiteXboxSignal) {
+    fun copyXboxInto(target: WebsiteXboxSignal, parked: Boolean = false) {
         val end = if (xboxEnabled) fullRateEnd() else -1L
         if (end < 0L) {
             target.silence()
             return
         }
+        // The FFT worker publishes asynchronously. The gate must see this poll's energy immediately.
+        val rms = playbackPower.rms(end, oldestFullRate())
+        if (parked && rms < VisualizerIdle.wakeRms) {
+            target.silence()
+            target.pcmRms = rms
+            return
+        }
+        val submit = !workerBusy && end != xboxLastEnd
+        if (submit) copyFullRate(end, WebsiteXboxMath.xboxFftSize, xboxInput)
+        if (parked && submit) {
+            // Supply the waking waveform on this poll, without waiting for the worker's spectrum.
+            xboxPublished.silence()
+            xboxPublished.readWave(xboxInput, nativeRate)
+            xboxPublished.audioTimeUs = playbackPositionUs
+            xboxPublishedGeneration = fullRateGeneration
+        }
         if (xboxPublishedGeneration == fullRateGeneration) target.copyFrom(xboxPublished) else target.silence()
-        if (workerBusy || end == xboxLastEnd) return
-        copyFullRate(end, WebsiteXboxMath.xboxFftSize, xboxInput)
+        target.pcmRms = rms
+        if (!submit) return
         // One job owns both the input window and its metadata until workerBusy is released.
         // Executor submission publishes these writes. A flush invalidates the generation only.
         xboxJob.source = fullRateGeneration

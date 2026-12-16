@@ -71,7 +71,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
             lastFrame = 0L
             invalidate()
         }
-    var sampleXbox: ((WebsiteXboxSignal) -> Unit)? = null
+    var sampleXbox: ((WebsiteXboxSignal, Boolean) -> Unit)? = null
     var onVisualActivity: ((Boolean, MusicVisual) -> Unit)? = null
     private var visualActive = false
     private var activeMode: MusicVisual? = null
@@ -253,7 +253,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 val surface = xboxSurface
                 val showing = surface != null && slot?.isShown == true && slot.getGlobalVisibleRect(visible)
                 if (showing && canAnimate) {
-                    if (motion) sampleXbox?.invoke(xboxSignal) else xboxSignal.silence()
+                    if (motion) sampleXbox?.invoke(xboxSignal, gate.idle) else xboxSignal.silence()
                     gate.update(now, xboxSignal.pcmRms)
                     val frame = xboxMotion.advance(xboxSignal, if (motion) wallDelta else 0f, color, visualizerOptions)
                     frame.throttled = !xboxSignal.active || gate.idle
@@ -262,7 +262,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 showing
             }
             MusicVisual.SCOPE, MusicVisual.LINES -> drawInSlot(canvas, slot) { width, height ->
-                if (canAnimate) sampleXbox?.invoke(xboxSignal) ?: xboxSignal.silence() else xboxSignal.silence()
+                if (canAnimate) sampleXbox?.invoke(xboxSignal, gate.idle) ?: xboxSignal.silence() else xboxSignal.silence()
                 val idle = gate.update(now, xboxSignal.pcmRms)
                 if (idle) signal.silence() else signal.readDesktopAudio(xboxSignal)
                 // Once paused or silent for a while the scene is frozen and only polled for audio returning.
@@ -312,7 +312,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 invalidate()
                 return
             }
-            sampleXbox?.invoke(xboxSignal) ?: xboxSignal.silence()
+            sampleXbox?.invoke(xboxSignal, gate.idle) ?: xboxSignal.silence()
             if (gate.update(SystemClock.elapsedRealtime(), xboxSignal.pcmRms)) postDelayed(this, idlePollMs)
             else invalidate()
         }
@@ -399,7 +399,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
 
     companion object {
         private fun ink(color: Int, alpha: Int) = (color and 0xffffff) or (alpha shl 24)
-        internal const val idlePollMs = 125L
+        internal const val idlePollMs = VisualizerIdle.pollMs
         internal const val idleXboxFrameMs = 33L
 
         /**

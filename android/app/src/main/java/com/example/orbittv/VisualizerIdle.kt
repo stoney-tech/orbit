@@ -2,12 +2,17 @@ package com.example.orbittv
 
 /** Gate on playback PCM before 8-bit waveform quantization. A pause supplies zero. */
 internal class VisualizerIdle {
+    companion object {
+        const val wakeRms = .003f
+        const val pollMs = 125L
+    }
+
     private var quietSince = -1L
     var idle = false
         private set
 
     fun update(now: Long, rms: Float): Boolean {
-        if (rms >= .003f || (quietSince < 0 && rms > .001f)) {
+        if (rms >= wakeRms || (quietSince < 0 && rms > .001f)) {
             quietSince = -1L
             idle = false
         } else {

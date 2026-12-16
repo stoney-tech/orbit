@@ -376,8 +376,8 @@ internal class OrbitAudioService : Service() {
         if (playing) analysis.copyInto(target) else target.silence()
     }
 
-    fun sampleXbox(target: WebsiteXboxSignal) {
-        if (playing) analysis.copyXboxInto(target) else target.silence()
+    fun sampleXbox(target: WebsiteXboxSignal, parked: Boolean) {
+        if (playing) analysis.copyXboxInto(target, parked) else target.silence()
     }
 
     private fun resume() {

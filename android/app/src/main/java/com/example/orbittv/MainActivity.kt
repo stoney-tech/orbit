@@ -443,7 +443,7 @@ class MainActivity : Activity() {
         motion = OrbitMotionView(this).apply {
             restoreAnimation(savedInstanceState)
             onVisualActivity = ::setVisualizerAnalysis
-            sampleXbox = { target -> audio?.sampleXbox(target) ?: target.silence() }
+            sampleXbox = { target, parked -> audio?.sampleXbox(target, parked) ?: target.silence() }
             onColor = { color ->
                 liveAccent = color
                 root.accent = color
