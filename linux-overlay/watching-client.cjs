@@ -22,6 +22,33 @@ function fromDesktopTitle(item,season=item?.season,episode=item?.episode,watchli
   title:String(item.series||item.title||'').slice(0,240)};
 }
 class SyncPageError extends Error {}
+const maxSyncBytes=128*1024;
+async function readSyncPage(response){
+ if(!response.body)return null;
+ const reader=response.body.getReader();
+ const tooLarge=()=>{
+  void reader.cancel().catch(()=>{});
+  throw new SyncPageError('Orbit sync response exceeds 128 KiB.');
+ };
+ try{
+  if(Number(response.headers.get('content-length'))>maxSyncBytes)tooLarge();
+  // Count decoded bytes even for compressed or chunked responses.
+  const bytes=Buffer.allocUnsafe(maxSyncBytes);
+  let size=0;
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   if(value.byteLength>maxSyncBytes-size)tooLarge();
+   bytes.set(value,size);
+   size+=value.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes.subarray(0,size)));
+ }catch(error){
+  if(error instanceof SyncPageError)throw error;
+  return null;
+ }finally{reader.releaseLock();}
+}
+
 const integer=(value,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
 function validRecord(row){
  const id=row?.identity;
@@ -97,7 +124,7 @@ function openWatching({folder,safeStorage,changed=()=>{},fetchImpl=fetch,focused
     ...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,
    redirect:'error',signal:AbortSignal.timeout(7000),
   });
-  const result=await response.json().catch(()=>null);
+  const result=await readSyncPage(response);
   if(!response.ok||!result)throw Object.assign(Error(result?.error||'The Orbit sync service is unavailable.'),{status:response.status});
   return result;
  }

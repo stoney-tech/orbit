@@ -22,7 +22,7 @@ async function exchange(t,response,queued=true){
   decryptString:()=>JSON.stringify({device:'fixture',token:'a'.repeat(64)})},
   fetchImpl:async (_,options)=>{
    calls.push(JSON.parse(options.body));
-   return Response.json(response);
+   return response instanceof Response?response:Response.json(response);
   }});
  t.after(async()=>{client.close();await fs.rm(folder,{recursive:true,force:true});});
  const status=()=>client.run('status');
@@ -95,4 +95,42 @@ test('invalid record fields, unrelated acknowledgements and stalled pagination a
    assert.equal((await stored()).after,4);
   });
  }
+});
+
+const limit=128*1024;
+const update=JSON.stringify({...page,cursor:5,records:[{...old,revision:5,position:35}],acknowledgements:[ack]});
+
+for(const [name,size,declared] of [
+ ['valid 50 MiB page',50*1024*1024,true],
+ ['chunked page without Content-Length',limit*3,false],
+]){
+ test(name+' cancels the read and keeps the mirror and queue',async t=>{
+  // Trailing JSON whitespace keeps the update and acknowledgement valid.
+  let sent=0,cancelled=false;
+  const stream=new ReadableStream({
+   pull(controller){
+    if(sent===size)return controller.close();
+    const chunk=sent?Buffer.alloc(Math.min(16384,size-sent),32):Buffer.from(update);
+    sent+=chunk.length;
+    controller.enqueue(chunk);
+   },
+   cancel(){cancelled=true;},
+  },{highWaterMark:0});
+  const response=new Response(stream,{headers:declared?{'Content-Length':String(size)}:{'Transfer-Encoding':'chunked'}});
+  const {client,status,stored,notifications}=await exchange(t,response);
+  assert.match((await status()).error,/sync.*128 KiB/i);
+  assert.equal(cancelled,true);
+  assert.ok(sent<=limit+16384);
+  assert.deepEqual(client.find(identity),old);
+  assert.equal((await status()).pending,1);
+  assert.deepEqual(await stored(),{device:'fixture',epoch:'one',after:4,rows:[old],queue:[{...old,operation:ack.operation,localTime:2}]});
+  assert.equal(notifications.length,1);
+ });
+}
+
+test('a valid page exactly 128 KiB still applies',async t=>{
+ const {status,stored}=await exchange(t,new Response(update.padEnd(limit)));
+ assert.equal((await status()).error,'');
+ assert.equal((await status()).pending,0);
+ assert.equal((await stored()).after,5);
 });
