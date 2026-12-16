@@ -218,7 +218,7 @@ class MainActivity : Activity() {
     private var viewingLookupFeedback: LinearLayout? = null
     private var downloadLabels = emptyMap<String, TextView>()
     private var downloadStates = emptyMap<String, String>()
-    private lateinit var pageScroll: ScrollView
+    private var pageScroll: ScrollView? = null
     private var directoryPreference: String? = null
     private lateinit var downloads: OrbitDownloads
     private var indexReady = false
@@ -827,6 +827,7 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        pageShell = null
         applyInterfaceWindow()
         render()
     }
@@ -1643,8 +1644,8 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (::pageScroll.isInitialized && pendingScrollRestore !== pageScroll) {
-            renderedRoute?.let { scrollPositions[it] = pageScroll.scrollY }
+        pageScroll?.takeUnless { it === pendingScrollRestore }?.let { scroll ->
+            renderedRoute?.let { scrollPositions[it] = scroll.scrollY }
         }
     }
 
@@ -1657,8 +1658,30 @@ class MainActivity : Activity() {
         }
     }
 
+    // Retain only the standard shell. The content column owns all route-specific
+    // views and stays a fresh identity for delayed layout and focus callbacks.
+    private data class ShellKey(
+        val mode: String, val layout: OrbitInterface?, val accent: Int,
+        val material: GlassMaterial, val reducedMotion: Boolean,
+    )
+
+    private class PageShell(
+        val key: ShellKey,
+        val outer: LinearLayout,
+        val workspace: LinearLayout,
+        val chrome: LinearLayout?,
+        val colors: List<(Int) -> Unit>,
+    )
+
+    private var pageShell: PageShell? = null
+    private var headerLayout: View.OnLayoutChangeListener? = null
+
     private fun renderPage() {
         rememberScroll()
+        pageScroll = null
+        pendingScrollRestore = null
+        downloadLabels = emptyMap()
+        synchronizationStatus = null
         watching.setProgressVisible(mode == "stream" && page in watchingPages ||
             page == "settings" && settingsSection == SettingsSection.SYNCHRONIZATION)
         continueRail = null
@@ -1691,8 +1714,6 @@ class MainActivity : Activity() {
         glassPreview = null
         root.clearGlassSurfaces()
         updateCatalogueDockForIme = null
-        root.foreground.removeAllViews()
-        foreground.removeAllViews()
         floatingSearchBar = null
         pendingVisible.clear()
         liveColors.clear()
@@ -1729,28 +1750,59 @@ class MainActivity : Activity() {
         updateAudioAnalysis()
         motion.invalidate()
         root.requestApplyInsets()
+        val wideMusic = wideMusicShell()
+        val settingsPage = page == "settings"
+        val standard = !wideMusic && !drive && !visualizerFullscreen && page != "setup" && !settingsPage
+        val key = if (standard) ShellKey(mode, layout, liveAccent, root.material, reducedMotion) else null
+        val savedShell = pageShell?.takeIf {
+            it.key == key && previousGlassMode == null && it.outer.parent === foreground
+        }
+        pageShell?.chrome?.let { chrome -> headerLayout?.let(chrome::removeOnLayoutChangeListener) }
+        headerLayout = null
+        pageShell = null
+        if (savedShell == null) {
+            root.foreground.removeAllViews()
+            foreground.removeAllViews()
+        } else {
+            savedShell.workspace.removeViewAt(0)
+            // The overlay order is dock, then chrome. Search adds a second chrome child.
+            val retained = savedShell.chrome
+            if (retained != null) {
+                if (retained.childCount > 1) retained.removeViews(1, retained.childCount - 1)
+                for (index in root.foreground.childCount - 1 downTo 0) {
+                    if (root.foreground.getChildAt(index) !== retained) root.foreground.removeViewAt(index)
+                }
+            }
+            liveColors.addAll(savedShell.colors)
+        }
         if (page == "visualizer" && visualizerFullscreen) {
             immersiveVisualizer()
             return
         }
-        val outer = column()
-        val wideMusic = wideMusicShell()
-        val settingsPage = page == "settings"
+        val outer = savedShell?.outer ?: column()
+        val colorStart = liveColors.size
         val showDock = page !in setOf("setup", "settings", "details", "catalogue", "netflix-title")
         val floatingDock = showDock && !drive && !wideMusic
-        val top = if (!wideMusic && !drive) if (settingsPage) settingsHeader() else header() else null
+        val top = savedShell?.chrome?.getChildAt(0) ?: when {
+            wideMusic || drive -> null
+            settingsPage -> settingsHeader()
+            else -> header()
+        }
         val floatingHeader = top?.takeIf { page != "setup" }
         if (top != null && floatingHeader == null) outer.addView(top)
-        val chrome = floatingHeader?.let { heading -> column().apply { addView(heading) } }
-        val workspace = row()
+        val chrome = savedShell?.chrome ?: floatingHeader?.let { heading -> column().apply { addView(heading) } }
+        val workspace = savedShell?.workspace ?: row()
+        if (key != null) pageShell = savedShell ?: PageShell(key, outer, workspace, chrome,
+            liveColors.drop(colorStart))
         val content = column()
         val rightDock = drive && drivePrefs.choice("dock-side", "Left") == "Right"
         val dock = driveLook?.let(::driveDock)
         if (dock != null && !rightDock) workspace.addView(dock, LinearLayout.LayoutParams(dp(driveLook.dockWidth), -1))
         if (wideMusic) workspace.addView(musicSidebar(), LinearLayout.LayoutParams(dp(musicSidebarWidth), -1))
-        workspace.addView(content, LinearLayout.LayoutParams(0, -1, 1f))
+        val contentParams = LinearLayout.LayoutParams(0, -1, 1f)
+        if (savedShell == null) workspace.addView(content, contentParams)
         if (dock != null && rightDock) workspace.addView(dock, LinearLayout.LayoutParams(dp(driveLook.dockWidth), -1))
-        outer.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (savedShell == null) outer.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
         if (wideMusic) content.addView(musicTopBar())
 
         val virtualTracks = mode == "music" && page in setOf("library", "group", "playlist", "recent", "favorites", "search", "drive-downloads")
@@ -1862,7 +1914,10 @@ class MainActivity : Activity() {
             if (floatingDock) attachGlassDock(mini, scroll ?: trackList)
             if (!drive) updateMiniPlayer()
         }
-        foreground.addView(outer, FrameLayout.LayoutParams(-1, -1))
+        // Populate off-window, as on first render. In particular, ListView selection
+        // and focus callbacks must see a complete page when it attaches.
+        if (savedShell == null) foreground.addView(outer, FrameLayout.LayoutParams(-1, -1))
+        else workspace.addView(content, contentParams)
         if (chrome != null && floatingHeader != null) attachGlassHeader(chrome, floatingHeader, scroll ?: trackList)
         if (mode == "stream" && page == "home") root.postDelayed(loadStreamDashboard, 180)
     }
@@ -1873,7 +1928,7 @@ class MainActivity : Activity() {
             addView(navigation())
         }
         val inset = dp(10)
-        root.foreground.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+        root.foreground.addView(dock, 0, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             setMargins(inset, 0, inset, inset)
         })
         root.glassSurface(dock)
@@ -1898,14 +1953,15 @@ class MainActivity : Activity() {
     private fun attachGlassHeader(chrome: LinearLayout, header: View, scroller: View?) {
         val top = scroller?.paddingTop ?: 0
         chrome.isClickable = true
-        root.foreground.addView(chrome, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        if (chrome.parent == null) root.foreground.addView(chrome, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        else chrome.requestLayout()
         root.headerSurface(header)
         if (scroller is android.view.ViewGroup) scroller.clipToPadding = false
-        chrome.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        headerLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (scroller != null && scroller.paddingTop != top + chrome.height) {
                 scroller.setPadding(scroller.paddingLeft, top + chrome.height, scroller.paddingRight, scroller.paddingBottom)
             }
-        }
+        }.also(chrome::addOnLayoutChangeListener)
     }
 
     private fun wideMusicShell() = !drivingLayout && layout != OrbitInterface.MOBILE && mode == "music" &&
@@ -5015,7 +5071,7 @@ class MainActivity : Activity() {
                         image.visibility = View.GONE
                         fallback.visibility = View.VISIBLE
                     }
-                })
+                }.clearOnDetach())
         }
         val facts = listOfNotNull(item.year?.toString(), details?.rating, details?.runtime?.let { "$it min" },
             details?.genres?.take(3)?.joinToString(" · ")?.takeIf(String::isNotBlank)).joinToString(" · ")
@@ -5268,9 +5324,11 @@ class MainActivity : Activity() {
         }
         activeCatalogueSearch = key
         renderCatalogueLookup(view, key)
-        if (reveal) pageScroll.post {
-            if (view.isAttachedToWindow) {
-                if (reducedMotion) pageScroll.scrollTo(0, view.top) else pageScroll.smoothScrollTo(0, view.top)
+        if (reveal) pageScroll?.run {
+            post {
+                if (view.isAttachedToWindow) {
+                    if (reducedMotion) scrollTo(0, view.top) else smoothScrollTo(0, view.top)
+                }
             }
         }
     }
@@ -6587,9 +6645,9 @@ class MainActivity : Activity() {
     private fun refreshDownloadProgress() {
         val items = downloads.all()
         if (downloadStates != items.associate { it.key to it.status }) {
-            val position = pageScroll.scrollY
+            val position = pageScroll?.scrollY ?: 0
             render()
-            pageScroll.post { pageScroll.scrollTo(0, position) }
+            pageScroll?.run { post { scrollTo(0, position) } }
         } else items.forEach { item ->
             downloadLabels[item.key]?.let { label ->
                 val summary = downloadSummary(item)
