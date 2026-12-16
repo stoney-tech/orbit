@@ -4,22 +4,29 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 
+internal interface TorBoxMediaSource {
+    val timeout: Int
+    fun source(ref: TorBoxRef, verify: Boolean, requestScope: RequestScope): CdnAddress
+    fun validateRedirect(value: String, original: CdnAddress): CdnAddress
+}
+
 internal class TorBoxTransfer(
-    private val providers: DirectProviders,
-    private val scope: RequestScope,
+    private val providers: TorBoxMediaSource,
+    private var scope: RequestScope,
     private val ref: TorBoxRef,
     verifyFile: Boolean = true,
     status: (String) -> Unit = {},
+    prepared: TorBoxTransfer? = null,
 ) {
-    private var address = run {
+    private var address: CdnAddress = prepared?.address ?: run {
         scope.playbackTrace?.stage("Resolving file · ${ref.group.path} item=${ref.download} file=${ref.file}")
         status("Resolving the TorBox file link…")
-        providers.source(ref, verify = verifyFile)
+        providers.source(ref, verifyFile, scope)
     }
-    private var previousSize: Long? = null
-    private var previousTag: String? = null
+    private var previousSize: Long? = prepared?.size
+    private var previousTag: String? = prepared?.validator
 
-    val size: Long = run {
+    val size: Long = prepared?.size ?: run {
         status("Validating the TorBox media response…")
         request(0, 511) { input, window ->
             val expected = (window.last + 1).toInt()
@@ -33,13 +40,59 @@ internal class TorBoxTransfer(
         }
     }
 
-    fun read(offset: Long, length: Int, buffer: ByteArray): Int {
-        if (offset >= size) return 0
-        val count = minOf(length.toLong(), size - offset).toInt()
-        if (count <= 0) return 0
-        return request(offset, offset + count - 1) { input, _ ->
-            if (input.readNBytes(buffer, 0, count) != count) throw IOException("Incomplete range")
-            count
+    // Each descriptor owns its mutable link, validator and retry state. Reuse the validated probe.
+    fun playbackReader(cacheBlocks: Int): TorBoxReadAhead {
+        val stream = TorBoxTransfer(providers, scope, ref, prepared = this)
+        return TorBoxReadAhead(size, scope, cacheBlocks, stream::readRange)
+    }
+
+    private var rangeLimit = TorBoxReadAhead.RANGE
+
+    private fun readRange(child: RequestScope, offset: Long, length: Int, emit: (ByteArray) -> Unit) {
+        scope = child
+        val count = minOf(rangeLimit, length)
+        val large = count > 512 * 1024
+        try {
+            request(offset, offset + count - 1, coalescing = large) { input, _ ->
+                streamChunks(input, count, emit)
+            }
+        } catch (_: LargerRangeRejected) {
+            // Only a 416 with the original size and strong ETag permits this fallback.
+            child.check()
+            rangeLimit = 512 * 1024
+            readOriginalRange(offset, emit)
+        }
+    }
+
+    private fun readOriginalRange(offset: Long, emit: (ByteArray) -> Unit) {
+        try {
+            fetch(offset, offset + rangeLimit - 1, coalescing = false) { input, _ ->
+                streamChunks(input, rangeLimit, emit)
+            }
+        } catch (failure: IOException) {
+            scope.check()
+            val problem = when (failure) {
+                is ProviderFailure -> failure
+                is Expired -> if (failure.status == 401 || failure.status == 403) {
+                    ProviderFailure("TorBox media storage denied access to the original range.", problem = ProviderProblem.ACCESS)
+                } else {
+                    ProviderFailure("The original range is unavailable in TorBox media storage.", problem = ProviderProblem.FILE)
+                }
+                else -> providerNetworkError("TorBox media storage", failure)
+            }
+            throw ProviderFailure(problem.message.orEmpty(), problem = problem.problem)
+        }
+    }
+
+    private fun streamChunks(input: InputStream, count: Int, emit: (ByteArray) -> Unit) {
+        var remaining = count
+        while (remaining > 0) {
+            scope.check()
+            val bytes = ByteArray(minOf(remaining, TorBoxReadAhead.CHUNK))
+            if (input.readNBytes(bytes, 0, bytes.size) != bytes.size) throw IOException("Incomplete TorBox range")
+            scope.check()
+            emit(bytes)
+            remaining -= bytes.size
         }
     }
 
@@ -47,25 +100,26 @@ internal class TorBoxTransfer(
         if (offset < size) request(offset, size - 1) { input, _ -> copy(input) }
     }
 
-    private class Expired : IOException()
+    private class Expired(val status: Int) : IOException()
+    private class LargerRangeRejected : IOException()
 
-    private fun <T> request(offset: Long, end: Long, read: (InputStream, ByteWindow) -> T): T {
+    private fun <T> request(offset: Long, end: Long, coalescing: Boolean = false, read: (InputStream, ByteWindow) -> T): T {
         // A failed whole download transfer resumes from its on-disk checkpoint, never from the
         // original offset in this method. Only retry an expired address before handing out a body.
         try {
-            return fetch(offset, end, read)
+            return fetch(offset, end, coalescing, read)
         } catch (_: Expired) {
             scope.check()
-            address = providers.source(ref, verify = false)
+            address = providers.source(ref, false, scope)
             try {
-                return fetch(offset, end, read)
+                return fetch(offset, end, coalescing, read)
             } catch (_: Expired) {
                 throw ProviderFailure("TorBox could not renew access to this file.")
             }
         }
     }
 
-    private fun <T> fetch(offset: Long, end: Long, read: (InputStream, ByteWindow) -> T): T {
+    private fun <T> fetch(offset: Long, end: Long, coalescing: Boolean = false, read: (InputStream, ByteWindow) -> T): T {
         var target = address
         repeat(4) {
             var redirect: CdnAddress? = null
@@ -82,11 +136,14 @@ internal class TorBoxTransfer(
                     redirect = providers.validateRedirect(connection.getHeaderField("Location").orEmpty(), target)
                     return@open null
                 }
+                if (coalescing && code == 416 && previousTag != null &&
+                    connection.getHeaderField("ETag") == previousTag &&
+                    connection.getHeaderField("Content-Range") == "bytes */$previousSize") throw LargerRangeRejected()
                 validateStatus(code)
                 val window = ByteWindow.parse(connection.getHeaderField("Content-Range"))
                 if (window == null || window.first != offset || window.last != minOf(end, window.total - 1) ||
                     (previousSize != null && previousSize != window.total)) {
-                    throw ProviderFailure("TorBox returned an invalid byte range. This file cannot be read safely.")
+                    throw ProviderFailure("TorBox returned an invalid byte range. This file cannot be read safely.", problem = ProviderProblem.INCOMPATIBLE)
                 }
                 val tag = connection.getHeaderField("ETag")?.takeIf { it.startsWith('"') && it.endsWith('"') }
                 if (previousTag != null && tag != previousTag) {
@@ -100,8 +157,8 @@ internal class TorBoxTransfer(
                     contentType.endsWith("+json") || contentType.endsWith("/xml") || contentType.endsWith("+xml")) {
                     throw ProviderFailure("TorBox returned an error document instead of a media file.")
                 }
-                val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull()
-                if (contentLength != null && contentLength != window.last - window.first + 1) {
+                val contentLength = connection.getHeaderField("Content-Length")
+                if (contentLength != null && contentLength.toLongOrNull() != window.last - window.first + 1) {
                     throw ProviderFailure("TorBox returned an incomplete byte range.")
                 }
                 previousSize = window.total
@@ -117,10 +174,11 @@ internal class TorBoxTransfer(
     private fun validateStatus(code: Int) {
         if (code == HttpURLConnection.HTTP_PARTIAL) return
         throw when (code) {
-            401, 403, 404, 410 -> Expired()
+            401, 403, 404, 410 -> Expired(code)
             429 -> ProviderFailure("TorBox rate limit reached. Try again later.", true)
             in 500..599 -> ProviderFailure("TorBox file storage is temporarily unavailable.", true)
-            200 -> ProviderFailure("This TorBox source does not support byte-range playback or downloads.")
+            200 -> ProviderFailure("This TorBox source does not support byte-range playback or downloads.", problem = ProviderProblem.INCOMPATIBLE)
+            416 -> ProviderFailure("TorBox media storage rejected the file's byte range.", problem = ProviderProblem.FILE)
             else -> ProviderFailure("TorBox could not open this file.")
         }
     }

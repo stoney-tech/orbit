@@ -187,14 +187,14 @@ internal data class ImdbTitle(val name: String, val rating: Double?)
 internal class DirectProviders(
     context: Context,
     private val scope: RequestScope,
-) {
+) : TorBoxMediaSource {
     private val settings = OrbitLibrary(context).preferences
     private val torBoxRuntime by lazy { AndroidTorBoxRuntime(context) }
     val credentials = ProviderCredentials(context)
     val localTorznab by lazy { LocalTorznab(context, scope) }
     val localDiscovery by lazy { AndroidDiscovery(localTorznab, credentials, settings, scope) }
     private val blenderDiscovery by lazy { BlenderDiscovery(context, scope) }
-    val timeout get() = settings.getInt("provider-timeout", 12).coerceIn(5, 30) * 1000
+    override val timeout get() = settings.getInt("provider-timeout", 12).coerceIn(5, 30) * 1000
 
     fun enabled(provider: Provider) = settings.getBoolean("enabled:${provider.name}", true)
     fun configured(provider: Provider) = enabled(provider) && credentials.configured(provider)
@@ -1091,16 +1091,16 @@ internal class DirectProviders(
         return id
     }
 
-    fun source(ref: TorBoxRef, verify: Boolean): CdnAddress {
+    override fun source(ref: TorBoxRef, verify: Boolean, requestScope: RequestScope): CdnAddress {
         val account = torBox()
         if (account.id != ref.account) throw ProviderFailure("This file belongs to another TorBox account.")
         if (verify && downloadFiles(ref.group, ref.download, true).none { it.ref == ref }) {
             throw ProviderFailure("This file is no longer available in your TorBox library.")
         }
         val values = mapOf(ref.group.idField to ref.download, "file_id" to ref.file)
-        return tracked(Provider.TORBOX) {
+        return tracked(Provider.TORBOX.name, Provider.TORBOX.label, requestScope) {
             val limit = timeout
-            val reply = torReply("${ref.group.path}/requestdl", account.key, values, null, null, false, scope, limit, limit)
+            val reply = torReply("${ref.group.path}/requestdl", account.key, values, null, null, false, requestScope, limit, limit)
             val value = if (reply.code in setOf(302, 303, 307, 308)) reply.location
             else torData(reply).optString("data")
             validateCdn(value.orEmpty(), account.key)
@@ -1108,7 +1108,7 @@ internal class DirectProviders(
         }
     }
 
-    fun validateRedirect(value: String, original: CdnAddress): CdnAddress {
+    override fun validateRedirect(value: String, original: CdnAddress): CdnAddress {
         val key = torBox().key
         if (original.carriesKey) throw ProviderFailure("TorBox returned an unsafe download redirect.")
         val next = runCatching { original.uri.resolve(value).toString() }.getOrNull().orEmpty()
