@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import './uploads.css';
 import {Upload,Music2,X,Check,AlertCircle,FolderOpen,RotateCcw} from 'lucide-react';
 type Pending={key:string;file:File;title:string;artist:string;album:string;albumArtist?:string;trackNumber?:number;discNumber?:number;duration:number;mime:string;status:string;progress:number;error?:string;fingerprint?:string;cover?:Blob;existingPublic?:boolean};
 const CHUNK=8*1024*1024;

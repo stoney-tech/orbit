@@ -5,7 +5,6 @@ import PersistentMusic from '../persistent-music';
 import type { Metadata, Viewport } from "next";
 import "../globals.css";
 import "../orbit.css";
-import "../uploads.css";
 import "../launcher.css";
 import "../audio-theme.css";
 import "../refinements.css";
