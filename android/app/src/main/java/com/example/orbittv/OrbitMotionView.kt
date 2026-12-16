@@ -416,52 +416,23 @@ internal class OrbitMotionView(context: Context) : View(context) {
         }
     }
 
-    private class GlassOrb {
+    internal class OrbMesh {
         private data class Vertex(val x: Float, val y: Float, val z: Float)
-        private data class Point(var x: Float = 0f, var y: Float = 0f, var z: Float = 0f)
-        private data class Face(val a: Int, val b: Int, val c: Int, var depth: Float = 0f)
+        class Point(var x: Float = 0f, var y: Float = 0f, var z: Float = 0f)
+        class Face(val a: Int, val b: Int, val c: Int, var depth: Float = 0f)
         private val t = 1.618034f
         private val vertices = arrayOf(
             Vertex(0f, 1f, t), Vertex(0f, -1f, t), Vertex(0f, 1f, -t), Vertex(0f, -1f, -t),
             Vertex(1f, t, 0f), Vertex(-1f, t, 0f), Vertex(1f, -t, 0f), Vertex(-1f, -t, 0f),
             Vertex(t, 0f, 1f), Vertex(t, 0f, -1f), Vertex(-t, 0f, 1f), Vertex(-t, 0f, -1f)
         )
-        private val points = Array(vertices.size) { Point() }
-        private val edges = mutableListOf<Pair<Int, Int>>()
-        private val faces = mutableListOf<Face>()
-        private val byDepth = compareByDescending(Face::depth)
-        private val path = Path()
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            strokeCap = Paint.Cap.ROUND
-            style = Paint.Style.STROKE
-        }
-        private val rearEdges = Path()
-        private val shoulderEdges = Path()
-        private val metalEdges = Path()
-        private val highlights = Path()
-        private val edgeReflections = Path()
-        private var glow: Shader? = null
-        private var glowTint = 0
-        private var glowSize = 0f
-        private var facetTint = 0
-        private var facetShaders = emptyArray<LinearGradient>()
-        private val facetMatrix = Matrix()
-        private val facetTransform = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
-
-        private fun facetPalette(color: Int) {
-            val tint = (color and 0xfff8f8f8.toInt()) or 0x00030303
-            if (facetShaders.isNotEmpty() && facetTint == tint) return
-            facetTint = tint
-            facetShaders = Array(5) { light ->
-                LinearGradient(0f, 0f, 1f, 0f,
-                    intArrayOf(ink(0xf0f9fb, 105 + light * 22), ink(tint, 76 + light * 15),
-                        ink(0x061013, 212), ink(tint, 95 + light * 24)),
-                    floatArrayOf(0f, .20f, .64f, 1f), Shader.TileMode.CLAMP)
-            }
-        }
+        val points = Array(vertices.size) { Point() }
+        val edges: Array<Pair<Int, Int>>
+        val faces: Array<Face>
 
         init {
+            val edgeList = mutableListOf<Pair<Int, Int>>()
+            val faceList = mutableListOf<Face>()
             val link = Array(vertices.size) { BooleanArray(vertices.size) }
             for (a in vertices.indices) {
                 for (b in a + 1 until vertices.size) {
@@ -470,22 +441,20 @@ internal class OrbitMotionView(context: Context) : View(context) {
                     val dz = vertices[a].z - vertices[b].z
                     if (abs(dx * dx + dy * dy + dz * dz - 4f) < .02f) {
                         link[a][b] = true
-                        edges.add(a to b)
+                        edgeList.add(a to b)
                     }
                 }
             }
+            edges = edgeList.toTypedArray()
             for ((a, b) in edges) {
                 for (c in b + 1 until vertices.size) {
-                    if (link[a][c] && link[b][c]) faces.add(Face(a, b, c))
+                    if (link[a][c] && link[b][c]) faceList.add(Face(a, b, c))
                 }
             }
+            faces = faceList.toTypedArray()
         }
 
-        fun draw(canvas: Canvas, width: Float, height: Float, color: Int, seconds: Double) {
-            val size = minOf(width, height)
-            if (size <= 0) return
-            val cx = width / 2f
-            val cy = height / 2f - size * .045f + sin(seconds * PI / 3).toFloat() * size * .012f
+        fun project(size: Float, cx: Float, cy: Float, seconds: Double) {
             val turn = -.54 + seconds * PI / 12
             val c = cos(turn).toFloat()
             val s = sin(turn).toFloat()
@@ -502,6 +471,62 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 projected.x = cx + (xTurn * .987f + vertical * .159f) * scale
                 projected.y = cy + (-xTurn * .159f + vertical * .987f) * scale
             }
+            // The 20 faces usually stay nearly sorted. Insert in place and keep the
+            // previous order on ties, just like the original stable descending sort.
+            for (i in faces.indices) {
+                val face = faces[i]
+                face.depth = (points[face.a].z + points[face.b].z + points[face.c].z) / 3
+                var j = i
+                while (j > 0 && face.depth.compareTo(faces[j - 1].depth) > 0) {
+                    faces[j] = faces[j - 1]
+                    j--
+                }
+                faces[j] = face
+            }
+        }
+    }
+
+    private class GlassOrb {
+        private val mesh = OrbMesh()
+        private val points = mesh.points
+        private val path = Path()
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = Paint.Cap.ROUND
+            style = Paint.Style.STROKE
+        }
+        private val rearEdges = Path()
+        private val shoulderEdges = Path()
+        private val metalEdges = Path()
+        private val highlights = Path()
+        private val edgeReflections = Path()
+        private var glow: Shader? = null
+        private var glowTint = 0
+        private var glowSize = 0f
+        private var facetTint = 0
+        private val facetShaders = arrayOfNulls<LinearGradient>(5)
+        private val facetStops = floatArrayOf(0f, .20f, .64f, 1f)
+        private val facetMatrix = Matrix()
+        private val facetTransform = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+
+        private fun facetPalette(color: Int) {
+            val tint = (color and 0xfff8f8f8.toInt()) or 0x00030303
+            if (facetTint == tint) return
+            facetTint = tint
+            for (light in facetShaders.indices) {
+                facetShaders[light] = LinearGradient(0f, 0f, 1f, 0f,
+                    intArrayOf(ink(0xf0f9fb, 105 + light * 22), ink(tint, 76 + light * 15),
+                        ink(0x061013, 212), ink(tint, 95 + light * 24)),
+                    facetStops, Shader.TileMode.CLAMP)
+            }
+        }
+
+        fun draw(canvas: Canvas, width: Float, height: Float, color: Int, seconds: Double) {
+            val size = minOf(width, height)
+            if (size <= 0) return
+            val cx = width / 2f
+            val cy = height / 2f - size * .045f + sin(seconds * PI / 3).toFloat() * size * .012f
+            mesh.project(size, cx, cy, seconds)
             if (glowSize != size || glowTint != color) {
                 glow = RadialGradient(0f, 0f, size * .34f,
                     intArrayOf(ink(color, 115), ink(color, 48), ink(color, 0)), null, Shader.TileMode.CLAMP)
@@ -516,9 +541,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
             fill.shader = null
             canvas.restore()
             facetPalette(color)
-            for (face in faces) face.depth = (points[face.a].z + points[face.b].z + points[face.c].z) / 3
-            faces.sortWith(byDepth)
-            for (face in faces) {
+            for (face in mesh.faces) {
                 val a = points[face.a]
                 val b = points[face.b]
                 val cPoint = points[face.c]
@@ -531,7 +554,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 canvas.drawPath(path, fill)
                 if (face.depth <= .25f && (abs(b.x - a.x) + abs(cPoint.y - a.y) > .3f)) {
                     val light = ((cy - (a.y + b.y + cPoint.y) / 3) / size + .48f).coerceIn(0f, .99f)
-                    val shader = facetShaders[(light * facetShaders.size).toInt()]
+                    val shader = checkNotNull(facetShaders[(light * facetShaders.size).toInt()])
                     val dx = (b.x + cPoint.x) / 2 - a.x
                     val dy = (b.y + cPoint.y) / 2 - a.y
                     if (dx * dx + dy * dy < 1f) continue
@@ -558,7 +581,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
             metalEdges.rewind()
             highlights.rewind()
             edgeReflections.rewind()
-            for ((first, second) in edges) {
+            for ((first, second) in mesh.edges) {
                 val a = points[first]
                 val b = points[second]
                 val depth = (a.z + b.z) * .5f
@@ -590,7 +613,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
             canvas.drawPath(edgeReflections, edge)
         }
 
-        private fun addEdge(path: Path, a: Point, b: Point, yOffset: Float = 0f) {
+        private fun addEdge(path: Path, a: OrbMesh.Point, b: OrbMesh.Point, yOffset: Float = 0f) {
             path.moveTo(a.x, a.y + yOffset)
             path.lineTo(b.x, b.y + yOffset)
         }
