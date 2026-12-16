@@ -4,7 +4,7 @@
  --music-text:var(--orbit-text,#f1f3f5);
  --music-muted:var(--orbit-muted,#b1bdc7);
  --music-border:var(--orbit-border,color-mix(in srgb,var(--music-muted) 23%,transparent));
- --music-accent:var(--orbit-live-accent,var(--orbit-accent,var(--accent,#92b0ff)));
+ --music-accent:var(--orbit-live-accent,var(--orbit-accent,var(--accent,#65e7c5)));
  --music-focus:color-mix(in srgb,var(--music-accent) 64%,var(--music-text));
  --music-content-gutter:clamp(24px,3.3vw,56px);
  --music-footer-height:0px;
@@ -34,9 +34,12 @@
 }
 .orbit-theme .orbit-music-shell :is(.music-mobile-nav button,.music-sidebar-sections button,.music-sidebar-utilities button,
  .music-shortcuts button,.music-track-actions .icon-button):hover {background:color-mix(in srgb,var(--music-text) 7%,transparent);}
-.orbit-theme .orbit-music-shell :is(.music-sidebar-sections,.music-library-tabs) button[aria-current="page"] {
- background:color-mix(in srgb,var(--music-accent) 18%,transparent);
+.orbit-theme .orbit-music-shell .music-sidebar-sections button[aria-current="page"] {
+ background:color-mix(in srgb,var(--music-accent) 84%,#f4fffb);
+ color:#0a1210;
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 50%,transparent),0 0 16px color-mix(in srgb,var(--music-accent) 36%,transparent);
 }
+.music-sidebar-sections button[aria-current="page"]::before {background:transparent;}
 .music-sidebar {
  position:sticky;
  top:0;
@@ -46,8 +49,11 @@
  height:calc(100dvh - var(--music-footer-height));
  padding:18px clamp(12px,1.75vw,25px) 22px;
  overflow:auto;
- background:color-mix(in srgb,var(--music-surface) 32%,var(--music-background));
- border-inline-end:1px solid var(--music-border);
+ background:color-mix(in srgb,var(--liquid-panel,var(--music-surface)) 42%,transparent);
+ border-inline-end:1px solid color-mix(in srgb,#fff 16%,transparent);
+ box-shadow:inset -1px 0 0 color-mix(in srgb,#fff 10%,transparent),inset 1px 0 0 color-mix(in srgb,#fff 8%,transparent);
+ backdrop-filter:blur(var(--liquid-blur,28px)) saturate(var(--liquid-saturation,140%));
+ -webkit-backdrop-filter:blur(var(--liquid-blur,28px)) saturate(var(--liquid-saturation,140%));
  scrollbar-width:thin;
 }
 .music-identity {
@@ -74,9 +80,13 @@
 .music-mode-switch {
  display:grid;
  grid-template-columns:repeat(2,minmax(0,1fr));
- border:1px solid var(--music-border);
+ border:1px solid color-mix(in srgb,#fff 22%,transparent);
  border-radius:999px;
  padding:2px;
+ background:color-mix(in srgb,var(--liquid-panel,var(--music-surface)) 38%,transparent);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 28%,transparent);
+ backdrop-filter:blur(18px) saturate(150%);
+ -webkit-backdrop-filter:blur(18px) saturate(150%);
 }
 .music-mode-switch :is(a,button) {
  justify-content:center;
@@ -93,7 +103,8 @@
 .orbit-theme .orbit-music-shell :is(.music-mode-switch [aria-current],.music-accent-action) {
  background:color-mix(in srgb,var(--music-accent) 83%,#f5f7fa);
  border:1px solid color-mix(in srgb,var(--music-accent) 60%,white);
- color:#0a1013;
+ color:#0a1210;
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 62%,transparent),0 0 18px color-mix(in srgb,var(--music-accent) 46%,transparent);
 }
 .music-sidebar-sections,.music-sidebar-utilities {display:grid;gap:3px;}
 .music-sidebar-utilities {margin-top:auto;padding-block:12px 4px;border-top:1px solid var(--music-border);}
@@ -110,8 +121,9 @@
  color:var(--music-text);
 }
 .music-sidebar button[aria-current="page"]:not(.music-mode-switch button) {
- background:color-mix(in srgb,var(--music-accent) 15%,transparent);
- color:var(--music-text);
+ background:color-mix(in srgb,var(--music-accent) 84%,#f4fffb);
+ color:#0a1210;
+ border-radius:12px;
 }
 .music-sidebar-sections button[aria-current="page"]::before {
  position:absolute; inset:8px auto 8px 0; width:3px; border-radius:3px;
@@ -145,9 +157,12 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
  align-items:center;
  gap:12px;
  color:var(--music-muted);
- border:1px solid var(--music-border);
+ border:1px solid color-mix(in srgb,#fff 20%,transparent);
  border-radius:999px;
- background:color-mix(in srgb,var(--music-surface) 62%,transparent);
+ background:color-mix(in srgb,var(--liquid-panel,var(--music-surface)) 40%,transparent);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 24%,transparent);
+ backdrop-filter:blur(16px) saturate(140%);
+ -webkit-backdrop-filter:blur(16px) saturate(140%);
  text-align:left;
 }
 .music-library-search input[type=search] {
@@ -240,8 +255,11 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
  font-weight:650;
 }
 .orbit-theme .orbit-music-shell .music-hero-actions .music-quiet-action {
- background:color-mix(in srgb,var(--music-surface) 55%,transparent);
- border:1px solid var(--music-border);
+ background:color-mix(in srgb,var(--liquid-panel,var(--music-surface)) 40%,transparent);
+ border:1px solid color-mix(in srgb,#fff 22%,transparent);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 28%,transparent);
+ backdrop-filter:blur(16px) saturate(140%);
+ -webkit-backdrop-filter:blur(16px) saturate(140%);
 }
 .music-shortcuts {display:none;}
 .music-home-section {min-width:0;}
@@ -306,9 +324,9 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
 .music-library-title h1 {font-size:clamp(1.8rem,3.4vw,3.65rem);}
 .music-library-title p {margin:8px 0 0;}
 .music-back-action {justify-self:start;padding-inline:2px;color:var(--music-muted);}
-.music-library-tabs {display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--music-border);}
-.music-library-tabs button {min-height:44px;border-radius:999px;padding-inline:14px;color:var(--music-muted);}
-.music-library-tabs button[aria-current="page"] {background:color-mix(in srgb,var(--music-accent) 18%,transparent);color:var(--music-focus);}
+.music-library-tabs {display:flex;align-items:center;gap:2px;flex-wrap:nowrap;width:min(100%,520px);padding:3px;border:1px solid color-mix(in srgb,#fff 18%,transparent);border-radius:999px;background:color-mix(in srgb,var(--liquid-panel,var(--music-surface)) 40%,transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 24%,transparent);backdrop-filter:blur(16px) saturate(140%);}
+.music-library-tabs button {flex:1;min-height:44px;border-radius:999px;padding-inline:10px;color:var(--music-muted);background:transparent;}
+.orbit-theme .orbit-music-shell .music-library-tabs button[aria-current="page"] {background:color-mix(in srgb,var(--music-accent) 84%,#f5f7fa);color:#0a1210;box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 55%,transparent),0 0 14px color-mix(in srgb,var(--music-accent) 42%,transparent);}
 .music-library-tools,.music-library-utilities {display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
 .music-library-tools select {
  max-width:100%;
@@ -348,23 +366,25 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
 .music-track-actions {display:flex;align-items:center;justify-content:flex-end;min-width:0;position:relative;}
 .music-track-actions .icon-button {flex:none;min-width:44px;min-height:44px;padding:0;}
 .music-heart[aria-pressed=true] {color:var(--music-focus);}
-.music-playback-region {position:fixed;z-index:30;inset:auto 0 0;}
+.music-playback-region {position:fixed;z-index:30;left:0;right:0;bottom:0;width:100%;max-width:100%;}
 .orbit-theme .orbit-music-shell .music-playback-region .player-bar {
  position:relative;
  inset:auto;
  width:100%;
  margin:0;
  border-radius:0;
- box-shadow:none;
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 26%,transparent);
  display:grid;
  grid-template-columns:minmax(0,1fr) minmax(220px,1.4fr) minmax(0,.85fr);
  height:var(--music-footer-height);
  gap:clamp(12px,2vw,30px);
  padding:8px clamp(14px,2.4vw,32px);
  color:var(--music-text);
- background:color-mix(in srgb,var(--music-surface) 64%,var(--music-background));
+ background:color-mix(in srgb,var(--liquid-panel,var(--music-surface)) 36%,transparent);
  border:0;
- border-top:1px solid var(--music-border);
+ border-top:1px solid color-mix(in srgb,#fff 18%,transparent);
+ backdrop-filter:blur(var(--liquid-blur,28px)) saturate(150%);
+ -webkit-backdrop-filter:blur(var(--liquid-blur,28px)) saturate(150%);
 }
 .orbit-theme .orbit-music-shell :is(.mini-title strong,.mini-title span) {position:static;}
 .orbit-theme .orbit-music-shell .mini-title strong {font-size:clamp(.94rem,1.3vw,1.2rem);color:var(--music-text);}
@@ -462,7 +482,10 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
  .music-hero-actions {gap:8px;margin-top:13px;flex-wrap:nowrap;}
  .music-hero-actions :is(.music-accent-action,.music-quiet-action) {flex:1;min-height:45px;padding-inline:6px;font-size:.93rem;}
  .orbit-theme .orbit-music-shell .music-hero-actions .music-quiet-action {
-  border-color:transparent;background:transparent;box-shadow:none;font-weight:520;
+  border-color:color-mix(in srgb,#fff 22%,transparent);
+  background:color-mix(in srgb,var(--liquid-panel,var(--music-surface)) 40%,transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 26%,transparent);
+  font-weight:560;
  }
  .music-shortcuts {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;}
  .music-shortcuts button {display:grid;justify-items:center;align-content:center;gap:6px;min-height:54px;font-size:.78rem;color:var(--music-muted);}
@@ -485,8 +508,12 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
   display:flex;
   height:60px;
   gap:4px;
+  margin:0 10px 6px;
+  width:auto;
+  border:1px solid color-mix(in srgb,#fff 20%,transparent);
+  border-radius:18px;
   padding:4px 12px;
-  box-shadow:none;
+  box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 28%,transparent);
  }
  .orbit-music-shell .player-bar .desktop-transport,.orbit-music-shell .player-extras {display:none;}
  .orbit-music-shell .player-bar .mini-track .art {height:43px;width:43px;border-radius:7px;}
@@ -498,11 +525,21 @@ html:not([data-liquid="light"]) .orbit-theme .app-shell.orbit-music-shell {
   grid-template-columns:repeat(3,minmax(0,1fr));
   min-height:calc(65px + env(safe-area-inset-bottom,0px));
   padding:4px max(12px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));
-  border-top:1px solid var(--music-border);
-  background:var(--music-surface);
+  margin:0 10px calc(8px + env(safe-area-inset-bottom,0px));
+  border:1px solid color-mix(in srgb,#fff 22%,transparent);
+  border-radius:999px;
+  background:color-mix(in srgb,var(--liquid-background,#0e1614) 46%,transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 28%,transparent),0 10px 28px #0006;
+  backdrop-filter:blur(22px) saturate(150%);
+  -webkit-backdrop-filter:blur(22px) saturate(150%);
  }
  .music-mobile-nav button {display:grid;justify-items:center;align-content:center;gap:4px;min-height:48px;font-size:.79rem;color:var(--music-muted);}
- .music-mobile-nav button[aria-current="page"] {color:var(--music-accent);}
+ .orbit-theme .orbit-music-shell .music-mobile-nav button[aria-current="page"] {
+  color:#0a1210;
+  background:color-mix(in srgb,var(--music-accent) 86%,#f5f7fa);
+  border-radius:999px;
+  box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 55%,transparent),0 0 14px color-mix(in srgb,var(--music-accent) 45%,transparent);
+ }
 }
 @media(max-width:350px){.music-topbar .music-identity{letter-spacing:.04em}.music-topbar .music-identity .desktop-orb-logo.compact{width:28px;height:28px}}
 @media(pointer:coarse){.music-track-actions button.icon-button{min-width:44px}}
@@ -580,6 +617,19 @@ html[data-orbit-interface=tv] .orbit-music-shell :is(button,a,input,select):focu
 }
 .orbit-theme .orbit-music-shell .music-player-actions button+button {border-inline-start:1px solid var(--music-border);border-radius:0;}
 .orbit-theme .orbit-music-shell .music-player-actions button[aria-pressed=true] {color:var(--music-focus);}
+.orbit-music-shell .now-content .large-transport {
+ width:min(100%,440px);
+ margin-inline:auto;
+ padding:8px 18px;
+ border:1px solid color-mix(in srgb,#fff 22%,transparent);
+ border-radius:999px;
+ background:color-mix(in srgb,var(--liquid-panel,var(--music-surface)) 34%,transparent);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 30%,transparent);
+ backdrop-filter:blur(18px) saturate(150%);
+}
+.orbit-theme .orbit-music-shell .large-transport .play-main {
+ box-shadow:0 0 18px color-mix(in srgb,var(--music-accent) 72%,transparent),inset 0 1px 0 color-mix(in srgb,#fff 60%,transparent);
+}
 @media(max-width:760px) {
  .music-cover-row {scrollbar-width:none;}
  .orbit-theme .orbit-music-shell .now-playing {scrollbar-width:none;padding-top:max(14px,env(safe-area-inset-top,0px));}

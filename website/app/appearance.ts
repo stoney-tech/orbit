@@ -6,7 +6,7 @@ export type Appearance={background:typeof backgrounds[number];color:string;glow:
  backgroundSpeed:number;backgroundQuality:BackgroundQuality};
 export const appearanceKey='orbit-appearance-v1';
 export const appearanceChangeEvent='orbit-appearance-change';
-export const defaultAppearance:Appearance={background:'orbit',color:'#92b0ff',glow:65,motion:true,audioReactive:false,
+export const defaultAppearance:Appearance={background:'orbit',color:'#65e7c5',glow:65,motion:true,audioReactive:false,
  backgroundSpeed:1,backgroundQuality:'enhanced'};
 export function validateAppearance(input:unknown):Appearance{
  const value=(input&&typeof input==='object'?input:{}) as Partial<Appearance>;
