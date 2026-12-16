@@ -170,7 +170,8 @@ def torbox_candidates(request, cache):
 
 
 STANDALONE_AUDIO = re.compile(r'(?:atmos|(?:[1-9]|1[0-6])ch)')
-AUDIO_LABEL = r'(?:dts hd ma (?:[12] 0|[2567] 1)|' + STANDALONE_AUDIO.pattern + ')'
+DTS_HD_MA = re.compile(r'\bdts hd ma (?:[12] 0|[2567] 1)\b')
+AUDIO_LABEL = '(?:' + DTS_HD_MA.pattern + '|' + STANDALONE_AUDIO.pattern + ')'
 MOVIE_TAG = re.compile(r'(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)|' + AUDIO_LABEL + r'|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)(?= |$)')
 # VI can be a language tag, except at the start of the suffix or after Pt.
 TECHNICAL_TOKENS = re.compile(r'\b(?:' + MOVIE_TAG.pattern + r'|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )(?<!\bpt )vi)\b')
@@ -196,7 +197,7 @@ def playback_file_filter(request, season, episode):
         tag = MOVIE_TAG.match(suffix)
         if not tag:
             return False
-        if STANDALONE_AUDIO.fullmatch(tag.group()):
+        if STANDALONE_AUDIO.fullmatch(tag.group()) or (not episode and DTS_HD_MA.search(suffix)):
             # A label can also start a longer title. Only allow metadata or a manual choice.
             return not episode and (review or all(re.fullmatch(r'(?:18|19|20)\d\d', token)
                                                   for token in TECHNICAL_TOKENS.sub(' ', suffix).split()))

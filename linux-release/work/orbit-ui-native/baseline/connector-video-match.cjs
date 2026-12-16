@@ -28,7 +28,8 @@ function integerInRange(value, min, max) {
 const words = (name) => name.replace(/['’]/g, '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
 const yearMarker = /^(?:18[7-9]\d|19\d{2}|20\d{2}|2100)$/;
 const standaloneAudio = /^(?:atmos|(?:[1-9]|1[0-6])ch)$/;
-const audioLabel = '(?:dts hd ma (?:[12] 0|[2567] 1)|' + standaloneAudio.source.slice(1,-1) + ')';
+const dtsHdMa = /\bdts hd ma (?:[12] 0|[2567] 1)\b/;
+const audioLabel = '(?:' + dtsHdMa.source + '|' + standaloneAudio.source.slice(1,-1) + ')';
 const movieTag = new RegExp('(?:' +
     /\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|(?:aac|ddp?|eac3|ac3|dts|truehd|atmos|flac|opus) ?(?:2 ?[01]|[57] ?1)/.source +
     '|' + audioLabel + '|dts|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)');
@@ -91,7 +92,7 @@ function movieMatch(name, targets, year, review = false) {
             continue;
         const suffix = normalized.slice(match.index);
         // A label can also start a longer title. Only allow metadata or a manual choice.
-        if (standaloneAudio.test(match[0]) && !review &&
+        if (!review && (standaloneAudio.test(match[0]) || dtsHdMa.test(suffix)) &&
             suffix.replace(technicalTokens, ' ').trim().split(/ +/).some(t => t && !yearMarker.test(t))) return 0;
         if (supplementalVideo.test(suffix) || (yearMarker.test(match[0]) && sequelMarker.test(suffix)) || episodeMarker.test(suffix) ||
             seasonMarker.test(suffix) || multiEpisodeMarker.test(suffix))
