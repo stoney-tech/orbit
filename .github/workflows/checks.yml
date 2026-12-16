@@ -61,3 +61,5 @@ jobs:
       - name: Test Fire TV and mobile variants
         run: ./gradlew --no-daemon -PorbitWebsite="$GITHUB_WORKSPACE/shared-app-inputs" :app:testFireTvDebugUnitTest :app:testMobileDebugUnitTest
         working-directory: fire-tv
+      - name: Check native visualizer allocation and shadow budgets
+        run: python3 scripts/ambient/run.py --budgets-only

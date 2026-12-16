@@ -11,6 +11,10 @@ python3 scripts/ambient/run.py --cost --baseline abb134f
 python3 scripts/ambient/run.py --cost
 ```
 
+CI runs `python3 scripts/ambient/run.py --budgets-only` through the Android, Fire TV and mobile debug unit tasks in disposable copies. This mode leaves app sources intact. It uses a 320 × 180 software Canvas and allows 2 JVM bytes/frame for Falling Lines, inline scope and changing inline accents, measured separately after 180 warm-up frames (median of five 30-frame batches). A counting Paint checks one shadow set and one clear on each of 30 software-glow frames. No CPU time limit is enforced.
+
+The normal `--cost` run includes the guards on Android and Fire TV. Historical `--cost --baseline` runs remain measurement-only. To exercise the guards against the pre-optimization source, use `--budgets-only --baseline abb134f`. Expect the first platform to exit unsuccessfully.
+
 An optional `--sdk-jar PATH` reuses the exact pinned Robolectric SDK after SHA-256 verification. No test-only accessors ship. The script exposes the private ambient and orb draw methods only in temporary copies.
 
 ## Reading the results

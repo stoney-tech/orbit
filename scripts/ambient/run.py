@@ -29,7 +29,7 @@ def prepare(app, tv):
     (app / 'src/test/java' / package / 'AmbientHarness.kt').write_text(test)
 
 
-def run(folder, platform, baseline, cost):
+def run(folder, platform, baseline, cost, budgets_only=False):
     project = folder / platform
     if baseline:
         archive = subprocess.check_output(['git','archive',baseline,platform], cwd=root)
@@ -38,6 +38,30 @@ def run(folder, platform, baseline, cost):
     else:
         shutil.copytree(root / platform, project, ignore=shutil.ignore_patterns('build','.gradle','.kotlin'))
     tv = platform == 'fire-tv'
+    tests = []
+    if budgets_only or (cost and not baseline):
+        shutil.copy(here / 'RenderBudgetTest.kt', project / 'app/src/test/java' / package)
+        tests += ['--tests', '*.RenderBudgetTest']
+    if not budgets_only:
+        tests += prepare_harnesses(project, tv, cost)
+    with (project / 'app/build.gradle.kts').open('a') as build:
+        build.write("""
+dependencies { testImplementation("org.robolectric:robolectric:4.16.1") }
+tasks.withType<Test>().configureEach {
+    systemProperty("ambient.check", System.getenv("AMBIENT_CHECK"))
+    systemProperty("robolectric.dependency.dir", System.getenv("AMBIENT_SDK"))
+    systemProperty("robolectric.offline", "true")
+    testLogging { showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
+""")
+    tasks = ['testFireTvDebugUnitTest'] if tv else ['testDebugUnitTest']
+    if tv and budgets_only:
+        tasks.append('testMobileDebugUnitTest')
+    subprocess.run(['./gradlew','--continue','--no-configuration-cache',f'-PorbitWebsite={root}/shared-app-inputs',
+                    *[arg for task in tasks for arg in (f':app:{task}', *tests)]], cwd=project, check=True)
+
+
+def prepare_harnesses(project, tv, cost):
     prepare(project / 'app', tv)
     tests = ['--tests', '*.AmbientHarness']
     if (project / 'app/src/main/java' / package / 'OrbitScopeVisual.kt').exists():
@@ -54,25 +78,15 @@ def run(folder, platform, baseline, cost):
         (project / 'app/src/test/java' / package / 'CostHarness.kt').write_text(
             template.replace('        // TV_COST', extra))
         tests += ['--tests', '*.CostHarness']
-    with (project / 'app/build.gradle.kts').open('a') as build:
-        build.write("""
-dependencies { testImplementation("org.robolectric:robolectric:4.16.1") }
-tasks.withType<Test>().configureEach {
-    systemProperty("ambient.check", System.getenv("AMBIENT_CHECK"))
-    systemProperty("robolectric.dependency.dir", System.getenv("AMBIENT_SDK"))
-    systemProperty("robolectric.offline", "true")
-    testLogging { showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
-}
-""")
-    task = 'testFireTvDebugUnitTest' if tv else 'testDebugUnitTest'
-    subprocess.run(['./gradlew','--no-configuration-cache',f'-PorbitWebsite={root}/shared-app-inputs',
-                    f':app:{task}', *tests], cwd=project, check=True)
+    return tests
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline', help='Git revision to measure without regression assertions')
-    parser.add_argument('--cost', action='store_true', help='Measure native Skia draws and analysis on the host JVM')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--budgets-only', action='store_true', help='Run render allocation and shadow guards on all variants')
+    mode.add_argument('--cost', action='store_true', help='Measure native Skia draws and analysis on the host JVM')
     parser.add_argument('--sdk-jar', type=Path, help='Reuse a cached copy of the same pinned Robolectric jar')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
@@ -91,4 +105,4 @@ if __name__ == '__main__':
                 raise RuntimeError('Unexpected Robolectric SDK checksum')
         for name in ['android','fire-tv']:
             print(name, flush=True)
-            run(folder, name, args.baseline, args.cost)
+            run(folder, name, args.baseline, args.cost, args.budgets_only)
