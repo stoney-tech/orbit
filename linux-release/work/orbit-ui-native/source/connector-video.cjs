@@ -779,7 +779,11 @@ function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,bo
       let source;
       if (typeof job.source==='string') {
         if (!reference || job.lookup!==undefined) throw new RelayFailure('source');
-        source=trustedCdn(job.source,claimToken);
+        // ORB-QA-074: without local credentials we still rely on the website
+        // to revalidate supplied links. Its claim-time contract remains open.
+        source=claimToken
+          ? await resolveOwnedFile(reference,claimToken,fetchImpl,signal)
+          : trustedCdn(job.source,claimToken);
       } else if (reference) {
         if (job.lookup!==undefined) throw new RelayFailure('source');
         source=await resolveOwnedFile(reference,claimToken,fetchImpl,signal);
@@ -790,7 +794,7 @@ function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,bo
       if (!source) throw new RelayFailure('source');
       // Reserve one hop for the signing response when resolving an owned file.
       input=await openInput(source,fetchImpl,signal,{bodyTimeoutMs,onStall:()=>stalled.abort(),
-        token:claimToken,redirectBudget:maxRedirects-(typeof job.source==='string'?0:1)});
+        token:claimToken,redirectBudget:maxRedirects-(typeof job.source==='string'&&!claimToken?0:1)});
       const {duration,demuxer,skipSegments}=await probeMedia(ffprobe,input.url,signal);
       if (input.failure) throw new RelayFailure(input.failure);
       stage='conversion';
