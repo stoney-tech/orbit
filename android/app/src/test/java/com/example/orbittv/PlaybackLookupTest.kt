@@ -5,6 +5,42 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaybackLookupTest {
+    @Test fun movieSizeIsSecondaryOnlyAndUniquenessNeedsACompleteScope() {
+        val target = VideoIdentity("Fresh Movie", 2026)
+        val threshold = 100L * 1024 * 1024
+        val small = PlaybackCandidate(MediaEntry("small", "Fresh Movie", false), PlayMatch.POSSIBLE,
+            false, bytes = threshold - 1)
+        val large = small.copy(entry = MediaEntry("large", "Fresh Movie", false), bytes = threshold)
+        assertEquals(PlayMatch.POSSIBLE, scopedFiles(target, listOf(small), emptySet(), false).single().match)
+        assertEquals(PlayMatch.VERIFIED, scopedFiles(target, listOf(large), emptySet(), false).single().match)
+        assertEquals("large", scopedFiles(target, listOf(small, large), emptySet()).single().entry.uri)
+        assertEquals(PlayMatch.POSSIBLE, scopedFiles(target, listOf(large), setOf(2002)).single().match)
+        val file = requireNotNull(fileIdentity("Fresh.Movie.2002.mp4", "Fresh Movie (2026)"))
+        assertEquals(2002, file.year)
+        assertNull(target.match.playMatch(file))
+    }
+
+    @Test fun yearlessFilesAreResolvedAcrossTheScopeBeforeQualityRanking() {
+        val target = VideoIdentity("Fresh Movie", 2024)
+        fun candidate(name: String, wanted: VideoIdentity = target): PlaybackCandidate {
+            val match = requireNotNull(wanted.match.playMatch(requireNotNull(fileIdentity(name))))
+            return PlaybackCandidate(MediaEntry(name, name, false, originalName = name), match, true)
+        }
+        val plain = candidate("Fresh.Movie.mp4")
+        val dated = candidate("Fresh.Movie.Group.2024.mp4")
+        assertEquals(PlayMatch.VERIFIED, scopedFiles(target, listOf(plain), emptySet()).single().match)
+        assertEquals(listOf(dated), scopedFiles(target, listOf(plain, dated), setOf(1984, 2024)))
+        assertEquals(PlayMatch.POSSIBLE, scopedFiles(target, listOf(plain), setOf(1984)).single().match)
+        val unknown = target.copy(year = null)
+        val remakes = listOf(1984, 2024).map { candidate("Fresh.Movie.$it.mp4", unknown) }
+        assertEquals(remakes, scopedFiles(unknown, remakes, emptySet()))
+        val show = VideoIdentity("Orbit", 2024, 1, 2)
+        val episode = candidate("Orbit.S01E02.mkv", show)
+        assertEquals(PlayMatch.VERIFIED, scopedFiles(show, listOf(episode), emptySet()).single().match)
+        for (bad in listOf("Fresh.Movies.2024", "Fresh.Movie.2.2024", "Fresh.Movie.Group.2023", "Fresh.Movie.1080p.2023"))
+            assertNull(fileIdentity("$bad.mp4")?.let(target.match::playMatch))
+    }
+
     @Test fun missingDiscoveryCredentialsExplainACompletedLibraryMiss() {
         val checked = listOf(ProviderSearchMethod.TORBOX, ProviderSearchMethod.TORBOX_API, ProviderSearchMethod.LOCAL)
         val external = listOf(SearchStep(ProviderSearchMethod.TORZNAB, SearchAvailability.DISABLED),
@@ -44,7 +80,11 @@ class PlaybackLookupTest {
         val found = requireNotNull(fileIdentity("Orbit.Archive.1080p.mp4", "Orbit Archive (2026)"))
         assertEquals(PlayMatch.VERIFIED, target.playMatch(found))
         assertEquals(PlayMatch.POSSIBLE, target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.1080p.mp4"))))
-        assertNull(target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.2002.1080p.mp4", "Orbit Archive (2026)"))))
+        val earlier = requireNotNull(fileIdentity("Orbit.Archive.2002.1080p.mp4", "Orbit Archive (2026)"))
+        assertEquals(2002, earlier.year)
+        assertNull(target.playMatch(earlier))
+        assertEquals(PlayMatch.VERIFIED, target.copy(year = 2002).playMatch(earlier))
+        assertNull(target.playMatch(requireNotNull(fileIdentity("Orbit.Archive.2002.1080p.mp4"))))
     }
 
     @Test fun episodeFileVariantsIncludeSeasonPacksAndRejectAdjacentEpisodes() {

@@ -3,7 +3,7 @@ const path=require('node:path');
 const fs=require('node:fs');
 const {randomUUID}=require('node:crypto');
 const {createQualitySession}=require('./source-quality.cjs');
-module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,watchInterval=3000,torbox,orion,customSource,resolveOwned,quality}){
+module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,watchInterval=3000,torbox,orion,customSource,resolveOwned,quality,pickFile}){
  let current=null,prepared=null,warming=null,starting=null,closing=false;
  const workers=new Set(),stopping=new WeakSet();
  function startWorker(args,options={}){
@@ -59,7 +59,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
  function ownedRelease(request,signal){
   const {title,originalTitle,season,episode,torboxToken}=request;
   const year=Number(request.year);
-  const lookup={title,...(originalTitle?{originalTitle}:{}),...(Number.isInteger(year)&&year>=1870&&year<=2100?{year}:{}),
+  const lookup={title,...(request.multipleYears?{multipleYears:true}:{}),...(request.imdbId?{imdbId:request.imdbId}:{}),...(originalTitle?{originalTitle}:{}),...(Number.isInteger(year)&&year>=1870&&year<=2100?{year}:{}),
    ...(episode?{season,episode}:{})};
   return resolveOwned(lookup,torboxToken,AbortSignal.any([signal,AbortSignal.timeout(80_000)]));
  }
@@ -101,7 +101,8 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
     done(Error('Torrent engine stopped before playback.'));
    });
    child.stdin.on('error',()=>{});
-   child.stdin.end(JSON.stringify({...session.request,excluded:[...session.excluded]})+'\n');
+   const request=JSON.stringify({...session.request,interactive:!!pickFile,excluded:[...session.excluded]})+'\n';
+   if(pickFile)child.stdin.write(request);else child.stdin.end(request);
    child.stdout.setEncoding('utf8').on('data',chunk=>{
     if(settled||session.child!==child||session.cancelled)return;
     buffer+=chunk;if(buffer.length>16384)return done(Error('Invalid torrent response.'));
@@ -109,6 +110,12 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
      const line=buffer.slice(0,end);buffer=buffer.slice(end+1);
      try{
       const value=JSON.parse(line);
+      if(value.stage==='choose-file'&&pickFile&&Array.isArray(value.files)){
+       pickFile(value.files).then(index=>{
+        if(!settled&&session.child===child&&!session.cancelled)child.stdin.end(JSON.stringify(index)+'\n');
+       }).catch(()=>done(Error('Choose a file.')));
+       continue;
+      }
       if(value.stage){stage(session,value);continue;}
       if(value.release){release=value.release;session.excluded.add(release);stage(session,{stage:value.failed?'candidate-unavailable':'selected',source:value.source,resolution:value.resolution,probeSeconds:value.probeSeconds,downloadKiBps:value.downloadKiBps,peers:value.peers});continue;}
       if(value.error)return done(Error(value.error));
@@ -159,9 +166,9 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
  }
  function qualitySelection(session){
   const {title,originalTitle,year,season,episode,torboxToken}=session.request;
-  const lookup={title,originalTitle,...(year?{year:Number(year)}:{}),...(episode?{season,episode}:{})};
+  const lookup={title,originalTitle,multipleYears:session.request.multipleYears,imdbId:session.request.imdbId,...(year?{year:Number(year)}:{}),...(episode?{season,episode}:{})};
   const signal=session.qualityController.signal;
-  return createQualitySession({lookup,maximum:quality.maximum(),signal,match:quality.match,
+  return createQualitySession({lookup,pickFile,maximum:quality.maximum(),signal,match:quality.match,
    owned:async()=>{
     if(!torboxToken)throw Object.assign(Error('Connect TorBox in Settings → Connections before playing.'),{problem:'configuration'});
     const task=prepared;
@@ -303,7 +310,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
   if(session.delivered){emit(session,{type:'error',message:lastError?.code==='ORBIT_VIDEO_SURFACE'?lastError.message:'No more playable releases were found.'});emit(session,{type:'exit',started:false});return;}
   throw lastError||Error(session.cancelled?'Playback cancelled.':'No more playable releases were found.');
  }
- async function play({title,originalTitle,year,season,episode,imdbId,position,accent,nextEpisode,episodes,watchProgress,playbackIdentity}){
+ async function play({title,originalTitle,year,season,episode,imdbId,multipleYears=false,position,accent,nextEpisode,episodes,watchProgress,playbackIdentity}){
   if(closing)throw Error('Playback cancelled.');
   if(current||starting)throw Error('A torrent search or playback is already active.');
   const requestedAt=Date.now(),reservation={cancelled:false};starting=reservation;
@@ -311,7 +318,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
    const [torboxToken,orionCredentials,indexer]=await Promise.all([torbox?.get().catch(()=>''),orion?orion.get().catch(()=>({unavailable:true})):Promise.resolve({}),customSource?customSource.get():Promise.resolve(null)]);
    if(reservation.cancelled)throw Error('Playback cancelled.');
    const profile=app.getPath?.('userData');
-   const session={id:randomUUID(),startedAt:requestedAt,logPath:profile?path.join(profile,'autostream-timings.jsonl'):null,request:{title,originalTitle,year,season,episode,imdbId,primaryProvider:'torbox-orion-indexer-v1',orionCredentials,indexer,torboxToken:torboxToken||'',cachePath:profile?path.join(profile,'autostream-cache.sqlite'):null},position,accent,nextEpisode,episodes,watchProgress,excluded:new Set(),previousCount:0,cancelled:false,delivered:false};
+   const session={id:randomUUID(),startedAt:requestedAt,logPath:profile?path.join(profile,'autostream-timings.jsonl'):null,request:{title,originalTitle,year,season,episode,imdbId,multipleYears,primaryProvider:'torbox-orion-indexer-v1',orionCredentials,indexer,torboxToken:torboxToken||'',cachePath:profile?path.join(profile,'autostream-cache.sqlite'):null},position,accent,nextEpisode,episodes,watchProgress,excluded:new Set(),previousCount:0,cancelled:false,delivered:false};
    session.playbackIdentity=playbackIdentity;
    if(quality){
     session.qualityController=new AbortController();
@@ -359,7 +366,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
    const {title,originalTitle,year,torboxToken}=session.request;
    if(!torboxToken)return false;
    const controller=new AbortController();
-   const lookup={title,originalTitle,...(year?{year:Number(year)}:{}),season,episode};
+   const lookup={title,originalTitle,multipleYears:session.request.multipleYears,imdbId:session.request.imdbId,...(year?{year:Number(year)}:{}),season,episode};
    const promise=quality.owned(lookup,torboxToken,controller.signal).then(rows=>({rows,time:Date.now()}),()=>null);
    prepared={key,controller,token:torboxToken,promise,quality:true};
    return true;

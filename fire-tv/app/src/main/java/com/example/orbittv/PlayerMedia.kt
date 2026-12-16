@@ -7,7 +7,9 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import kotlin.math.abs
 
-internal fun TitleIdentity.matchesPlaybackFile(other: TitleIdentity) = playMatch(other) == PlayMatch.VERIFIED
+// These are picker entries. PlaybackLookup resolves ambiguity before opening an episode.
+internal fun TitleIdentity.matchesPlaybackFile(other: TitleIdentity) =
+    playMatch(other)?.let { it == PlayMatch.VERIFIED || episode != null } == true
 
 internal fun compatibleTimeline(previous: Long, current: Long) =
     previous > 0 && current > 0 && abs(previous - current) <= minOf(2000L, previous / 50)
@@ -108,7 +110,7 @@ internal class PlayerMedia(private val context: Context, private val movie: Movi
     fun localSources(target: VideoIdentity, includeActive: Boolean): List<PlayerSource> {
         val entries = library.entries().filter { entry ->
             !entry.music && (entry.uri == currentSource && includeActive ||
-                entry.playbackIdentity()?.let(target::playMatch) == PlayMatch.VERIFIED)
+                entry.playbackIdentity()?.let(target::playMatch) != null)
         }
         val all = if (includeActive && entries.none { it.uri == currentSource } && currentSource.isNotBlank()) {
             entries + MediaEntry(currentSource, movie.title.orEmpty(), false, videoIdentity = target)

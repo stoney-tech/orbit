@@ -512,6 +512,7 @@ class PlaybackActivity : FragmentActivity() {
 
     private fun resolveEpisode(episode: PlayerEpisode, scope: RequestScope): Movie? {
         val result = PlaybackLookup(applicationContext, scope).openBest(episode.identity)
+        if (result.outcome == SourceLookupOutcome.CHOOSE_FILE) throw ChooseFile(episode.identity, result.candidates)
         val opened = result.opened ?: run {
             val message = result.notices.firstOrNull()
             if (message != null) throw ProviderFailure(message)
@@ -574,7 +575,17 @@ class PlaybackActivity : FragmentActivity() {
                         replaceVideo(movie.copy(handoff = handoff ?: movie.handoff))
                     }
                 }.onFailure {
-                    if (failureAction != null) failureAction()
+                    if (it is ChooseFile) {
+                        val choice = it
+                        AlertDialog.Builder(this).setTitle("Choose a file")
+                            .setItems(choice.files.map { file -> file.entry.originalName.ifBlank { file.entry.title } }.toTypedArray()) { _, index ->
+                                openResolved("Opening source…") { request ->
+                                    val file = PlaybackLookup(applicationContext, request).open(choice.target, choice.files[index])
+                                    Movie(title = choice.target.title, videoUrl = file.uri, resumeSource = file.entry.uri,
+                                        identity = choice.target, releaseName = file.entry.originalName)
+                                }
+                            }.setNegativeButton("Cancel", null).showOrbitDialog()
+                    } else if (failureAction != null) failureAction()
                     else if (!automatic) AlertDialog.Builder(this)
                         .setMessage((it as? ProviderFailure)?.message ?: "Orbit could not open this source.")
                         .setPositiveButton("Close", null).showOrbitDialog()

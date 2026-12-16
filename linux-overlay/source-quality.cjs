@@ -12,14 +12,16 @@ const fileLimit=8,referenceLimit=2;
 
 // One ordered search supplies this session. It retains the account files while the
 // existing external providers discover candidates, and verifies only contenders.
-function createQualitySession({lookup,maximum,owned,discover,associate,files,sign,match,stage,signal}){
+function createQualitySession({lookup,maximum,owned,discover,associate,files,sign,match,stage,signal,pickFile}){
  const all=new Map(), attempts=new Map(), rejected=new Set(), tried=new Set();
  let mismatched=false;
  let initialized=false, discoveryError, incomplete=false, unconfigured=false, cacheMiss=false, failedFile=false;
  const permitted=candidate=>!maximum||height(candidate.quality)>0&&height(candidate.quality)<=maximum;
+ // Only a title checked by the file matcher can enter the yearless pool.
+ const eligible=item=>item.confidence>=2||item.confidence===1&&!!item.filename;
  function remember(items){
   for(const item of items){
-   if(!(item.confidence>=2))continue;
+   if(!eligible(item))continue;
    const {kind,torrentId,fileId}=item.reference;
    const key=`${kind}:${torrentId}:${fileId}`;
    all.set(key,{...item,id:key,resolutionEvidence:item.quality?'file-name':'unknown',
@@ -68,18 +70,30 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
   rejected.add(candidate.id);
   const id=await associate(candidate.hash);
   const filesById=await files(id);
-  const confirmed=filesById.filter(file=>file.confidence>=2);
+  const confirmed=filesById.filter(eligible);
   if(filesById.length&&!confirmed.length)throw Object.assign(Error('No matching releases were found.'),{reason:'not-found'});
   signal.throwIfAborted();
   const confidence=confirmed.reduce((best,file)=>Math.max(best,file.confidence),0);
   const exact=confirmed.filter(file=>file.confidence===confidence);
-  if(exact.some(file=>file.edition!==exact[0].edition))return [];
   remember(exact);
   return exact;
  }
  function options(){
   return [...all.values()].filter(item=>!rejected.has(item.id)).sort(rank).slice(0,20)
    .map(item=>({id:item.id,label:item.label,resolutionEvidence:item.resolutionEvidence,ready:!!item.reference}));
+ }
+ async function select(files){
+  const [best]=files;
+  const previouslyTried=[...all.values()].some(item=>item.reference&&item.confidence===1&&tried.has(item.id));
+  const selected=best.confidence===1
+   ?!previouslyTried&&require('./connector-video-match.cjs').yearlessChoice(files,lookup,!incomplete&&!discoveryError)
+   :best;
+  if(selected&&!files.some(item=>item.edition!==best.edition))return selected;
+  stage({stage:'choose-file',count:files.length});
+  const index=await pickFile?.(files.map(file=>file.filename||file.label));
+  signal.throwIfAborted();
+  if(!Number.isInteger(index)||!files[index])throw Object.assign(Error('Choose a file.'),{reason:'choose-file'});
+  return files[index];
  }
  function remaining(){
   return [...all.values()].filter(item=>!rejected.has(item.id)&&!tried.has(item.id)&&permitted(item));
@@ -88,7 +102,13 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
   await init();
   while(tried.size<fileLimit){
    signal.throwIfAborted();
-   const candidate=remaining().filter(item=>item.reference||(attempts.get(item.source)??0)<referenceLimit).sort(rank)[0];
+   // A weaker file must never take over after the best link fails.
+   const best=[...all.values()].reduce((level,item)=>item.reference?Math.max(level,item.confidence):level,0);
+   const pool=remaining().filter(item=>item.reference?item.confidence===best:(attempts.get(item.source)??0)<referenceLimit);
+   const ready=pool.filter(item=>item.reference).sort(rank);
+   const pending=pool.filter(item=>!item.reference).sort(rank)[0];
+   const candidate=pending&&(!ready.length||best===1||rank(pending,ready[0])<0)?pending:
+    ready.length?await select(ready):null;
    if(!candidate)break;
    try{
     if(!candidate.reference){
@@ -129,7 +149,7 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
   let selected=candidate;
   if(!candidate.reference){
    const verified=await expand(candidate);
-   selected=verified.sort(rank)[0];
+   selected=verified.length?await select(verified.sort(rank)):null;
    if(!selected)throw Error('No matching file was verified for this source.');
    const {kind,torrentId,fileId}=selected.reference;
    selected=all.get(`${kind}:${torrentId}:${fileId}`);

@@ -10,6 +10,7 @@ internal data class PlaybackCandidate(
     val match: PlayMatch,
     val onDevice: Boolean,
     val listedByTorBox: Boolean = false,
+    val bytes: Long? = null,
 )
 
 internal data class OpenedVideo(val entry: MediaEntry, val uri: String,
@@ -20,7 +21,23 @@ private data class CachedPlaybackReference(val source: DiscoveredSource, val met
     val height get() = sourceHeight(resolutionHint)
 }
 
-internal enum class SourceLookupOutcome { NO_MATCH, CONNECTIONS_REQUIRED, INCOMPLETE, FILE_UNCONFIRMED, FLAGGED }
+internal class ChooseFile(val target: VideoIdentity, val files: List<PlaybackCandidate>) : IOException("Choose a file")
+
+// Resolve identity before ranking by resolution. Never promote a weaker file after a link fails.
+internal fun scopedFiles(target: VideoIdentity, files: List<PlaybackCandidate>, catalogueYears: Set<Int>,
+                         complete: Boolean = true): List<PlaybackCandidate> {
+    val distinct = files.distinctBy { it.entry.uri }
+    val confirmed = distinct.filter { it.match == PlayMatch.VERIFIED }
+    if (confirmed.isNotEmpty()) return confirmed
+    val years = catalogueYears + listOfNotNull(target.year) + distinct.mapNotNull { it.entry.playbackIdentity()?.year }
+    if (years.size > 1) return distinct
+    // Size is supporting evidence only after exact title, type and year checks.
+    val supported = distinct.filter { target.episode != null || (it.bytes ?: 0L) >= 100L * 1024 * 1024 }
+    val best = supported.singleOrNull() ?: distinct.singleOrNull()?.takeIf { complete }
+    return if (best == null) distinct else listOf(best.copy(match = PlayMatch.VERIFIED))
+}
+
+internal enum class SourceLookupOutcome { CHOOSE_FILE, NO_MATCH, CONNECTIONS_REQUIRED, INCOMPLETE, FILE_UNCONFIRMED, FLAGGED }
 
 internal data class PlaybackLookupResult(
     val opened: OpenedVideo?,
@@ -38,9 +55,18 @@ internal class PlaybackLookup(
     private val context: Context,
     private val scope: RequestScope,
     private val providers: DirectProviders = DirectProviders(context, scope),
+    private val catalogue: List<CatalogueItem> = emptyList(),
 ) {
     private val library = OrbitLibrary(context)
     private val downloads = OrbitDownloads(context)
+
+    private fun knownYears(target: VideoIdentity): Set<Int> {
+        val title = lookupTitle(target.title)
+        val cached = StreamHomeCache(context)
+        return (catalogue + listOf("featured", "movies", "series", "saved-titles").flatMap { cached.titles(it) })
+            .filter { it.series == (target.episode != null) && lookupTitle(it.title) == title }
+            .mapNotNull { it.year }.toSet()
+    }
 
     fun openCachedMagnet(target: VideoIdentity, magnet: String, status: (String) -> Unit = {}): OpenedVideo {
         val hash = magnetHash(magnet.trim()) ?: throw ProviderFailure("Enter a valid torrent magnet link.")
@@ -56,8 +82,9 @@ internal class PlaybackLookup(
             ?: throw ProviderFailure("TorBox couldn’t open this cached release.")
         status("Waiting for TorBox file availability…")
         val files = awaitTorBoxFiles(TorBoxDownload(TorBoxGroup.TORRENTS, id), policy, deadlineAfter(20_000), newlySubmitted = true)
-        val candidate = rank(torBoxMatches(target, files))
-            .firstOrNull { it.match == PlayMatch.VERIFIED }
+        val options = scopedFiles(target, torBoxMatches(target, files), knownYears(target))
+        if (options.any { it.match == PlayMatch.POSSIBLE }) throw ChooseFile(target, options)
+        val candidate = rank(options).firstOrNull()
             ?: throw ProviderFailure("TorBox didn’t list a file that Orbit could verify for this title or episode. Check Browse TorBox files.")
         return open(target, candidate, status)
     }
@@ -83,6 +110,7 @@ internal class PlaybackLookup(
         details.forEach(trace::stage)
         val tried = mutableSetOf<String>()
         val candidates = linkedMapOf<String, PlaybackCandidate>()
+        val uncertain = mutableListOf<PlaybackCandidate>()
         val reviewOnly = mutableListOf<PlaybackCandidate>()
         val cached = linkedMapOf<String, CachedPlaybackReference>()
         val sources = linkedMapOf<String, DiscoveredSource>()
@@ -105,7 +133,7 @@ internal class PlaybackLookup(
         fun remember(matches: List<PlaybackCandidate>) {
             for (candidate in matches) {
                 if (candidate.match != PlayMatch.VERIFIED) {
-                    reviewOnly += candidate
+                    uncertain += candidate
                     continue
                 }
                 val previous = candidates[candidate.entry.uri]
@@ -121,7 +149,7 @@ internal class PlaybackLookup(
                 if (previous?.cached != true && source.cached == true) sources[source.hash] = source
                 if (source.cached != true) continue
                 val publisher = publisherFiles[source.hash]
-                val precise = TitleIdentity.parse(source.title)?.let(target.match::playMatch) == PlayMatch.VERIFIED
+                val precise = TitleIdentity.parse(source.title)?.let(target.match::playMatch) != null
                 if (exactDiscovery && !precise) continue
                 // A season pack's label does not tell us the resolution of its requested episode.
                 // An exact release label is an ordering hint. Only the returned file is eligible for Play.
@@ -171,7 +199,7 @@ internal class PlaybackLookup(
                     })
                 }
                 remember(matched)
-                if (files.isNotEmpty() && matched.none { it.match == PlayMatch.VERIFIED }) {
+                if (files.isNotEmpty() && matched.isEmpty()) {
                     rejectedFiles = true
                     details += "$label · no matching file for this title or episode"
                 } else if (matched.isEmpty()) {
@@ -455,6 +483,17 @@ internal class PlaybackLookup(
                 resolveReference(pending)
                 continue
             }
+            if (known == null && candidates.isEmpty() && uncertain.isNotEmpty()) {
+                val options = scopedFiles(target, uncertain, knownYears(target),
+                    complete = notices.isEmpty() && !limitedSearch && remainingReferences().isEmpty())
+                if (options.any { it.match == PlayMatch.POSSIBLE }) {
+                    return PlaybackLookupResult(null, rank(options), notices.distinct(),
+                        emptyMessage = "Check the title and year before playing.", searchDetails = details.distinct(),
+                        outcome = SourceLookupOutcome.CHOOSE_FILE)
+                }
+                remember(options)
+                continue
+            }
             if (known == null) break
             tried += known.entry.uri
             try {
@@ -506,7 +545,7 @@ internal class PlaybackLookup(
                 "Search incomplete. See provider details for the checks Orbit could not finish."
             quality.maximum != null && candidates.values.any { !quality.permits(height(it)) } ->
                 SourceLookupOutcome.NO_MATCH to "No matching file has a verified resolution within your selected maximum."
-            rejectedFiles || reviewOnly.any { it.match == PlayMatch.POSSIBLE } ->
+            rejectedFiles ->
                 SourceLookupOutcome.NO_MATCH to "No matching file was verified for this title or episode."
             sources.isEmpty() -> {
                 val configured = providers.hasDiscoveryConfiguration()
@@ -565,7 +604,7 @@ internal class PlaybackLookup(
     private fun torBoxMatches(target: VideoIdentity, files: List<TorBoxFile>) = files.mapNotNull { file ->
         val match = file.identity?.let(target.match::playMatch) ?: return@mapNotNull null
         val entry = file.toMediaEntry(target)
-        PlaybackCandidate(entry, match, downloads.savedUri(entry.id) != null, listedByTorBox = true)
+        PlaybackCandidate(entry, match, downloads.savedUri(entry.id) != null, listedByTorBox = true, bytes = file.bytes)
     }
 
     fun open(target: VideoIdentity, candidate: PlaybackCandidate, status: (String) -> Unit = {}): OpenedVideo {
@@ -596,7 +635,12 @@ internal fun VideoIdentity.playMatch(other: VideoIdentity): PlayMatch? {
     if ((season == null) != (episode == null) || season != other.season || episode != other.episode) return null
     if (year != null && other.year != null && year != other.year) return null
     if (imdb != null && other.imdb != null && !imdb.equals(other.imdb, true)) return null
-    if (tmdb != null && other.tmdb != null) return PlayMatch.VERIFIED.takeIf { tmdb == other.tmdb }
+    if (tmdb != null && other.tmdb != null) {
+        if (tmdb != other.tmdb) return null
+        // Retain linked, dated catalogue aliases. An undated file still needs an exact title.
+        if ((year == null || other.year == null) && match.playMatch(other.match) == null) return null
+        return PlayMatch.VERIFIED
+    }
     return match.playMatch(other.match)
 }
 

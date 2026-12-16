@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-import json, os, re, signal, sys, time
+import json, os, re, signal, sys, time, unicodedata
 from urllib.parse import parse_qsl, urlsplit
 from norbits_torrent_search import search, indexer_config
 from norbits_cache import Cache
-from norbits_torbox import resolve as torbox_resolve, queue as torbox_queue, cached_hashes, NoMatchingFile
+from norbits_torbox import resolve as torbox_resolve, queue as torbox_queue, cached_hashes, NoMatchingFile, sign_file
 from norbits_orion import search as orion_search, OrionError
 from norbits_torbox_search import search as torbox_search
 
@@ -16,7 +16,9 @@ def info_hash(item):
                  if key == 'xt' and value.casefold().startswith(('urn:btih:', 'urn:btmh:'))), '')
 
 def title_words(value):
-    return re.findall(r'[^\W_]+', value.casefold(), re.UNICODE)
+    normalized = unicodedata.normalize("NFKD", value.replace("'", "").replace("’", ""))
+    plain = ''.join(ch for ch in normalized if not unicodedata.category(ch).startswith('M'))
+    return re.findall(r'[^\W_]+', plain.casefold(), re.UNICODE)
 
 
 def release_prefix(release, marker):
@@ -28,13 +30,9 @@ def release_prefix(release, marker):
 
 
 def matches_movie(release, title, year):
-    marker = re.search(r'(?i)(?<![A-Za-z0-9])(?:19\d{2}|20\d{2}|2160p|1080p|720p|480p|s\d{1,2}e\d{1,3}|\d{1,2}x\d{1,3})(?![A-Za-z0-9])', release.replace('_', ' '))
-    if not marker or release_prefix(release, marker.start()) != title_words(title):
-        return False
-    token = marker.group().casefold()
-    if re.fullmatch(r'(?:19|20)\d{2}', token):
-        return not year or int(token) == year
-    return bool(re.fullmatch(r'(?:2160|1080|720|480)p', token))
+    # Bare titles and release tags can reach verification. They cannot authorize playback.
+    match = playback_file_filter({'title': title, 'year': year}, 0, 0)
+    return bool(match({'name': release + '.mkv'}, '', False))
 
 
 def matches_episode(release, title, year, season, episode):
@@ -46,6 +44,8 @@ def matches_episode(release, title, year, season, episode):
         return False
     words = release_prefix(release, marker.start())
     expected = title_words(title)
+    if words[:len(expected)+1] == expected + ['group']:
+        words.pop(len(expected))
     if len(words) == len(expected) + 1 and re.fullmatch(r'(?:19|20)\d{2}', words[-1]):
         if year and int(words[-1]) != year:
             return False
@@ -160,19 +160,37 @@ def playback_file_filter(request, season, episode):
     marker = re.compile(r'\b(?:s(\d{1,3}) *e(\d{1,4})|(\d{1,3})x(\d{1,4}))\b')
     technical = re.compile(r'(?:\d{3,4}p|4k|web|webdl|webrip|blu|bluray|remux|hdtv|hevc|[xh]26[45]|av1)')
 
-    def dated_folder(words, title):
-        if words[:len(title)+1] != title + [year]:
-            return False
-        rest = words[len(title)+1:]
-        return (not rest or technical.fullmatch(rest[0]) or
-                (episode and rest in ([f's{season:02}'], ['season', str(season)], ['season', f'{season:02}'])))
+    def folder_score(words, title):
+        if words[:len(title)] != title:
+            return 0
+        rest = words[len(title):]
+        if rest[:1] == ['group']:
+            rest = rest[1:]
+        if not rest or not re.fullmatch(r'(?:18|19|20)\d\d', rest[0]):
+            return 0
+        if year and rest[0] != year:
+            return -1
+        rest = rest[1:]
+        if not rest or technical.fullmatch(rest[0]) or (episode and rest in (
+                [f's{season:02}'], ['season', str(season)], ['season', f'{season:02}'])):
+            return 2 if year else 1
+        return 0
 
     def matches(file, collection, only_video):
-        if not year or not titles or file.get('infected') or file.get('zipped'):
+        kind = file.get('media_type')
+        if kind in ('movie', 'tv') and kind != ('tv' if episode else 'movie'):
+            return False
+        if not titles or file.get('infected') or file.get('zipped'):
             return False
         *folders, name = re.split(r'[/\\]', str(file.get('name') or file.get('short_name') or ''))
         stem = name.rsplit('.', 1)[0]
         text = ' '.join(title_words(stem))
+        imdb = re.search(r'\btt\d{5,12}\b', text)
+        identified = imdb and request.get('imdbId')
+        if identified and imdb.group() != str(request['imdbId']).casefold():
+            return False
+        if imdb:
+            text = (text[:imdb.start()] + text[imdb.end():]).strip()
         if re.search(r'\b(?:sample|trailer|featurette|extras?|bonus)\b', text):
             return False
         codes = list(marker.finditer(text))
@@ -190,30 +208,52 @@ def playback_file_filter(request, season, episode):
         folders.append(str(collection or ''))
         words = text.split()
         for title in titles:
-            in_folder = any(dated_folder(title_words(folder), title) for folder in folders)
-            if in_folder and ((episode and not words) or
-                              (not episode and only_video and text in ('movie','main','feature','video'))):
-                return True
+            scores = [folder_score(title_words(folder), title) for folder in folders]
+            folder = max(0, *scores) if -1 not in scores else 0
+            if folder and ((episode and not words) or
+                           (not episode and only_video and text in ('movie','main','feature','video'))):
+                return folder
             if words[:len(title)] != title:
                 continue
             rest = words[len(title):]
-            if rest and rest[0] == year:
+            if rest[:1] == ['group']:
                 rest = rest[1:]
-            elif not in_folder:
+            dates = [word for word in rest if re.fullmatch(r'(?:18|19|20)\d\d', word)]
+            if year and any(date != year for date in dates):
                 continue
-            if not rest or (technical.fullmatch(rest[0]) and not re.search(
-                    r'\b(?:(?:part|chapter|volume|episode) (?:\d+|[ivxlcdm]+)|(?:19|20)\d\d)\b', ' '.join(rest))):
-                return True
+            if -1 in scores and not (dates and year):
+                continue
+            if dates and rest[0] == dates[0]:
+                rest = rest[1:]
+            if rest and (not technical.fullmatch(rest[0]) or re.search(
+                    r'\b(?:part|chapter|volume|episode) (?:\d+|[ivxlcdm]+)\b', ' '.join(rest))):
+                continue
+            if identified:
+                return 4
+            return 3 if dates and year else max(1, folder)
         return False
     return matches
 
 
-def resolve_request(request, token, cache):
+class ChooseFile(RuntimeError):
+    pass
+
+
+def choose_file(names):
+    progress('choose-file', files=names)
+    try:
+        return json.loads(sys.stdin.readline())
+    except ValueError:
+        return None
+
+
+def resolve_request(request, token, cache, picker=None):
     # The order is intentional and shared by Play, retries, warm-up and downloads.
     # Search results are reused, but cache availability remains short-lived.
     request = {**request, 'torboxToken': token}
     season, episode = int(request.get('season') or 0), int(request.get('episode') or 0)
     mode = request.get('mode')
+    deferred = {}
     file_matches = playback_file_filter(request, season, episode)
     seen, available, errors = set(), [], []
     missing_config = False
@@ -237,7 +277,7 @@ def resolve_request(request, token, cache):
                 if cached_hashes(token, [key.removeprefix('urn:btih:') for key, _, _ in batch], cache):
                     return None
                 continue
-            resolved = torbox_resolve(token, batch, (season, episode) if episode else None, cache, file_matches=file_matches)
+            resolved = torbox_resolve(token, batch, (season, episode) if episode else None, cache, file_matches=file_matches, deferred=deferred)
         except NoMatchingFile:
             continue
         except (OSError, ValueError, KeyError, TypeError):
@@ -251,6 +291,36 @@ def resolve_request(request, token, cache):
             return resolved
     if mode == 'warm':
         return None
+    if deferred:
+        choices = list(deferred.values())
+        supported, years = [], set()
+        for i, (*_, file) in enumerate(choices):
+            name = str(file.get('name') or file.get('short_name') or '').split('/')[-1]
+            years.update(word for word in title_words(name) if re.fullmatch(r'(?:18|19|20)\d\d', word))
+            size = file.get('size')
+            if episode or file.get('media_type') == 'movie' or (type(size) is int and size >= 100 * 1024 * 1024):
+                supported.append(i)
+        index = supported[0] if len(supported) == 1 else 0
+        if request.get('multipleYears') or len(years) > 1 or (len(supported) != 1 and (len(choices) > 1 or errors)):
+            if not picker:
+                raise ChooseFile('Choose a file.')
+            names = []
+            for *_, file in choices[:20]:
+                name = str(file.get('name') or file.get('short_name') or '').split('/')[-1]
+                names.append('Video' if token in name or 'token=' in name.lower() else name[:140])
+            index = picker(names)
+            if type(index) is not int or not 0 <= index < len(names):
+                raise ChooseFile('Choose a file.')
+        if mode == 'queue':
+            progress('torbox-complete')
+            return None
+        try:
+            result = sign_file(token, *choices[index])
+        except (OSError, ValueError, KeyError, TypeError):
+            raise RuntimeError('TorBox could not open the selected file.') from None
+        if result:
+            return result
+        raise RuntimeError('TorBox did not return a playable file.')
     if not available:
         if errors:
             raise RuntimeError('Search unavailable: ' + ', '.join(errors) + '.')
@@ -275,7 +345,7 @@ if __name__ == "__main__":
         token = request.pop('torboxToken', '')
         if not token:
             raise RuntimeError('Connect TorBox in Settings → Connections before playing.')
-        resolved = resolve_request(request, token, Cache(request.get('cachePath')))
+        resolved = resolve_request(request, token, Cache(request.get('cachePath')), choose_file if request.get('interactive') else None)
         if resolved:
             key, item, source, url = resolved
             print(json.dumps({'release':key,'source':'TorBox','resolution':item.get('resolution')}),flush=True)
