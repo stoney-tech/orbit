@@ -4,8 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const {spawn, execFile} = require('node:child_process');
-const {Readable} = require('node:stream');
-const {pipeline} = require('node:stream/promises');
+const {once} = require('node:events');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {promisify} = require('node:util');
 const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch} = require('./connector-video-match.cjs');
@@ -35,6 +34,8 @@ const segmentSeconds = 4;
 const readAheadRate = 4;
 const uploadHighWater = 10;
 const uploadLowWater = 4;
+const redirectStatuses = new Set([302,303,307,308]);
+const maxRedirects = 5;
 const inputOptions = ['-protocol_whitelist','http,tcp','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi'];
 const movOptions = ['-enable_drefs','0','-use_absolute_path','0'];
 
@@ -76,7 +77,7 @@ function trustedCdn(value,token='') {
 }
 
 // Only a link returned by the authenticated TorBox download endpoint may carry
-// the desktop key. It stays in the pinned, redirect-free loopback proxy.
+// the desktop key. Never carry it forward to a redirected CDN request.
 function trustedOwnedDownload(value,token) {
   const source=trustedCdn(value);
   if (!source || !torBoxKey.test(token)) return null;
@@ -279,13 +280,21 @@ async function signOwnedFile(reference,token,fetchImpl,signal) {
   const options={redirect:'manual',signal:AbortSignal.any([signal,AbortSignal.timeout(8_000)])};
   const downloadUrl=new URL(section+'/requestdl',api);
   downloadUrl.search=new URLSearchParams({token,[id]:String(torrentId),file_id:String(fileId),redirect:'false',append_name:'true'}).toString();
-  const download=await fetchImpl(downloadUrl,{...options,headers:{Accept:'application/json'}});
+  let download;
+  try {
+    download=await fetchImpl(downloadUrl,{...options,headers:{Accept:'application/json'}});
+  } catch {
+    // A transport exception can include the complete signing URL.
+    throw new RelayFailure('source','network');
+  }
   let value;
-  if (download.status===307) {
-    await download.body?.cancel().catch(()=>{});
-    value=download.headers.get('location');
+  if (redirectStatuses.has(download.status)) {
+    const target=redirectLocation(download,downloadUrl);
+    const source=trustedOwnedDownload(target,token);
+    if (!source) throw new RelayFailure('invalid-redirect-location');
+    return source;
   } else if (download.ok) {
-    const result=await boundedJson(download,16*1024);
+    const result=await boundedJson(download,16*1024).catch(()=>null);
     if (result?.success===true) value=result.data;
     else if (result?.error==='BAD_TOKEN' || result?.error==='NO_AUTH') throw new RelayFailure('credentials');
   } else {
@@ -391,7 +400,7 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
       return {reference:candidate.reference,source:await signOwnedFile(candidate.reference,token,fetchImpl,requestSignal)};
     } catch (error) {
       requestSignal.throwIfAborted();
-      if (error instanceof RelayFailure && error.reason==='credentials') throw error;
+      if (error instanceof RelayFailure && ['credentials','invalid-redirect-location','redirect-limit'].includes(error.reason)) throw error;
     }
   }
   throw new RelayFailure('source');
@@ -422,8 +431,67 @@ function inputRange(response,range,knownSize) {
   return {size,bytes:end-start+1};
 }
 
-// FFmpeg sees one private loopback resource. All upstream requests stay pinned to the authorized CDN URL.
-async function openInput(source,fetchImpl,signal) {
+function redirectLocation(response,base) {
+  // Don't wait for a redirect body to drain, or surface URL parser errors.
+  response.body?.cancel().catch(()=>{});
+  const raw=response.headers.get('location');
+  const next=raw && raw.trim() && !/[\x00-\x20\x7f]/.test(raw) && URL.parse(raw,base);
+  if (!next) throw new RelayFailure('invalid-redirect-location');
+  if (next.href===String(base)) throw new RelayFailure('redirect-limit');
+  return next.href;
+}
+
+async function fetchInput(source,fetchImpl,options,token,budget) {
+  // Other media providers share openInput. Preserve their no-redirect policy.
+  if (!trustedCdn(source)) return fetchImpl(source,{...options,redirect:'error'});
+  const seen=new Set();
+  let target=source;
+  for (let hop=0;hop<=budget;hop++) {
+    options.signal.throwIfAborted();
+    seen.add(target);
+    const response=await fetchImpl(target,{...options,redirect:'manual'});
+    if (!redirectStatuses.has(response.status)) return response;
+    const next=redirectLocation(response,target);
+    if (!trustedCdn(next,token) || containsCredential(target,token)) {
+      throw new RelayFailure('invalid-redirect-location');
+    }
+    if (seen.has(next)) break;
+    target=next;
+  }
+  throw new RelayFailure('redirect-limit');
+}
+
+async function sendInput(body,res,remaining,signal,timeoutMs,stall) {
+  const reader=body.getReader();
+  const cancel=()=>reader.cancel().catch(()=>{});
+  signal.addEventListener('abort',cancel,{once:true});
+  try {
+    signal.throwIfAborted();
+    for (;;) {
+      // Measure only outstanding reads. Downstream drain can take arbitrarily long.
+      const timer=setTimeout(stall,timeoutMs);
+      let chunk;
+      try {
+        do {chunk=await reader.read();} while (!chunk.done && !chunk.value.byteLength);
+      } finally {clearTimeout(timer);}
+      signal.throwIfAborted();
+      if (chunk.done) break;
+      if (remaining!==undefined) {
+        remaining-=chunk.value.byteLength;
+        if (remaining<0) throw new RelayFailure('upstream-range-mismatch');
+      }
+      if (!res.write(chunk.value)) await once(res,'drain',{signal});
+    }
+    if (remaining) throw new RelayFailure('upstream-range-mismatch');
+    res.end();
+  } finally {
+    signal.removeEventListener('abort',cancel);
+    cancel();
+    reader.releaseLock();
+  }
+}
+
+async function openInput(source,fetchImpl,signal,{bodyTimeoutMs=15_000,onStall,token='',redirectBudget=maxRedirects}={}) {
   const filePath='/'+randomUUID();
   const upstreamAbort=new AbortController();
   const clients=new Set();
@@ -444,13 +512,12 @@ async function openInput(source,fetchImpl,signal) {
     try {
       // A failed input is terminal, even if FFmpeg reopens the loopback URL.
       if (failure) throw new RelayFailure(failure);
-      const response=await fetchImpl(source,{
+      const response=await fetchInput(source,fetchImpl,{
         method:req.method,
         headers:{'Accept-Encoding':'identity',...(range?{Range:range}:{})},
         credentials:'omit',
-        redirect:'error',
         signal:read,
-      });
+      },token,redirectBudget);
       clearTimeout(headerTimer);
       let window;
       try {
@@ -469,22 +536,16 @@ async function openInput(source,fetchImpl,signal) {
       }
       res.writeHead(response.status,{'Content-Type':'application/octet-stream','Cache-Control':'no-store'});
       if (response.body && req.method==='GET') {
-        const body=Readable.fromWeb(response.body);
-        if (window.bytes===undefined) await pipeline(body,res,{signal:read});
-        else await pipeline(body,async function* (chunks) {
-          let remaining=window.bytes;
-          for await (const chunk of chunks) {
-            remaining-=chunk.length;
-            if (remaining<0) throw new RelayFailure('upstream-range-mismatch');
-            yield chunk;
-          }
-          if (remaining) throw new RelayFailure('upstream-range-mismatch');
-        },res,{signal:read});
+        await sendInput(response.body,res,window.bytes,read,bodyTimeoutMs,()=>{
+          failure??='upstream-stalled';
+          client.abort();
+          onStall?.();
+        });
       } else res.end();
     } catch (error) {
       const headers={'Cache-Control':'no-store'};
       const unsatisfiable=error.reason==='range-unsatisfiable';
-      if (unsatisfiable || error.reason==='upstream-range-mismatch') {
+      if (unsatisfiable || ['upstream-range-mismatch','upstream-stalled','invalid-redirect-location','redirect-limit'].includes(error.reason)) {
         failure??=error.reason;
         headers['X-Orbit-Error']=failure;
         client.abort();
@@ -660,7 +721,7 @@ async function encodeAndPublish({ffmpeg,url,folder,duration,demuxer,signal,publi
   }
 }
 
-function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,tempRoot=os.tmpdir(),findConfiguredOffers=configuredSourceOffers}) {
+function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,bodyTimeoutMs,tempRoot=os.tmpdir(),findConfiguredOffers=configuredSourceOffers}) {
   const lifetime=new AbortController();
   let loop,searchLoop,pendingCredentials,token='',checkCredentialsAt=0;
   async function localCredentials() {
@@ -679,7 +740,8 @@ function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,te
     if (!idPattern.test(job?.id ?? '')) return;
     let reference=normalizeReference(job.reference);
     const deadline=AbortSignal.timeout((maxDuration+90)*1000);
-    const signal=AbortSignal.any([lifetime.signal,deadline]);
+    const stalled=new AbortController();
+    const signal=AbortSignal.any([lifetime.signal,deadline,stalled.signal]);
     let input,folder,stage='source';
     try {
       let source;
@@ -694,7 +756,9 @@ function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,te
         ({reference,source}=await resolveOwnedTitle(job.lookup,claimToken,fetchImpl,signal));
       }
       if (!source) throw new RelayFailure('source');
-      input=await openInput(source,fetchImpl,signal);
+      // Reserve one hop for the signing response when resolving an owned file.
+      input=await openInput(source,fetchImpl,signal,{bodyTimeoutMs,onStall:()=>stalled.abort(),
+        token:claimToken,redirectBudget:maxRedirects-(typeof job.source==='string'?0:1)});
       const {duration,demuxer,skipSegments}=await probeMedia(ffprobe,input.url,signal);
       if (input.failure) throw new RelayFailure(input.failure);
       stage='conversion';
