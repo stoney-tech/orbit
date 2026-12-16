@@ -4,6 +4,38 @@ const path=require('node:path');
 const maxRecord=16384;
 const progressStages=new Set(['search','search-complete','search-unavailable','torbox-check']);
 
+// Only known worker messages may reach IPC. Never try to decode a request target.
+const messages=new Set([
+ 'TorBox rejected the credentials.',
+ 'Connect TorBox in Settings → Connections before playing.',
+ 'No external source is configured.',
+ 'No matching releases were found.',
+ 'No matching cached TorBox release was found for this title or episode.',
+ 'TorBox file is not available yet.',
+ 'Could not reach TorBox.',
+ 'TorBox returned an invalid item.',
+ 'TorBox is unavailable.',
+ 'TorBox could not check cached releases. Check your connection and account.',
+ 'TorBox could not open the selected file.',
+ 'TorBox did not return a playable file.',
+ 'TorBox could not queue or download this release. Check your account and connection.',
+ 'TorBox flagged this download or file. It is unavailable.',
+ 'TorBox could not download this release.',
+ 'The provider request timed out.',
+ 'The provider could not be reached.',
+ 'TorBox could not verify this source. Check your connection and account.',
+]);
+function providerMessage(text){
+ if(messages.has(text))return text;
+ if(typeof text==='string'&&/^Search unavailable: (?:TorBox|Orion|Torznab)(?:, (?:TorBox|Orion|Torznab)){0,2}\.$/.test(text))return text;
+ return 'The provider request failed.';
+}
+const downloadStates=new Set([
+ 'downloading','queued','checking','completed','cached','paused',
+ 'uploading','stalled','seeding','processing','downloading_metadata','metadl',
+ 'checkingresume','allocating','error','failed','dead','missingfiles',
+]);
+
 module.exports=function({app,win,torbox,orion,customSource,getPrimaryProvider=()=>'indexer',scriptPath,silenceMs=120000}){
  const script=scriptPath||path.join(app.isPackaged?path.join(process.resourcesPath,'app.asar.unpacked'):__dirname,'norbits','orbit_torrent.py');
  const tasks=new Map(),workers=new Set();
@@ -43,8 +75,6 @@ module.exports=function({app,win,torbox,orion,customSource,getPrimaryProvider=()
   workers.add(child);
   let buffer='',done=false,deadline;
   const missing='Lost download progress. Check your TorBox account; the server may still be downloading.';
-  const safeText=text=>text.replaceAll(request.torboxToken,'[redacted]').replace(/(?:https?|magnet):[^\s]+/gi,'[redacted link]')
-   .replace(/[\r\n\t]/g,' ').slice(0,240);
   const finish=(values,terminate=false)=>{
    if(done)return;
    done=true;
@@ -78,13 +108,13 @@ module.exports=function({app,win,torbox,orion,customSource,getPrimaryProvider=()
     if(!value||typeof value!=='object'||Array.isArray(value))return invalid();
     if(Object.hasOwn(value,'error')){
      if(typeof value.error!=='string'||!value.error.trim())return invalid();
-     return finish({stage:'error',message:safeText(value.error)},true);
+     return finish({stage:'error',message:providerMessage(value.error)},true);
     }
     if(value.stage==='torbox-complete')return finish({stage:'complete'},true);
     if(value.stage==='torbox-queued')send(task,{stage:'queued'});
     else if(value.stage==='torbox-download'){
      if(!Number.isFinite(value.percent)||value.percent<0||value.percent>100||typeof value.state!=='string')return invalid();
-     send(task,{stage:'downloading',percent:value.percent,state:safeText(value.state).slice(0,60)});
+     send(task,{stage:'downloading',percent:Number.isFinite(value.percent)?value.percent:0,state:downloadStates.has(value.state)?value.state:'unknown'});
     }else if(!progressStages.has(value.stage))return invalid();
     watch();
    }
@@ -124,3 +154,4 @@ module.exports=function({app,win,torbox,orion,customSource,getPrimaryProvider=()
  }
  return {start,list:()=>Array.from(tasks.values(),task=>task.status).filter(Boolean)};
 };
+module.exports.providerMessage=providerMessage;

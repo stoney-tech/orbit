@@ -21,10 +21,31 @@ internal fun ProviderProblem.searchStatus() = when (this) {
     else -> "Connection unavailable"
 }
 
+// Request targets, encoded fragments and header values have no place in diagnostics.
+private val sensitiveDiagnostic = Regex(
+    """(?i)[%/?&=\\\r\n]|\b(?:authorization|bearer|api_?key|passkey|token|magnet|https?)\s*[: ]|\S{24,}"""
+)
+
+internal fun safeProviderDiagnostic(message: String, problem: ProviderProblem = ProviderProblem.SERVER): String =
+    if (message == problem.searchStatus() || (' ' in message && !sensitiveDiagnostic.containsMatchIn(message))) message
+    else problem.searchStatus()
+
+internal fun ProviderProblem.savedDiagnostic() = when (this) {
+    ProviderProblem.DNS -> "Hostname could not be resolved"
+    ProviderProblem.TIMEOUT -> "Request timed out"
+    ProviderProblem.TLS -> "TLS verification failed"
+    else -> searchStatus()
+}
+
+// Older installations may have stored free-form error text.
+internal fun savedProviderDiagnostic(text: String): String =
+    ProviderProblem.entries.firstOrNull { it.savedDiagnostic() == text }?.savedDiagnostic()
+        ?: ProviderProblem.SERVER.searchStatus()
+
 internal class ProviderFailure(
     message: String, val temporary: Boolean = false, val problem: ProviderProblem = ProviderProblem.SERVER,
     val retryAfterMs: Long? = null,
-) : IOException(message)
+) : IOException(safeProviderDiagnostic(message, problem))
 
 internal fun providerNetworkError(label: String, failure: IOException): ProviderFailure = when (failure) {
     is java.net.UnknownHostException -> ProviderFailure("$label hostname could not be resolved.", true, ProviderProblem.DNS)

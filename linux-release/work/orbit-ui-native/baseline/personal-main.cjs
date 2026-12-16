@@ -386,10 +386,10 @@ app.whenReady().then(async()=>{
   win.webContents.once('did-finish-load',()=>{
    void discovery.refreshIfStale().then(updated=>{
     if(updated&&!win.isDestroyed())win.webContents.send('personal-library-change');
-   }).catch(error=>console.warn('Discovery refresh skipped:',error.message));
+   }).catch(()=>console.warn('Discovery refresh skipped.'));
    void catalog.refreshRatingsIfStale().then(updated=>{
     if(updated!==null&&!win.isDestroyed())win.webContents.send('personal-library-change');
-   }).catch(error=>console.warn('IMDb startup refresh skipped:',error.message));
+   }).catch(()=>console.warn('IMDb startup refresh skipped.'));
   });
   app.on('will-quit',()=>{catalog.close();discovery.close();artwork.close();tmdb.close();});
  }

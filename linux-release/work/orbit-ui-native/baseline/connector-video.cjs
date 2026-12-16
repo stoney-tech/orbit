@@ -131,10 +131,20 @@ async function readLibrary(kind,query,token,fetchImpl,signal,page=false) {
   requireTorBoxKey(token);
   const listUrl=new URL(endpoints[kind].section+(page?'/mylist':'/myitem'),api);
   listUrl.search=new URLSearchParams({...query,files:'true'}).toString();
-  const response=await fetchImpl(listUrl,{
-    redirect:'manual',signal:AbortSignal.any([signal,AbortSignal.timeout(8_000)]),
-    headers:{Authorization:'Bearer '+token,Accept:'application/json'},
-  });
+  let response;
+  try {
+    response=await fetchImpl(listUrl,{
+      redirect:'manual',signal:AbortSignal.any([signal,AbortSignal.timeout(8_000)]),
+      headers:{Authorization:'Bearer '+token,Accept:'application/json'},
+    });
+  } catch (error) {
+    // Keep plain network failures intact when there is no request context.
+    if (error instanceof Error && !error.cause && /^(offline|network error|fetch failed)$/i.test(error.message)) throw error;
+    // Preserve timeout retry and cancellation semantics without the request target.
+    const failure=new RelayFailure('source','network');
+    if (error?.name==='TimeoutError' || error?.name==='AbortError') failure.name=error.name;
+    throw failure;
+  }
   if (response.status===401) {
     await response.body?.cancel().catch(()=>{});
     throw new RelayFailure('credentials');
