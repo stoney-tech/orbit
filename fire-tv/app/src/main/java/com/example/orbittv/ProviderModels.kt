@@ -6,7 +6,7 @@ import java.net.URLDecoder
 import java.util.Locale
 
 internal enum class ProviderProblem {
-    CONFIGURATION, AUTHENTICATION, ACCESS, DNS, TIMEOUT, TLS, UNREACHABLE, INCOMPATIBLE, SERVER, RATE_LIMIT, FILE, RUNTIME
+    CONFIGURATION, AUTHENTICATION, ACCESS, DNS, TIMEOUT, TLS, UNREACHABLE, INCOMPATIBLE, SERVER, RATE_LIMIT, FILE, FLAGGED, RUNTIME
 }
 
 internal fun ProviderProblem.searchStatus() = when (this) {
@@ -15,6 +15,7 @@ internal fun ProviderProblem.searchStatus() = when (this) {
     ProviderProblem.ACCESS -> "Access denied"
     ProviderProblem.INCOMPATIBLE -> "Unsupported"
     ProviderProblem.FILE -> "File unavailable"
+    ProviderProblem.FLAGGED -> "File flagged by TorBox"
     ProviderProblem.RATE_LIMIT -> "Rate limited"
     ProviderProblem.RUNTIME -> "Runtime unavailable"
     else -> "Connection unavailable"
