@@ -4544,7 +4544,8 @@ class MainActivity : Activity() {
                 body.addView(action("Connections") { show("connections") })
             }
         } else {
-            if (result.files.isEmpty()) paragraph("No ready video files on this page.")
+            if (result.files.isEmpty()) paragraph(if (result.videos.flagged.isNotEmpty()) flaggedMessage
+                else "No ready video files on this page.")
             result.files.groupBy { it.folder.ifBlank { "Files" } }.forEach { (folder, entries) ->
                 heading(folder, 18)
                 entries.forEach { torFileButton(body, it) }
@@ -5309,6 +5310,7 @@ class MainActivity : Activity() {
         val outcome = when ((failure as? ProviderFailure)?.problem) {
             ProviderProblem.CONFIGURATION -> SourceLookupOutcome.CONNECTIONS_REQUIRED
             ProviderProblem.FILE -> SourceLookupOutcome.FILE_UNCONFIRMED
+            ProviderProblem.FLAGGED -> SourceLookupOutcome.FLAGGED
             else -> SourceLookupOutcome.INCOMPLETE
         }
         return PlaybackLookupResult(opened = null, emptyMessage = failureMessage(failure),
@@ -5321,6 +5323,7 @@ class MainActivity : Activity() {
                 else "No matching source is ready to play."
             SourceLookupOutcome.CONNECTIONS_REQUIRED -> "Connect a discovery source to find this title."
             SourceLookupOutcome.INCOMPLETE -> "Couldn’t complete the search."
+            SourceLookupOutcome.FLAGGED -> flaggedMessage
             SourceLookupOutcome.FILE_UNCONFIRMED -> "Couldn’t confirm a playable file for this source."
         }
         view.addView(text(message, 15))
@@ -5353,7 +5356,7 @@ class MainActivity : Activity() {
     private fun renderCatalogueSources(view: LinearLayout, options: CataloguePlaybackOptions) {
         view.removeAllViews()
         val candidates = options.lookup.candidates
-        val fileUnconfirmed = options.lookup.outcome == SourceLookupOutcome.FILE_UNCONFIRMED
+        val fileUnconfirmed = options.lookup.outcome in setOf(SourceLookupOutcome.FILE_UNCONFIRMED, SourceLookupOutcome.FLAGGED)
         val showOutcome = candidates.isEmpty() || fileUnconfirmed
         if (showOutcome) renderSourceLookupMessage(view, options.lookup) { lookupTitleSources(options.identity, view) }
         if (candidates.isNotEmpty()) {
@@ -5496,7 +5499,8 @@ class MainActivity : Activity() {
                                     ?: throw ProviderFailure("TorBox did not confirm the save. Check TorBox files before trying again.")
                                 try {
                                     p.downloadFiles(TorBoxGroup.TORRENTS, id, true)
-                                } catch (_: ProviderFailure) {
+                                } catch (failure: ProviderFailure) {
+                                    if (failure.problem == ProviderProblem.FLAGGED) throw failure
                                     emptyList()
                                 }
                             }) { response ->

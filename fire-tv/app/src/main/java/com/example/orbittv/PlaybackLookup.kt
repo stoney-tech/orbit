@@ -20,7 +20,7 @@ private data class CachedPlaybackReference(val source: DiscoveredSource, val met
     val height get() = sourceHeight(resolutionHint)
 }
 
-internal enum class SourceLookupOutcome { NO_MATCH, CONNECTIONS_REQUIRED, INCOMPLETE, FILE_UNCONFIRMED }
+internal enum class SourceLookupOutcome { NO_MATCH, CONNECTIONS_REQUIRED, INCOMPLETE, FILE_UNCONFIRMED, FLAGGED }
 
 internal data class PlaybackLookupResult(
     val opened: OpenedVideo?,
@@ -94,6 +94,10 @@ internal class PlaybackLookup(
         val torBoxPolicy = plan.torBoxPolicy()
         var fileFailure: String? = null
         var discoveredFileUnavailable = false
+        var flagged = false
+        fun recordFlag(failure: IOException) {
+            if ((failure as? ProviderFailure)?.problem == ProviderProblem.FLAGGED) flagged = true
+        }
         var limitedSearch = false
         var reportStep: (String) -> Unit = status
 
@@ -173,6 +177,7 @@ internal class PlaybackLookup(
                 }
             } catch (failure: IOException) {
                 scope.check()
+                recordFlag(failure)
                 if ((failure as? ProviderFailure)?.problem == ProviderProblem.FILE) discoveredFileUnavailable = true
                 notices += (failure as? ProviderFailure)?.message ?: "A cached TorBox release could not be opened."
                 details += "$label · exact file check incomplete"
@@ -201,9 +206,10 @@ internal class PlaybackLookup(
                     remainingChecks--
                     reportStep("Checking file availability in your TorBox account…")
                     val result = try {
-                        providers.fileStatus(download, torBoxPolicy, deadline)
+                        providers.fileStatus(download, torBoxPolicy, deadline, target = target.match)
                     } catch (failure: ProviderFailure) {
                         scope.check()
+                        recordFlag(failure)
                         notices += failure.message.orEmpty()
                         continue
                     }
@@ -221,7 +227,10 @@ internal class PlaybackLookup(
             reportStep("Waiting for TorBox file availability…")
             val preparationDeadline = minOf(deadline, deadlineAfter(20_000))
             val before = candidates.size
-            awaitTorBoxFiles<Unit>(pending, torBoxPolicy, preparationDeadline, onFailure = { notices += it.message.orEmpty() }) {
+            awaitTorBoxFiles<Unit>(pending, torBoxPolicy, preparationDeadline, target = target.match, onFailure = {
+                recordFlag(it)
+                notices += it.message.orEmpty()
+            }) {
                 remember(torBoxMatches(target, it))
                 null // Collect every ready file within this stage's existing deadline.
             }
@@ -406,6 +415,7 @@ internal class PlaybackLookup(
                     }
                 }
             } catch (failure: ProviderFailure) {
+                recordFlag(failure)
                 trace.stage("${method.name} failed · ${failure.problem.name}")
                 scope.check()
                 details += "${method.label} · ${failure.problem.searchStatus()}"
@@ -466,6 +476,7 @@ internal class PlaybackLookup(
                 return PlaybackLookupResult(file.copy(alternatives = alternatives.take(20)), searchDetails = details.distinct())
             } catch (failure: IOException) {
                 scope.check()
+                recordFlag(failure)
                 trace.stage("Candidate failed during file or link validation")
                 val message = (failure as? ProviderFailure)?.message ?: "A matching file could not be read."
                 fileFailure = "Couldn’t prepare playback. $message"
@@ -483,6 +494,7 @@ internal class PlaybackLookup(
         trace.stage("Lookup finished without opening a player")
         val referencesFound = if (sources.isNotEmpty()) "Matching discovery references found. " else ""
         val (outcome, detail) = when {
+            flagged -> SourceLookupOutcome.FLAGGED to flaggedMessage
             fileFailure != null -> SourceLookupOutcome.FILE_UNCONFIRMED to checkNotNull(fileFailure)
             discoveredFileUnavailable -> SourceLookupOutcome.FILE_UNCONFIRMED to
                 "TorBox did not confirm a matching playable file. See provider details."
@@ -502,7 +514,7 @@ internal class PlaybackLookup(
         }
         return PlaybackLookupResult(null, rank((candidates.values + reviewOnly).distinctBy { it.entry.uri }), notices.distinct(),
             sources.values.filterNot { it.hash in queued }, emptyMessage = referencesFound + detail,
-            showConnections = sources.isEmpty() && DiscoveryActivity.QUERY_COMPLETED !in discoveryActivity,
+            showConnections = !flagged && sources.isEmpty() && DiscoveryActivity.QUERY_COMPLETED !in discoveryActivity,
             searchDetails = details.distinct(), outcome = outcome)
     }
 
@@ -511,7 +523,8 @@ internal class PlaybackLookup(
         awaitTorBoxFiles(setOf(download), policy, deadline, newlySubmitted, onReady = { it }).orEmpty()
 
     private fun <T> awaitTorBoxFiles(downloads: Set<TorBoxDownload>, policy: TorBoxSearchPolicy, deadline: Long,
-                                     newlySubmitted: Boolean = false, onFailure: (ProviderFailure) -> Unit = { throw it },
+                                     newlySubmitted: Boolean = false, target: TitleIdentity? = null,
+                                     onFailure: (ProviderFailure) -> Unit = { throw it },
                                      onReady: (List<TorBoxFile>) -> T?): T? {
         val pending = downloads.toMutableSet()
         var attempt = 0
@@ -525,7 +538,7 @@ internal class PlaybackLookup(
             val ready = mutableListOf<TorBoxFile>()
             while (poll.hasNext() && System.nanoTime() < deadline) {
                 val result = try {
-                    providers.fileStatus(poll.next(), policy, deadline, newlySubmitted)
+                    providers.fileStatus(poll.next(), policy, deadline, newlySubmitted, target)
                 } catch (failure: ProviderFailure) {
                     scope.check()
                     onFailure(failure)

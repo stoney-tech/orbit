@@ -397,11 +397,37 @@ async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_
   throw new RelayFailure('source');
 }
 
+// Pin the size across probe, conversion and seeks for this one CDN resource.
+function inputRange(response,range,knownSize) {
+  const mismatch=()=>{throw new RelayFailure('upstream-range-mismatch');};
+  if (response.status===416) throw new RelayFailure('range-unsatisfiable');
+  const [from,to]=range ? range.slice(6).split('-') : ['0',''];
+  const length=response.headers.get('content-length');
+  if (response.status===200) {
+    if (Number(from)!==0) mismatch();
+    if (length===null) return {size:knownSize};
+    if (!/^\d+$/.test(length) || !Number.isSafeInteger(Number(length)) ||
+        (knownSize!==undefined && Number(length)!==knownSize)) mismatch();
+    return {size:Number(length)};
+  }
+  if (response.status!==206) throw new RelayFailure('source');
+  const match=/^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(response.headers.get('content-range')??'');
+  if (!range || !match) mismatch();
+  const start=Number(match[1]),end=Number(match[2]);
+  const size=match[3]==='*'?undefined:Number(match[3]);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start!==Number(from) ||
+      end<start || (to && end>Number(to)) || (knownSize!==undefined && size!==knownSize) ||
+      (size!==undefined && (!Number.isSafeInteger(size) || end>=size)) ||
+      (length!==null && (!/^\d+$/.test(length) || Number(length)!==end-start+1))) mismatch();
+  return {size,bytes:end-start+1};
+}
+
 // FFmpeg sees one private loopback resource. All upstream requests stay pinned to the authorized CDN URL.
 async function openInput(source,fetchImpl,signal) {
   const filePath='/'+randomUUID();
   const upstreamAbort=new AbortController();
   const clients=new Set();
+  let knownSize,failure;
   const server=http.createServer(async(req,res)=>{
     const range=req.headers.range;
     if (req.headers.host!=='127.0.0.1:'+server.address()?.port || req.headers.origin || req.url!==filePath ||
@@ -416,6 +442,8 @@ async function openInput(source,fetchImpl,signal) {
     const read=AbortSignal.any([signal,upstreamAbort.signal,client.signal]);
     const headerTimer=setTimeout(closed,12_000);
     try {
+      // A failed input is terminal, even if FFmpeg reopens the loopback URL.
+      if (failure) throw new RelayFailure(failure);
       const response=await fetchImpl(source,{
         method:req.method,
         headers:{'Accept-Encoding':'identity',...(range?{Range:range}:{})},
@@ -424,21 +452,44 @@ async function openInput(source,fetchImpl,signal) {
         signal:read,
       });
       clearTimeout(headerTimer);
-      if (![200,206,416].includes(response.status) ||
-          (range && !range.startsWith('bytes=0-') && response.status===200) ||
-          (response.headers.get('content-encoding') && response.headers.get('content-encoding')!=='identity')) {
+      let window;
+      try {
+        window=inputRange(response,range,knownSize);
+        const encoding=response.headers.get('content-encoding');
+        if (encoding && encoding!=='identity') throw new RelayFailure('source');
+        knownSize=window.size;
+      } catch (error) {
+        client.abort();
         await response.body?.cancel().catch(()=>{});
-        throw new RelayFailure('source');
+        throw error;
       }
       for (const name of ['accept-ranges','content-range','content-length']) {
         const value=response.headers.get(name);
         if (value) res.setHeader(name,value);
       }
       res.writeHead(response.status,{'Content-Type':'application/octet-stream','Cache-Control':'no-store'});
-      if (response.body && req.method==='GET') await pipeline(Readable.fromWeb(response.body),res,{signal:read});
-      else res.end();
-    } catch {
-      if (!res.headersSent && !res.destroyed) res.writeHead(502,{'Cache-Control':'no-store'}).end();
+      if (response.body && req.method==='GET') {
+        const body=Readable.fromWeb(response.body);
+        if (window.bytes===undefined) await pipeline(body,res,{signal:read});
+        else await pipeline(body,async function* (chunks) {
+          let remaining=window.bytes;
+          for await (const chunk of chunks) {
+            remaining-=chunk.length;
+            if (remaining<0) throw new RelayFailure('upstream-range-mismatch');
+            yield chunk;
+          }
+          if (remaining) throw new RelayFailure('upstream-range-mismatch');
+        },res,{signal:read});
+      } else res.end();
+    } catch (error) {
+      const headers={'Cache-Control':'no-store'};
+      const unsatisfiable=error.reason==='range-unsatisfiable';
+      if (unsatisfiable || error.reason==='upstream-range-mismatch') {
+        failure??=error.reason;
+        headers['X-Orbit-Error']=failure;
+        client.abort();
+      }
+      if (!res.headersSent && !res.destroyed) res.writeHead(unsatisfiable?416:502,headers).end();
       else res.destroy();
     } finally {
       clearTimeout(headerTimer);
@@ -459,7 +510,7 @@ async function openInput(source,fetchImpl,signal) {
   };
   signal.addEventListener('abort',stop,{once:true});
   if (signal.aborted) stop();
-  return {url:'http://127.0.0.1:'+server.address()?.port+filePath,close(){
+  return {get failure(){return failure;},url:'http://127.0.0.1:'+server.address()?.port+filePath,close(){
     signal.removeEventListener('abort',stop);
     stop();
   }};
@@ -645,15 +696,17 @@ function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,te
       if (!source) throw new RelayFailure('source');
       input=await openInput(source,fetchImpl,signal);
       const {duration,demuxer,skipSegments}=await probeMedia(ffprobe,input.url,signal);
+      if (input.failure) throw new RelayFailure(input.failure);
       stage='conversion';
       await transport.control({action:'prepare',id:job.id,duration,reference,...(skipSegments.length?{skipSegments}:{})},signal);
       folder=await fs.mkdtemp(path.join(tempRoot,'orbit-video-'));
       await encodeAndPublish({ffmpeg,url:input.url,folder,duration,demuxer,signal,
         publish:(sequence,duration,bytes,uploadSignal)=>transport.segment({id:job.id,sequence,duration,bytes},uploadSignal)});
+      if (input.failure) throw new RelayFailure(input.failure);
       await transport.control({action:'finish',id:job.id},signal);
     } catch (error) {
       if (!lifetime.signal.aborted) {
-        const reason=deadline.aborted?'limits':error instanceof RelayFailure?error.reason:stage;
+        const reason=deadline.aborted?'limits':input?.failure??(error instanceof RelayFailure?error.reason:stage);
         let candidates=[];
         if (reason==='not-found' && job.searchConfiguredSources===true && job.reference===undefined && job.source===undefined) {
           const lookup=playbackLookup(job.lookup);

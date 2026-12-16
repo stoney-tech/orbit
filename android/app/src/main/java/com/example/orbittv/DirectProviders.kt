@@ -112,7 +112,21 @@ private fun JSONObject.objects(key: String): List<JSONObject> = optJSONArray(key
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList()
 else (0 until length()).mapNotNull(::optJSONObject)
 
-internal data class TorBoxPage(val files: List<TorBoxFile>, val hasMore: Boolean, val signature: Int = 0)
+internal const val flaggedMessage = "Video unavailable. TorBox marked the file as infected or zipped."
+
+internal fun flaggedFailure() = ProviderFailure(flaggedMessage, problem = ProviderProblem.FLAGGED)
+
+internal data class TorBoxVideos(val files: List<TorBoxFile>, val flagged: List<TorBoxFile>) {
+    fun available(target: TitleIdentity? = null): List<TorBoxFile> {
+        fun matches(file: TorBoxFile) = target == null || file.identity?.let(target::playMatch) != null
+        if (flagged.any(::matches) && files.none(::matches)) throw flaggedFailure()
+        return files
+    }
+}
+
+internal data class TorBoxPage(val videos: TorBoxVideos, val hasMore: Boolean, val signature: Int = 0) {
+    val files get() = videos.files
+}
 internal data class TorBoxDownload(val group: TorBoxGroup, val id: Long)
 
 private fun downloadId(row: JSONObject, group: TorBoxGroup) = sequenceOf("id", group.idField, "download_id")
@@ -587,7 +601,7 @@ internal class DirectProviders(
                 "TorBox did not return a library for ${group.label.lowercase()}.", problem = ProviderProblem.INCOMPATIBLE))
         val items = rows.objects()
         val signature = items.map { downloadId(it, group) }.hashCode()
-        return TorBoxPage(files(items, group, account), rows.length() >= pageSize, signature)
+        return TorBoxPage(torBoxVideos(items, group, account), rows.length() >= pageSize, signature)
     }
 
     fun downloadFiles(group: TorBoxGroup, id: Long, fresh: Boolean = false,
@@ -597,7 +611,7 @@ internal class DirectProviders(
             torRequest(endpoint, account.key, query, requestTimeout = requestTimeout)
         } ?: return emptyList()
         if (requireFinished && !item.optBoolean("download_finished", true)) return emptyList()
-        return files(listOf(item), group, account)
+        return torBoxVideos(listOf(item), group, account).available()
     }
 
     fun searchDownloads(identity: TitleIdentity, page: Int, policy: TorBoxSearchPolicy, deadline: Long): TorBoxSearchPage {
@@ -625,7 +639,8 @@ internal class DirectProviders(
             val listed = item.optJSONArray("files")
             val pending = item.has("download_finished") && !item.optBoolean("download_finished") ||
                 item.optDouble("progress") < 1.0
-            val fileHints = if (listed == null || pending) emptyList() else downloadVideos(item, group, account, id)
+            val fileHints = if (listed == null || pending) emptyList() else
+                torBoxVideos(listOf(item), group, account, hints = true).files
             // Keep missing, partial and pending metadata eligible for an authoritative per-ID check.
             // Known attachments such as subtitles do not make an otherwise complete file list ambiguous.
             val mayMatch = fileHints.isEmpty() || listed == null ||
@@ -637,7 +652,7 @@ internal class DirectProviders(
     }
 
     fun fileStatus(download: TorBoxDownload, policy: TorBoxSearchPolicy, deadline: Long,
-                   newlySubmitted: Boolean = false): TorBoxFileStatus {
+                   newlySubmitted: Boolean = false, target: TitleIdentity? = null): TorBoxFileStatus {
         val account = torBox()
         val group = download.group
         val item = retryTorBoxRead("file availability", scope, policy, deadline) { connect, read ->
@@ -650,7 +665,7 @@ internal class DirectProviders(
             problem = ProviderProblem.INCOMPATIBLE)
         if (!item.optBoolean("download_finished")) return TorBoxFileStatus.Pending
         if (!item.optBoolean("download_present", true)) return TorBoxFileStatus.Unavailable
-        val ready = files(listOf(item), group, account)
+        val ready = torBoxVideos(listOf(item), group, account).available(target)
         return if (ready.isEmpty()) TorBoxFileStatus.Unavailable else TorBoxFileStatus.Ready(ready)
     }
 
@@ -878,6 +893,7 @@ internal class DirectProviders(
         val pending = mutableSetOf<TorBoxGroup>()
         val signatures = TorBoxGroup.entries.associateWith { mutableSetOf<Int>() }
         val files = linkedMapOf<TorBoxRef, TorBoxFile>()
+        var flaggedMatch = false
         val warnings = mutableListOf<String>()
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos((policy?.scanMs ?: 23_000).toLong())
         fun next(group: TorBoxGroup, page: Int) {
@@ -918,6 +934,7 @@ internal class DirectProviders(
                     warnings += partial(result.group)
                     continue
                 }
+                flaggedMatch = flaggedMatch || page.videos.flagged.any(match)
                 val matches = page.files.filter { match(it) && files.putIfAbsent(it.ref, it) == null }
                 if (!page.hasMore || (stopWhen != null && matches.any(stopWhen))) continue
                 if (result.index < 19) next(result.group, result.index + 1) else warnings += partial(result.group)
@@ -929,6 +946,7 @@ internal class DirectProviders(
                 scope.playbackTrace?.stage("TorBox ${group.label} account search timed out")
                 recordFailure(torLibraryStatusId(group), ProviderFailure(reason, problem = ProviderProblem.TIMEOUT))
             }
+            if (files.isEmpty() && flaggedMatch) throw flaggedFailure()
             return files.values.toList() to warnings.distinct()
         } finally {
             detach()
@@ -1098,33 +1116,10 @@ internal class DirectProviders(
             ?: throw ProviderFailure("TorBox returned an unsafe download redirect.")
     }
 
-    private fun files(items: List<JSONObject>, group: TorBoxGroup, account: TorBoxAccount) = items
-        .filter { it.optBoolean("download_finished") && it.optBoolean("download_present", true) &&
-            !it.optBoolean("airlocked") && !it.optBoolean("is_infected") }
-        .flatMap { item -> downloadVideos(item, group, account, downloadId(item, group)) }
-
-    private fun downloadNames(file: JSONObject) = listOf("short_name", "name", "absolute_path").map(file::optString)
-
     private fun torBoxSidecar(file: JSONObject): Boolean {
         val names = downloadNames(file)
         return names.none(::mediaFile) && names.any {
             it.substringAfterLast('.', "").lowercase(Locale.ROOT) in torBoxSidecarExtensions
-        }
-    }
-
-    private fun downloadVideos(item: JSONObject, group: TorBoxGroup, account: TorBoxAccount, id: Long): List<TorBoxFile> {
-        if (id <= 0) return emptyList()
-        val folder = safeLabel(item.optString("name"), account.key)
-        return item.objects("files").mapNotNull { file ->
-            val fileId = sequenceOf("id", "file_id").map { file.optLong(it, -1) }.firstOrNull { it >= 0 }
-                ?: return@mapNotNull null
-            val names = downloadNames(file)
-            val name = names.asSequence().map { safeLabel(it, account.key) }.firstOrNull(::mediaFile)
-                ?: return@mapNotNull null
-            val parent = names.asSequence().map { it.replace('\\', '/') }.filter { '/' in it }
-                .map { safeLabel(it.substringBeforeLast('/'), account.key) }.firstOrNull(String::isNotBlank)
-            TorBoxFile(TorBoxRef(account.id, group, id, fileId), name, folder,
-                file.optLong("size", -1).takeIf { it > 0 }, parent)
         }
     }
 
@@ -1329,6 +1324,40 @@ internal class DirectProviders(
         private fun safeText(value: String, key: String, limit: Int) =
             value.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
                 .take(limit).trim().takeUnless { it.contains(key) || it == "null" }.orEmpty()
+        internal fun torBoxVideos(items: List<JSONObject>, group: TorBoxGroup, account: TorBoxAccount,
+                                  hints: Boolean = false): TorBoxVideos {
+            val flagged = mutableListOf<TorBoxFile>()
+            val files = items.filter { !it.optBoolean("airlocked") && !it.optBoolean("is_infected") &&
+                (hints || (it.optBoolean("download_finished") && it.optBoolean("download_present", true))) }
+                .flatMap { downloadVideos(it, group, account, flagged) }
+            return TorBoxVideos(files, flagged)
+        }
+
+        private fun downloadNames(file: JSONObject) = listOf("short_name", "name", "absolute_path").map(file::optString)
+
+        private fun downloadVideos(item: JSONObject, group: TorBoxGroup, account: TorBoxAccount,
+                                   flagged: MutableList<TorBoxFile>): List<TorBoxFile> {
+            val id = downloadId(item, group)
+            if (id <= 0) return emptyList()
+            val folder = safeLabel(item.optString("name"), account.key)
+            return item.objects("files").mapNotNull { file ->
+                val fileId = sequenceOf("id", "file_id").map { file.optLong(it, -1) }.firstOrNull { it >= 0 }
+                    ?: return@mapNotNull null
+                val names = downloadNames(file)
+                val name = names.asSequence().map { safeLabel(it, account.key) }.firstOrNull(::mediaFile)
+                    ?: return@mapNotNull null
+                val parent = names.asSequence().map { it.replace('\\', '/') }.filter { '/' in it }
+                    .map { safeLabel(it.substringBeforeLast('/'), account.key) }.firstOrNull(String::isNotBlank)
+                val video = TorBoxFile(TorBoxRef(account.id, group, id, fileId), name, folder,
+                    file.optLong("size", -1).takeIf { it > 0 }, parent)
+                if (file.optBoolean("infected") || file.optBoolean("zipped")) {
+                    flagged += video
+                    return@mapNotNull null
+                }
+                video
+            }
+        }
+
         private fun safeLabel(value: String, vararg keys: String) =
             cleanName(value).takeUnless { label -> keys.any { it.isNotEmpty() && label.contains(it) } }.orEmpty()
         private fun checkStatus(provider: Provider, code: Int) = verifyProviderHttp(provider.label, code)
