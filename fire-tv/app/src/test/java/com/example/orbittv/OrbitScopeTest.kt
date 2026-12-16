@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OrbitScopeTest {
+    @Test fun xboxAndFallingLinesKeepTheirExactControlsInDisplayOrder() {
+        val xbox = listOf("Movement speed", "Audio sensitivity", "Brightness")
+        val lines = listOf("Movement speed", "Audio sensitivity", "Audio smoothing", "Bass responsiveness",
+            "Line thickness", "Brightness", "Glow intensity")
+        for (tv in listOf(false, true)) {
+            assertEquals(xbox, VisualAdjustment.available(MusicVisual.XBOX, tv).map { it.label })
+            assertEquals(lines, VisualAdjustment.available(MusicVisual.LINES, tv).map { it.label })
+        }
+    }
+
     @Test fun automaticGainLiftsQuietInputButNeverAttenuates() {
         assertEquals(3f, OrbitScopeCore.scopeAgcGain(0f), .0001f)
         assertEquals(3f, OrbitScopeCore.scopeAgcGain(.1f), .0001f)

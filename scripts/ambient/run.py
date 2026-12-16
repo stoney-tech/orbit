@@ -39,6 +39,10 @@ def run(folder, platform, baseline):
         shutil.copytree(root / platform, project, ignore=shutil.ignore_patterns('build','.gradle','.kotlin'))
     tv = platform == 'fire-tv'
     prepare(project / 'app', tv)
+    tests = ['--tests', '*.AmbientHarness']
+    if (project / 'app/src/main/java' / package / 'OrbitScopeVisual.kt').exists():
+        shutil.copy(here / 'ScopeHarness.kt', project / 'app/src/test/java' / package)
+        tests += ['--tests', '*.ScopeHarness']
     with (project / 'app/build.gradle.kts').open('a') as build:
         build.write("""
 dependencies { testImplementation("org.robolectric:robolectric:4.16.1") }
@@ -51,7 +55,7 @@ tasks.withType<Test>().configureEach {
 """)
     task = 'testFireTvDebugUnitTest' if tv else 'testDebugUnitTest'
     subprocess.run(['./gradlew','--no-configuration-cache',f'-PorbitWebsite={root}/shared-app-inputs',
-                    f':app:{task}', '--tests', '*.AmbientHarness'], cwd=project, check=True)
+                    f':app:{task}', *tests], cwd=project, check=True)
 
 
 if __name__ == '__main__':

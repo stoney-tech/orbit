@@ -60,24 +60,31 @@ class PlaybackPowerTest {
             analysis.copyXboxInto(sample, gate.idle)
             assertTrue(gate.update(3000 + (tick + 1) * period, sample.pcmRms))
         }
-        assertEquals(0L, worker.taskCount - before)
+        val parkedJobs = worker.taskCount - before
+        assertEquals(0L, parkedJobs)
         // Queue future audio while the playback head still points at silence.
         queue(6000, { 8192 }, { 8192 })
         analysis.copyXboxInto(sample, gate.idle)
-        assertTrue(gate.update(8125, sample.pcmRms))
+        val lastQuietMs = 3000 + 41 * period
+        assertTrue(gate.update(lastQuietMs, sample.pcmRms))
         assertEquals(0L, worker.taskCount - before)
         // One sample of 0.25 in a 1024-frame window is already above 0.003 RMS.
+        val firstLiveUs = analysis.playbackPositionUs
         val start = System.nanoTime()
         analysis.playbackPositionUs += period * 1000
         analysis.copyXboxInto(sample, gate.idle)
-        val parked = gate.update(8125 + period, sample.pcmRms)
+        val parked = gate.update(lastQuietMs + period, sample.pcmRms)
         val micros = (System.nanoTime() - start) / 1000
         assertFalse(parked)
-        assertEquals(1L, worker.taskCount - before)
+        val wakeJobs = worker.taskCount - before
+        assertEquals(1L, wakeJobs)
         assertEquals(.25f, sample.pcmRms, .000001f)
         assertTrue(sample.active && sample.wave.all { (it.toInt() and 255) == 160 })
         assertEquals(analysis.playbackPositionUs, sample.audioTimeUs)
-        println("PARKED silentPolls=40 hysteresisPolls=1 jobs=0 wakeJobs=1 wakePoll=1 elapsedAudioMs=$period pollUs=$micros")
+        val latencyUs = sample.audioTimeUs - firstLiveUs
+        assertEquals(125000L, latencyUs)
+        println("PARKED silentPolls=40 hysteresisPolls=1 jobs=$parkedJobs wakeJobs=$wakeJobs " +
+            "elapsedAudioUs=$latencyUs pollUs=$micros")
     }
 
     @Test fun oppositeChannelsAndWideStereoKeepTheGateAwakeWithoutChangingTheDownmix() {
