@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import {lazy,Suspense,useEffect,useState} from 'react';
 import {Download,Film,Play,Upload} from 'lucide-react';
-import Uploader from '../uploader';
+const Uploader = lazy(() => import('../uploader'));
 
 export type PersonalVideo = {id:string;title:string;size:number;mime:string};
 const sizeLabel = (bytes:number) => new Intl.NumberFormat(undefined,{maximumFractionDigits:1,style:'unit',unit:'megabyte'}).format(bytes / 1_000_000);
@@ -40,7 +40,7 @@ export default function PersonalVideos({library, onPlay}:{
    <h2>Personal storage</h2>
    <button type="button" onClick={() => setUpload(value => !value)} aria-expanded={upload}><Upload size={18}/>{upload ? 'Close upload' : 'Add a video file'}</button>
   </div>
-  {upload && <Uploader mode="video" privateOnly embedded onClose={() => setUpload(false)} onComplete={refresh}/>}
+  {upload && <Suspense fallback={null}><Uploader mode="video" privateOnly embedded onClose={() => setUpload(false)} onComplete={refresh}/></Suspense>}
   {loading && <p role="status">Loading personal storage…</p>}
   {error && <p role="status">{error} <button type="button" onClick={refresh}>Retry</button></p>}
   {!error && !loading && <p>{videos.length.toLocaleString()} {videos.length === 1 ? 'video' : 'videos'} · {sizeLabel(videos.reduce((total,item) => total + item.size,0))} in your video library</p>}

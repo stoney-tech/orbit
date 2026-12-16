@@ -1,19 +1,20 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Film, FolderOpen, History, LoaderCircle, MoreHorizontal, Music2, Play, Plus, Server, Settings2, Trash2, X } from 'lucide-react';
-import BrowserVideo,{type EpisodeLookup} from './browser-video';
+import type { EpisodeLookup } from './browser-video';
+const BrowserVideo = lazy(() => import('./browser-video'));
 import {useStreamInput} from './use-stream-input';
 import { continueWatching, nextSavedEpisode, parseStreamEpisode, seasonBoundaryCandidates, streamHistoryGroup, streamItemCompleted, verifySeasonBoundary } from '../../lib/stream-history';
 import CatalogRows from "./catalog-rows";
-import OrionSearch from "./orion-search";
+const OrionSearch = lazy(() => import('./orion-search'));
 import OrionSaveActions,{type OrionOffer} from './orion-save-actions';
 import {ComputerPlaybackError,computerKeyMessage,computerPreparingMessage,computerReconnectMessage,computerSetupMessage,isComputerVideo,
   openComputerVideo,openLocalComputerPlayback,stopComputerVideo,torBoxSearchMessage,
   type ReadyTorBoxPlayback,type TorBoxPlayback} from './computer-playback';
-import TorBoxVideos from './torbox-videos';
+const TorBoxVideos = lazy(() => import('./torbox-videos'));
 import TorBoxDownloads,{useTorBoxDownloads} from './torbox-downloads';
-import WatchHistory from './watch-history';
+const WatchHistory = lazy(() => import('./watch-history'));
 import type {IdentityAlias} from '../../lib/stream-identity-aliases';
 import BrowserSessionLink from '../settings/browser-session-link';
 import {streamSetupComplete} from './setup/state';
@@ -910,8 +911,8 @@ export default function WebStream() {
         void openLocal(file);
     }}/>
     <CatalogRows key={user?.id ?? "guest"} searching={searching} setSearching={setSearching} signedIn={!!user} onAliasesChange={setHistoryAliases}
-      continueWatching={resumeRow} historyOverlay={artwork => user && <WatchHistory
-       key={user.id} items={items} getArtwork={artwork} onPlay={id => void play(id)} onRemove={clearViewingHistory} dialog={historyDialog} trigger={historyTrigger}/>}
+      continueWatching={resumeRow} historyOverlay={artwork => user && <Suspense fallback={null}><WatchHistory
+       key={user.id} items={items} getArtwork={artwork} onPlay={id => void play(id)} onRemove={clearViewingHistory} dialog={historyDialog} trigger={historyTrigger}/></Suspense>}
       watchLaterOpen={watchLaterOpen} setWatchLaterOpen={setWatchLaterOpen} libraryTools={libraryTools}
       resumeSeason={seriesId => parseStreamEpisode(inProgress.find(entry =>
         parseStreamEpisode(entry.item.catalogKey)?.series === String(seriesId))?.item.catalogKey)?.season}
@@ -976,11 +977,11 @@ export default function WebStream() {
     {!searching && (status === computerSetupMessage || status === computerKeyMessage) && !sourceFailure && <BrowserSessionLink
       className="button secondary" href="/settings/connections">Connect your computer</BrowserSessionLink>}
     {user ? <>
-      {torBoxOpen && <TorBoxVideos key={user.id} title={catalogKey ? title : undefined} busy={busy} onSelect={chooseTorBox}
+      {torBoxOpen && <Suspense fallback={null}><TorBoxVideos key={user.id} title={catalogKey ? title : undefined} busy={busy} onSelect={chooseTorBox}
         playback={filePlayback && {...filePlayback,message:status}}
         onClose={() => {cancelFilePlayback();setStatus('');setTorBoxOpen(false);setCatalogKey(undefined);setTitle('');setUrl('');torBoxTrigger.current?.focus();}}
         onUseDirect={openDirectSource} onDownload={downloads.directory ? downloads.enqueue : undefined}
-        downloadState={downloads.downloadState} downloads={downloads.supported && <TorBoxDownloads downloads={downloads}/>}/>}
+        downloadState={downloads.downloadState} downloads={downloads.supported && <TorBoxDownloads downloads={downloads}/>}/></Suspense>}
       {!searching && progressError && <p role="status">Playback position could not be saved. Another session may have opened this video.</p>}
       <dialog ref={videoLibrary} className="stream-video-library" aria-labelledby="stream-video-library-heading" onClose={() => {
         if (!playerOpen && !videoLibrary.current?.open) libraryTrigger.current?.focus({preventScroll:true});
@@ -1014,7 +1015,7 @@ export default function WebStream() {
       </form>
       {status && <p className="stream-video-library-status" role="status">{status}</p>}
       <PersonalVideos key={user.id} library={personalLibrary} onPlay={playStored}/>
-      <OrionSearch key={user.id} />
+      <Suspense fallback={null}><OrionSearch key={user.id} /></Suspense>
       </dialog>
     </> : null}
     {!torBoxOpen && watchLaterOpen && (downloadsOpen || downloads.jobs.length > 0) &&
@@ -1026,17 +1027,17 @@ export default function WebStream() {
         </>}
       </section>}
     </div>
-    {local && <BrowserVideo key={local.id} item={{...local,expectedDuration:local.duration,sourceLabel:local.torBox ? (local.url.startsWith('blob:') ? 'Saved TorBox file' : 'TorBox') :
+    {local && <Suspense fallback={null}><BrowserVideo key={local.id} item={{...local,expectedDuration:local.duration,sourceLabel:local.torBox ? (local.url.startsWith('blob:') ? 'Saved TorBox file' : 'TorBox') :
       local.url.startsWith('blob:') ? 'Local file' : local.url.startsWith(location.origin + '/api/media/') ? 'Personal storage' : 'Direct stream'}}
       onClose={() => setLocal(undefined)} onProgress={() => {}} onRecoverSource={local.torBox ?
-       (source,signal,onComputerPreparing) => recoverTorBox(local.torBox!,source,signal,onComputerPreparing) : undefined}/>}
-    {selected && active && <BrowserVideo key={active.token} item={{...selected,url:active.url,format:active.format,expectedDuration:active.duration,skipSegments:active.skipSegments,preparedDuration:active.preparedDuration,
+       (source,signal,onComputerPreparing) => recoverTorBox(local.torBox!,source,signal,onComputerPreparing) : undefined}/></Suspense>}
+    {selected && active && <Suspense fallback={null}><BrowserVideo key={active.token} item={{...selected,url:active.url,format:active.format,expectedDuration:active.duration,skipSegments:active.skipSegments,preparedDuration:active.preparedDuration,
       sourceLabel:parsePersonalVideoReference(selected.url) ? 'Personal storage' :
        parseTorBoxReference(selected.url) ? (active.url.startsWith('blob:') ? 'Saved TorBox file' : 'TorBox') : 'Direct stream'}} onClose={() => setActive(null)}
       episodes={playerEpisodes} nextEpisode={nextEpisode} onSelectEpisode={id => {void play(id);}}
       seriesId={series?.series} onLookupEpisode={series ? playEpisodeFromDrawer : undefined}
       onRecoverSource={parseTorBoxReference(selected.url) ? (source,signal,onComputerPreparing) =>
        recoverTorBox(parseTorBoxReference(selected.url)!,source,signal,onComputerPreparing) : undefined}
-      onProgress={(id,position,duration) => remember(active,id,position,duration)}/>}
+      onProgress={(id,position,duration) => remember(active,id,position,duration)}/></Suspense>}
   </main>;
 }
