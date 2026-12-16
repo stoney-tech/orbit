@@ -41,10 +41,10 @@ body:has(.web-stream) {background:var(--orbit-background,#101219);}
  color:var(--stream-secondary);font-weight:550;font-size:.86rem;
 }
 .stream-mode-switch a[aria-current] {
- border-color:color-mix(in srgb,var(--stream-accent) 55%,#fff);
- background:color-mix(in srgb,var(--stream-accent) 84%,#f4fffb);
- color:#0a1210;
- box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 58%,transparent),0 0 16px color-mix(in srgb,var(--stream-accent) 42%,transparent);
+ border-color:var(--orbit-active-rim);
+ background:var(--orbit-active-fill);
+ color:var(--orbit-active-ink);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 46%,transparent),0 0 16px var(--orbit-active-glow);
 }
 .stream-header-settings {display:grid;place-items:center;width:var(--stream-touch);min-height:var(--stream-touch);border-radius:50%;}
 .stream-header-settings:hover {background:var(--stream-surface);}
@@ -88,12 +88,12 @@ body:has(.web-stream) {background:var(--orbit-background,#101219);}
  box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 22%,transparent);
 }
 .web-stream .stream-catalogue-tabs > button[aria-current] {
- color:#0a1210;border-color:color-mix(in srgb,var(--stream-accent) 50%,#fff);
- background:color-mix(in srgb,var(--stream-accent) 86%,#f4fffb);
- box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 55%,transparent),0 0 14px color-mix(in srgb,var(--stream-accent) 40%,transparent);
+ color:var(--orbit-active-ink);border-color:var(--orbit-active-rim);
+ background:var(--orbit-active-fill);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 46%,transparent),0 0 14px var(--orbit-active-glow);
 }
 .web-stream .stream-view-filters > button {border:1px solid var(--stream-edge);border-radius:999px;background:none;}
-.web-stream .stream-view-filters > button[aria-pressed="true"] {background:var(--stream-primary);border-color:transparent;color:#11161a;}
+.web-stream .stream-view-filters > button[aria-pressed="true"] {background:var(--orbit-active-fill);border-color:var(--orbit-active-rim);color:var(--orbit-active-ink);box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 46%,transparent),0 0 14px var(--orbit-active-glow);}
 .stream-watchlist-search {
  display:flex;align-items:center;gap:9px;width:min(100%,38rem);min-height:var(--stream-touch);
  padding:0 10px;border:1px solid var(--stream-edge);border-radius:10px;background:var(--stream-surface);
@@ -304,8 +304,8 @@ html[data-liquid="light"] .orbit-theme .web-stream :is(.stream-feature,.stream-t
  .stream-dock svg {width:20px;height:20px;}
  .stream-dock span {font-size:.79rem;line-height:1.2;overflow-wrap:anywhere;}
  .web-stream .stream-dock > button:is([aria-current],[aria-expanded="true"]) {
-  background:color-mix(in srgb,var(--stream-accent) 86%,#f4fffb);color:#0a1210;border-radius:999px;
-  box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 55%,transparent),0 0 14px color-mix(in srgb,var(--stream-accent) 42%,transparent);
+  background:var(--orbit-active-fill);color:var(--orbit-active-ink);border:1px solid var(--orbit-active-rim);border-radius:999px;
+  box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 46%,transparent),0 0 14px var(--orbit-active-glow);
  }
  .stream-home-catalogue-tabs {display:block;}
 }
@@ -379,7 +379,7 @@ html[data-liquid="light"] .orbit-theme .web-stream :is(.stream-feature,.stream-t
  .web-stream-back .desktop-orb-logo.compact {width:44px;height:44px;}
  .web-stream-identity .stream-mode-switch {border-radius:14px;}
  .stream-mode-switch a {flex:1;border-radius:12px;padding-inline:7px;}
- .stream-mode-switch a[aria-current] {background:var(--stream-primary);color:#101619;border-color:transparent;}
+ .stream-mode-switch a[aria-current] {background:var(--orbit-active-fill);color:var(--orbit-active-ink);border-color:var(--orbit-active-rim);}
  .stream-dock {
   position:fixed;inset:0 auto 0 0;z-index:11;display:flex;flex-direction:column;
   width:var(--stream-sidebar);padding:161px 12px 73px;
@@ -391,8 +391,10 @@ html[data-liquid="light"] .orbit-theme .web-stream :is(.stream-feature,.stream-t
  .web-stream .stream-dock :is(a,button) {position:relative;width:100%;justify-content:flex-start;min-width:0;}
  .web-stream .stream-dock > button[aria-current="page"] {
   border-radius:14px;
-  background:color-mix(in srgb,var(--stream-accent) 84%,#f4fffb);
-  color:#0a1210;
+  background:var(--orbit-active-fill);
+  color:var(--orbit-active-ink);
+  border:1px solid var(--orbit-active-rim);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 46%,transparent),0 0 16px var(--orbit-active-glow);
  }
  .web-stream .stream-dock > button[aria-current="page"]::before {content:none;}
  .stream-dock-tools {border-top:1px solid var(--stream-edge);padding-top:12px;margin-inline:9px;}

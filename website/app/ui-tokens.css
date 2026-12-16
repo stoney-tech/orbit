@@ -14,6 +14,18 @@
  --orbit-touch-target: 44px;
 }
 
+body {
+ --orbit-active-fill: linear-gradient(180deg, color-mix(in srgb, var(--orbit-live-accent, var(--orbit-accent, #65e7c5)) 36%, transparent), color-mix(in srgb, var(--orbit-live-accent, var(--orbit-accent, #65e7c5)) 14%, transparent)), color-mix(in srgb, #071612 62%, transparent);
+ --orbit-active-rim: color-mix(in srgb, var(--orbit-live-accent, var(--orbit-accent, #65e7c5)) 74%, #f4fffb);
+ --orbit-active-glow: color-mix(in srgb, var(--orbit-live-accent, var(--orbit-accent, #65e7c5)) 48%, transparent);
+ --orbit-active-ink: #f7fffc;
+}
+@media (prefers-reduced-transparency: reduce) {
+ body {
+  --orbit-active-fill: color-mix(in srgb, var(--orbit-live-accent, var(--orbit-accent, #65e7c5)) 24%, #10241f);
+ }
+}
+
 html[data-liquid='light'] {
  --orbit-success: #206548;
  --orbit-warning: #815100;

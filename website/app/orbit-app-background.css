@@ -13,7 +13,7 @@ body.orbit-hosted-shell {
  z-index:-1;
  overflow:hidden;
  pointer-events:none;
- opacity:calc(var(--orbit-background-context) * var(--orbit-background-strength,.65));
+ opacity:1;
  transition:opacity 210ms ease;
 }
 .orbit-app-background[data-workspace='welcome'],
@@ -41,7 +41,7 @@ body.orbit-hosted-shell .orbit-music-shell:has(.now-playing) > :is(.music-sideba
 }
 body.orbit-hosted-shell .orbit-music-shell:has(.now-playing) .music-home canvas.desktop-orb-logo {display:none;}
 body.orbit-hosted-shell .orbit-music-shell .now-playing:not(.visualizing) {
- background:color-mix(in srgb,var(--orbit-background) 72%,transparent);
+ background:linear-gradient(180deg,color-mix(in srgb,var(--orbit-background) 28%,transparent),color-mix(in srgb,var(--orbit-background) 62%,transparent) 72%);
  backdrop-filter:none;
 }
 .orbit-background-field,.orbit-background-scene {position:absolute;inset:0;}
@@ -51,7 +51,26 @@ body.orbit-hosted-shell .orbit-music-shell .now-playing:not(.visualizing) {
 }
 .orbit-background-scene {
  background:radial-gradient(ellipse at 20% 20%,var(--orbit-background-wash),transparent 58%);
+ opacity:calc(var(--orbit-background-context) * var(--orbit-background-strength,.65));
  animation:orbit-background-drift 30s ease-in-out infinite alternate;
+}
+.orbit-aurora {position:absolute;inset:-6% -28% auto -18%;height:62%;pointer-events:none;opacity:calc(.72 + var(--orbit-background-strength,.65)*.28);}
+.orbit-aurora-ribbon {
+ position:absolute;left:-18%;width:145%;height:28%;top:4%;
+ background:linear-gradient(112deg,transparent 4%,color-mix(in srgb,var(--orbit-background-accent) 72%,transparent) 27%,color-mix(in srgb,var(--orbit-background-accent) 28%,transparent) 41%,transparent 62%);
+ filter:blur(18px);
+ transform:rotate(-18deg);
+ animation:orbit-aurora-drift 52s ease-in-out infinite alternate;
+}
+.orbit-aurora-ribbon-secondary {
+ top:10%;left:18%;height:22%;opacity:.8;
+ background:linear-gradient(124deg,transparent 12%,color-mix(in srgb,var(--liquid-secondary,#b9a2e8) 64%,var(--orbit-background-accent)) 36%,transparent 64%);
+ animation-duration:68s;
+ animation-direction:alternate-reverse;
+}
+@keyframes orbit-aurora-drift {
+ from {transform:translate3d(-6%,-2%,0) rotate(-18deg) scale(1);}
+ to {transform:translate3d(8%,6%,0) rotate(-12deg) scale(1.08);}
 }
 .orbit-app-background[data-quality='enhanced'] .orbit-background-scene::after {
  content:'';
@@ -110,9 +129,16 @@ html[data-motion='false'] .orbit-app-background .orbit-background-field,
 .orbit-app-background[data-motion-enabled='false'] .orbit-background-field {transform:none;transition:none;}
 .orbit-app-background:is([data-document-hidden='true'],[data-background='none'],[data-motion-enabled='false']) .orbit-background-scene,
 body:has(.orbit-browser-video,.native-videos.has-video) > .orbit-app-background .orbit-background-scene,
-html[data-motion='false'] .orbit-background-scene {animation-play-state:paused;}
+html[data-motion='false'] .orbit-background-scene,
+html[data-motion='false'] .orbit-aurora-ribbon,
+.orbit-app-background[data-motion-enabled='false'] .orbit-aurora-ribbon,
+.orbit-app-background:is([data-document-hidden='true'],[data-background='none']) .orbit-aurora-ribbon {animation-play-state:paused;}
 @media (prefers-reduced-motion:reduce) {
  .orbit-app-background,.orbit-background-field {transition:none;}
  .orbit-app-background[data-reactive='true'] .orbit-background-field {transform:none;}
- .orbit-background-scene {animation-play-state:paused;}
+ .orbit-background-scene,.orbit-aurora-ribbon {animation-play-state:paused;}
+}
+@media (prefers-reduced-transparency:reduce) {
+ .orbit-aurora {opacity:.72;filter:none;}
+ .orbit-aurora-ribbon {filter:blur(18px);}
 }

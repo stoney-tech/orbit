@@ -49,6 +49,10 @@ None of those eight videos is an Orbit aurora mockup or a capture of the live bl
 | Linux desktop | 1.5.3-beta.1.stability.3 installer; overlay in `linux-overlay` | Needs the npm companion and Electron | Not built here |
 | PS4 | Not in this repository | None | No |
 
+## Aurora and active glass
+
+The hosted background draws slow teal and violet ribbons from the existing live accent (`--orbit-live-accent` in `website/app/glass/live-accent.ts`, falling back to the theme accent). Active pills use that same accent as a translucent fill with white text. Primary actions stay filled. Reduced motion holds the ribbons still, and the existing RGB clock already stops cycling when motion is off.
+
 ## Third pass on the same branch
 
 Album art, the Now Playing transport, the phone mini-player progress, search-result cards, the source-search cancel control, the desktop stream sidebar, Appearance circles and switch rows, and provider key forms use the same frosted surfaces. The finding-source spinner is unchanged.

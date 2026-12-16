@@ -97,7 +97,9 @@
  padding:5px;border:0;border-radius:14px;background:none;box-shadow:none;color:var(--orbit-text);
 }
 .orbit-theme .appearance-theme-options button[aria-pressed='true'] {
- color:#071b18;background:var(--appearance-accent);font-weight:700;border-radius:999px;
+ color:var(--orbit-active-ink);background:var(--orbit-active-fill);font-weight:700;border-radius:999px;
+ border:1px solid var(--orbit-active-rim);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 46%,transparent),0 0 14px var(--orbit-active-glow);
 }
 .orbit-theme .appearance-accent-presets {
  justify-content:space-between;

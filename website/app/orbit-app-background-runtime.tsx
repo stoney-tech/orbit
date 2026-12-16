@@ -31,13 +31,10 @@ export default function OrbitAppBackgroundRuntime({workspace}:{workspace:string}
  useEffect(() => {
   if (speed === undefined) return;
   const apply = () => {
-   const animation = scene.current?.getAnimations?.()[0];
-   if (!animation) return;
-   if (typeof animation.updatePlaybackRate === 'function') animation.updatePlaybackRate(speed);
-   else {
-    const phase = animation.currentTime;
-    animation.playbackRate = speed;
-    if (phase !== null) animation.currentTime = phase;
+   const animations = scene.current?.closest('.orbit-app-background')?.getAnimations?.({subtree: true}) ?? [];
+   for (const animation of animations) {
+    if (typeof animation.updatePlaybackRate === 'function') animation.updatePlaybackRate(speed);
+    else animation.playbackRate = speed;
    }
   };
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -51,6 +48,12 @@ export default function OrbitAppBackgroundRuntime({workspace}:{workspace:string}
   data-motion-enabled={appearance?.motion !== false}
   data-quality={appearance?.backgroundQuality}
   style={appearance ? {'--orbit-background-strength':appearance.glow/100} as CSSProperties : undefined}>
-  <div className="orbit-background-field"><div ref={scene} className="orbit-background-scene"/></div>
+  <div className="orbit-background-field">
+   <div className="orbit-aurora">
+    <span className="orbit-aurora-ribbon"/>
+    <span className="orbit-aurora-ribbon orbit-aurora-ribbon-secondary"/>
+   </div>
+   <div ref={scene} className="orbit-background-scene"/>
+  </div>
  </div>;
 }
