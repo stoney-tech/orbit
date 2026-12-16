@@ -55,7 +55,11 @@ for (const [build, dir] of Object.entries({
     ['cached unfinished', "download_finished=False, files=[dict(id=0, name='Film.2021.mkv')]",
       'error', true, /not available yet/i],
     ['flagged download', 'is_infected=True', 'error'],
+    ['flagged file', 'files=[dict(id=0, infected=True)]', 'error'],
+    ['malformed download flag', 'is_infected=1', 'error'],
     ['malformed file flag', "files=[dict(id=0, infected='false')]", 'error'],
+    ['false download flag', 'is_infected=False', 'complete'],
+    ['absent flags', 'files=[dict(id=0)]', 'complete'],
     ['unscanned file', 'files=[dict(id=0, infected=None)]', 'complete'],
   ]) test(build+' packaged Download to TorBox handles '+label, {timeout:10000}, async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-queue-'));
@@ -81,7 +85,12 @@ for (const [build, dir] of Object.entries({
     await queue.start({id:1,title:'Film',year:2021});
     const [event] = await result;
     assert.equal(event.stage,expected);
-    if (expected === 'error') assert.match(event.message,message);
+    if (expected === 'error' && /^(malformed|flagged)/.test(label)) {
+      const malformed = label.startsWith('malformed');
+      assert.equal(event.message, malformed ? 'Video unavailable. TorBox returned an invalid safety flag.'
+        : 'TorBox flagged this download or file. It is unavailable.');
+      assert.equal(event.category, malformed ? 'unavailable' : 'flagged');
+    } else if (expected === 'error') assert.match(event.message,message);
     assert.doesNotMatch(JSON.stringify(event),/clean|virus.free|malware.free/i);
   });
 }
