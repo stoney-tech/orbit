@@ -36,6 +36,28 @@ class MediaMatchingTests(unittest.TestCase):
             self.assertEqual(api.call_args.args[1], 'requestdl')
             return api.call_args.kwargs['query']['file_id']
 
+    def test_episode_suffix_year_verifies_the_series(self):
+        target = dict(title='The Office', year=2005, season=2, episode=1, multipleYears=True)
+        self.assertEqual(self.selected(target, ['The.Office.S02E01.2005.1080p.mkv']), 0)
+        self.assertEqual(self.selected(target, ['S02E01.2005.mkv'], 'The Office'), 0)
+
+    def test_conflicting_episode_suffix_cannot_verify_even_with_supporting_evidence(self):
+        target = dict(title='The Office', year=2005, season=2, episode=1, imdbId='tt0386676')
+        for name in ['The.Office.S02E01.2001.tt0386676.mkv', 'The.Office.2005.S02E01.2001.mkv',
+                     'S02E01.2001.mkv', 'The.Office.S02E01.2005.2001.mkv']:
+            with self.subTest(name=name):
+                self.assertIsNone(self.selected(target, [name], 'The Office (2005)'))
+
+    def test_dune_collection_distinguishes_remakes_before_ranking_size(self):
+        target = dict(self.movie, multipleYears=True)
+        self.assertIsNone(self.selected(target, ['Dune.1984.1080p.mkv'], 'Dune.1984', sizes=[9]))
+        self.assertEqual(self.selected(target, ['Dune.2021.1080p.mkv'], 'Dune.2021.1080p', sizes=[5]), 0)
+        with self.assertRaises(resolver.ChooseFile):
+            self.selected(target, ['Dune.1080p.mkv'], 'Dune.1080p', sizes=[5])
+        self.assertIsNone(self.selected(target, ['Dune.Part.Two.2024.mkv'], 'Dune.Part.Two.2024', sizes=[9]))
+        self.assertEqual(self.selected(target, ['Dune.1984.mkv', 'Dune.2021.mkv'],
+                                       'Dune Collection', sizes=[9, 5]), 1)
+
     def test_largest_wrong_video_is_never_signed(self):
         self.assertEqual(self.selected(self.movie, ['Other.2021.mkv', 'Dune.2021.1080p.mp4']), 1)
 

@@ -110,6 +110,11 @@ private val auxiliaryFile = Regex("""\b(?:sample|trailer|featurette|extras?|bonu
 private val sequelSuffix = Regex("""\b(?:part|chapter|episode|volume) (?:\d+|[ivxlcdm]+)\b""", RegexOption.IGNORE_CASE)
 private val yearNumber = Regex("""\b(?:19|20)\d{2}\b""")
 private val releaseTag = Regex("""\b(?:480p|576p|720p|1080[pi]|1440p|2160p|4k|web[- ]?dl|webrip|blu[- ]?ray|bdrip|remux|x26[45]|h26[45]|hevc|hdr10)\b""", RegexOption.IGNORE_CASE)
+private fun episodeYears(name: String, marker: MatchResult): Set<Int> =
+    if (episodeNumber.matches(marker.value))
+        yearNumber.findAll(name, marker.range.last + 1).map { it.value.toInt() }.toSet()
+    else emptySet()
+
 internal val imdbPattern = Regex("""tt\d{5,12}""", RegexOption.IGNORE_CASE)
 
 internal fun normalizeTitle(value: String) = value.lowercase(Locale.ROOT)
@@ -154,11 +159,14 @@ internal data class TitleIdentity(
             if (year != null && episode == null && sequelSuffix.containsMatchIn(spaced.substring(year.range.last + 1))) return null
             val trailingYear = release?.let { yearNumber.find(spaced, it.range.last + 1)?.value?.toInt() }
             if (year != null && trailingYear != null && year.value.toInt() != trailingYear) return null
+            val suffixYears = episode?.let { episodeYears(spaced, it) }.orEmpty()
+            val parsedYear = year?.value?.toInt() ?: trailingYear
+            if (suffixYears.size > 1 || (parsedYear != null && suffixYears.any { it != parsedYear })) return null
             val imdb = imdbPattern.find(spaced)?.value?.lowercase(Locale.ROOT)
             val name = (if (year != null) head.take(year.range.first) else head)
                 .replace(imdbPattern, "").trim(' ', '(', ')', '[', ']', '-', '·')
             if (name.isBlank() && imdb == null) return null
-            return TitleIdentity(name.ifBlank { imdb.orEmpty() }, year?.value?.toInt() ?: trailingYear,
+            return TitleIdentity(name.ifBlank { imdb.orEmpty() }, parsedYear ?: suffixYears.singleOrNull(),
                 episode?.groupValues?.get(1)?.toInt(), episode?.groupValues?.get(2)?.toInt(), imdb)
         }
     }
@@ -190,7 +198,10 @@ internal fun fileIdentity(name: String, folder: String = "", parent: String? = n
     val code = sequenceOf(episodeNumber, episodeTimes, episodeWords).firstNotNullOfOrNull { it.find(base) }
     if (code != null && code.range.first == 0) {
         val series = folderTitles.firstOrNull() ?: return null
-        return series.copy(season = code.groupValues[1].toInt(), episode = code.groupValues[2].toInt())
+        val suffixYears = episodeYears(base, code)
+        if (suffixYears.size > 1) return null
+        return series.copy(year = suffixYears.singleOrNull() ?: series.year,
+            season = code.groupValues[1].toInt(), episode = code.groupValues[2].toInt())
     }
     val episode = episodeOnly.find(base)?.groupValues?.get(1)?.toInt()
     if (episode != null) {

@@ -194,6 +194,7 @@ def playback_file_filter(request, season, episode):
         if re.search(r'\b(?:sample|trailer|featurette|extras?|bonus)\b', text):
             return False
         codes = list(marker.finditer(text))
+        suffix_years = set()
         if episode:
             if len(codes) != 1 or re.search(r'(?i)(?:e|x)\d+[ ._]*-[ ._]*e?\d+', stem):
                 return False
@@ -202,6 +203,10 @@ def playback_file_filter(request, season, episode):
                 return False
             if re.match(r' e\d+\b', text[code.end():]):
                 return False
+            if code[1]:
+                suffix_years = set(re.findall(r'\b(?:19|20)\d{2}\b', text[code.end():]))
+                if len(suffix_years) > 1 or (year and suffix_years - {year}):
+                    return False
             text = text[:code.start()].strip()
         elif codes or re.search(r'\b(?:s\d+|s\d+e\d+\w*|season \d+)\b', text):
             return False
@@ -210,9 +215,11 @@ def playback_file_filter(request, season, episode):
         for title in titles:
             scores = [folder_score(title_words(folder), title) for folder in folders]
             folder = max(0, *scores) if -1 not in scores else 0
+            if episode and not words and suffix_years and year and any(title_words(f) == title for f in folders):
+                return 3
             if folder and ((episode and not words) or
                            (not episode and only_video and text in ('movie','main','feature','video'))):
-                return folder
+                return 3 if suffix_years and year else folder
             if words[:len(title)] != title:
                 continue
             rest = words[len(title):]
@@ -221,7 +228,10 @@ def playback_file_filter(request, season, episode):
             dates = [word for word in rest if re.fullmatch(r'(?:18|19|20)\d\d', word)]
             if year and any(date != year for date in dates):
                 continue
-            if -1 in scores and not (dates and year):
+            if suffix_years and any(date not in suffix_years for date in dates):
+                continue
+            dated = bool(year and (dates or suffix_years))
+            if -1 in scores and not dated:
                 continue
             if dates and rest[0] == dates[0]:
                 rest = rest[1:]
@@ -230,7 +240,7 @@ def playback_file_filter(request, season, episode):
                 continue
             if identified:
                 return 4
-            return 3 if dates and year else max(1, folder)
+            return 3 if dated else max(1, folder)
         return False
     return matches
 

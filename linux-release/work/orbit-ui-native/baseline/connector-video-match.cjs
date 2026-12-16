@@ -109,6 +109,9 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
         const suffix = name.slice(marker.index + marker[0].length);
         if (episodeMarker.test(suffix) || anotherEpisode.test(suffix) || supplementalVideo.test(words(suffix)))
             return 0;
+        const years = match?.[1] ? words(suffix).split(' ').filter(word => /^(?:19|20)\d{2}$/.test(word)) : [];
+        if (new Set(years).size > 1 || (lookup.year && years.some(year => Number(year) !== lookup.year))) return 0;
+        const dated = years.length > 0 && !!lookup.year;
         const prefix = words(name.slice(0, marker.index));
         const series = value => {
             if (targets.includes(canonicalTitle(value))) return 1;
@@ -118,8 +121,10 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
         };
         const direct = series(prefix);
         if (prefix && direct <= 0) return 0;
+        if (years.length && !targets.includes(prefix) && yearMarker.test(prefix.slice(-4)) &&
+            prefix.slice(-4) !== years[0]) return 0;
         // An explicit episode supplies its own season. A bare episode needs a season folder.
-        if (direct === 3) return verified(direct);
+        if (direct === 3 || (direct && dated)) return verified(3);
         let evidence = direct, season = !!match;
         for (const folder of folders) {
             const group = seasonMarker.exec(folder) ?? episodeMarker.exec(folder);
@@ -132,7 +137,7 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
             if (folderScore < 0) return 0;
             evidence = Math.max(evidence, Math.min(2, folderScore));
         }
-        return season ? verified(evidence) : 0;
+        return season && evidence ? verified(dated ? 3 : evidence) : 0;
     }
     const matchMovie = value => movieMatch(value, targets, lookup.year);
     const confidence = matchMovie(name);

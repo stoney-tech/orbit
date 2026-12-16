@@ -5,6 +5,41 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaybackLookupTest {
+    @Test fun episodeSuffixYearVerifiesTheSeries() {
+        val target = TitleIdentity("The Office", 2005, 2, 1, null)
+        val file = requireNotNull(fileIdentity("The.Office.S02E01.2005.1080p.mkv"))
+        assertEquals(PlayMatch.VERIFIED, target.playMatch(file))
+    }
+
+    @Test fun conflictingEpisodeSuffixCannotVerifyEvenWithSupportingEvidence() {
+        val target = TitleIdentity("The Office", 2005, 2, 1, "tt0386676")
+        for (name in listOf("The.Office.S02E01.2001.tt0386676.mkv", "The.Office.2005.S02E01.2001.mkv",
+                "S02E01.2001.mkv", "The.Office.S02E01.2005.2001.mkv")) {
+            assertNull(name, fileIdentity(name, "The Office (2005)")?.let(target::playMatch))
+        }
+    }
+
+    @Test fun remakesNeedIndependentEvidenceBeforeScopeResolution() {
+        val dune = TitleIdentity("Dune", 2021, null, null, null)
+        assertEquals(PlayMatch.POSSIBLE, dune.playMatch(requireNotNull(fileIdentity("Dune.1080p.BluRay.mkv"))))
+        assertNull(dune.playMatch(requireNotNull(fileIdentity("Dune.1984.1080p.BluRay.mkv"))))
+        assertEquals(PlayMatch.VERIFIED, dune.playMatch(requireNotNull(fileIdentity("Dune.2021.2160p.mkv"))))
+        assertEquals(PlayMatch.VERIFIED, dune.playMatch(requireNotNull(fileIdentity("Dune.1080p.mkv", "Dune (2021)"))))
+
+        val office = TitleIdentity("The Office", 2005, 1, 1, null)
+        assertEquals(PlayMatch.POSSIBLE, office.playMatch(requireNotNull(fileIdentity("The.Office.S01E01.1080p.WEB-DL.mkv"))))
+        assertEquals(PlayMatch.VERIFIED, office.playMatch(requireNotNull(fileIdentity("The.Office.2005.S01E01.1080p.mkv"))))
+        assertNull(office.playMatch(requireNotNull(fileIdentity("The.Office.2001.S01E01.mkv"))))
+
+        val doctor = TitleIdentity("Doctor Who", 2005, 1, 1, null)
+        assertEquals(PlayMatch.POSSIBLE, doctor.playMatch(requireNotNull(fileIdentity("Doctor.Who.S01E01.720p.mkv"))))
+        assertNull(doctor.playMatch(requireNotNull(fileIdentity("Doctor.Who.1963.S01E01.mkv"))))
+        assertNull(doctor.playMatch(requireNotNull(fileIdentity("Doctor.Who.S01E01.mkv", "Doctor Who 1963"))))
+        assertEquals(PlayMatch.VERIFIED, doctor.playMatch(requireNotNull(fileIdentity("Doctor.Who.S01E01.mkv", "Doctor Who (2005)"))))
+        assertEquals(PlayMatch.VERIFIED, doctor.copy(imdb = "tt0436992")
+            .playMatch(TitleIdentity("Doctor Who", null, 1, 1, "tt0436992")))
+    }
+
     @Test fun movieSizeIsSecondaryOnlyAndUniquenessNeedsACompleteScope() {
         val target = VideoIdentity("Fresh Movie", 2026)
         val threshold = 100L * 1024 * 1024
