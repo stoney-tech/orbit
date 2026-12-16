@@ -27,7 +27,7 @@ jobs:
     #   - https://gh.io/supported-runners-and-hardware-resources
     #   - https://gh.io/using-larger-runners (GitHub.com only)
     # Consider using larger runners or machines with greater resources for possible analysis time improvements.
-    runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
+    runs-on: ubuntu-24.04
     permissions:
       # required for all workflows
       security-events: write
@@ -46,7 +46,7 @@ jobs:
         - language: actions
           build-mode: none
         - language: java-kotlin
-          build-mode: autobuild
+          build-mode: manual
         - language: javascript-typescript
           build-mode: none
         - language: python
@@ -63,11 +63,35 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v7
 
-    # Add any setup steps before running the `github/codeql-action/init` action.
-    # This includes steps like installing compilers or runtimes (`actions/setup-node`
-    # or others). This is typically only required for manual builds.
-    # - name: Setup runtime (example)
-    #   uses: actions/setup-example@v1
+    - name: Set up Java for Android
+      if: matrix.language == 'java-kotlin'
+      uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+      with:
+        distribution: temurin
+        java-version: '25'
+
+    - name: Set up Node for the shared asset generator
+      if: matrix.language == 'java-kotlin'
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: '24'
+
+    - name: Verify Android SDK and stage compiler inputs
+      if: matrix.language == 'java-kotlin'
+      shell: bash
+      run: |
+        if ! test -r "$ANDROID_HOME/platforms/android-37.0/android.jar"; then
+          echo "::error::Android SDK platform android-37.0 is missing from the Ubuntu 24.04 runner."
+          exit 1
+        fi
+        # Both Xbox generators require only the locked TypeScript compiler.
+        version=$(node -p "require('./shared-app-inputs/package-lock.json').packages['node_modules/typescript'].version")
+        npm install --prefix "$RUNNER_TEMP/orbit-generator" --ignore-scripts --no-audit --no-fund "typescript@$version"
+        ln -s "$RUNNER_TEMP/orbit-generator/node_modules" shared-app-inputs/node_modules
+        input="$RUNNER_TEMP/yt-dlp"
+        curl --fail --silent --show-error --location --proto '=https' --max-time 90 \
+          --output "$input" https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp
+        python3 scripts/stage-android-download-input.py "$input"
 
     # Initializes the CodeQL tools for scanning.
     - name: Initialize CodeQL
@@ -82,22 +106,14 @@ jobs:
         # For more details on CodeQL's query packs, refer to: https://docs.github.com/en/code-security/code-scanning/automatically-scanning-your-code-for-vulnerabilities-and-errors/configuring-code-scanning#using-queries-in-ql-packs
         # queries: security-extended,security-and-quality
 
-    # If the analyze step fails for one of the languages you are analyzing with
-    # "We were unable to automatically build your code", modify the matrix above
-    # to set the build mode to "manual" for that language. Then modify this step
-    # to build your code.
-    # ℹ️ Command-line programs to run using the OS shell.
-    # 📚 See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idstepsrun
-    - name: Run manual build steps
-      if: matrix.build-mode == 'manual'
+    - name: Compile Android and Fire TV under CodeQL
+      if: matrix.language == 'java-kotlin'
       shell: bash
       run: |
-        echo 'If you are using a "manual" build mode for one or more of the' \
-          'languages you are analyzing, replace this with the commands to build' \
-          'your code, for example:'
-        echo '  make bootstrap'
-        echo '  make release'
-        exit 1
+        # Run the compilers in this job so the extractor sees both builds.
+        args=(--no-daemon --no-build-cache --no-configuration-cache "-PorbitWebsite=$GITHUB_WORKSPACE/shared-app-inputs")
+        (cd android && ./gradlew "${args[@]}" :app:compileDebugKotlin :app:compileDebugJavaWithJavac)
+        (cd fire-tv && ./gradlew "${args[@]}" :app:compileFireTvDebugKotlin :app:compileFireTvDebugJavaWithJavac)
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4
