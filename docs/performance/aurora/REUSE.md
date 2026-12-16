@@ -35,6 +35,46 @@ A without a limit beat OFF on both mean and P95 in four of four workloads. It di
 - Each FIFO slot owns a Canvas. Eviction marks the tint dirty. The next use clears it and redraws the tint in place. The original gradient and filter objects can still allocate when colors change. The [stress checks](STRESS.md) compare active A against OFF and reused buffers against a fresh A renderer.
 - These measurements cover software rendering. Verify hardware display-list behavior, texture uploads, GC and frame pacing on a low-end Fire TV Stick before considering any default change.
 
+## Follow-up on the 46.812 ms draw
+
+**A did not repeat the original spike in 5,400 additional draws.** The original 640×360 run with a 45 s RGB cycle peaked at 46.812419 ms for A and 36.843059 ms for OFF. The original harness sorted durations in memory and logged only the mean, P95 and maximum. The peak frame index, timestamp, P99 and P99.9 cannot be recovered. The original log recorded zero GC pauses. The precise cause remains unknown.
+
+### Three repeats per configuration
+
+A temporary host probe retained individual draw times, thread CPU time, JVM allocations, bitmap fills and palette transitions. Each round ran N30, A and OFF in sequence on API 34 software Canvas at 640×360 with the 45 s cycle. Each renderer warmed up for 60 draws before recording 1,800 draws over 60 s at 30 Hz. Peak frames are zero-based. Times in the last column are draw starts relative to each measurement window.
+
+| Arm | Run | P99 ms | P99.9 ms | Max ms | Peak frame | Start s |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 1 | 9.649 | 23.979 | 25.136 | 501 | 16.700 |
+| A | 2 | 7.413 | 34.054 | 34.736 | 1691 | 56.367 |
+| A | 3 | 11.634 | 20.388 | 32.589 | 452 | 15.067 |
+| OFF | 1 | 24.642 | 52.044 | 66.054 | 1059 | 35.300 |
+| OFF | 2 | 21.144 | 31.098 | 60.119 | 1277 | 42.567 |
+| OFF | 3 | 18.766 | 33.776 | 36.488 | 414 | 13.800 |
+| N30 | 1 | 17.354 | 34.246 | 40.401 | 119 | 3.967 |
+| N30 | 2 | 9.039 | 19.262 | 29.617 | 1545 | 51.502 |
+| N30 | 3 | 9.614 | 23.719 | 31.564 | 1690 | 56.333 |
+
+### Combined results
+
+Each row pools all 5,400 draws for one configuration. Both tables use nearest-rank percentiles. The last two columns count draws over the 30 Hz budget and draws reaching the original A maximum.
+
+| Arm | P99 ms | P99.9 ms | Max ms | >33.33 ms | ≥46.812419 ms |
+|---|---:|---:|---:|---:|---:|
+| A | 9.570 | 22.599 | 34.736 | 2 | 0 |
+| OFF | 21.818 | 37.354 | 66.054 | 10 | 3 |
+| N30 | 11.826 | 29.617 | 40.401 | 3 | 0 |
+
+### Causes checked and hardware follow-up
+
+- **GC and warm-up.** All nine windows recorded zero collections and pauses. A's slowest first draw was 4.405 ms. Its three peaks came 15–57 seconds into the timed windows.
+- **Buffer fills and cache misses.** The nine A draws that filled new buffers took at most 6.996 ms each. Two A peaks coincided with palette changes, but none allocated a bitmap. Both over-budget draws used an unchanged palette and allocated zero measured JVM bytes.
+- **Scheduling and host variability.** A's peaks used 24.750, 34.710 and 32.584 ms of drawing-thread CPU respectively. That leaves little elapsed time for scheduling delays. All three configurations had occasional CPU-heavy draws at different frames. Host rendering variability is plausible, but the repeats cannot identify the cause of the original spike.
+
+**Keep A with buffer reuse and no churn fallback. Keep all experiments OFF by default.** A had the lowest pooled P99 and P99.9. N30 never triggered during the repeats.
+
+On a low-end Fire TV Stick, repeat the 45 s cycle with frame tracing. Watch for the two slow draws from A run 2, frame 431 at 14.367 s (34.054 ms) and frame 1691 at 56.367 s (34.736 ms). Check whether unchanged palettes still exceed the 33.33 ms budget and whether those draws miss a display deadline. Host draw timings alone cannot establish dropped frames on hardware.
+
 ## Reproduction
 
 After staging the normal app inputs, the first command runs all eight surviving OFF and A combinations. Omit `ORBIT_AURORA_MATRIX` for one 640×360 A run on the default 18 s cycle. The historical N30 control is absent from the product and tests.
