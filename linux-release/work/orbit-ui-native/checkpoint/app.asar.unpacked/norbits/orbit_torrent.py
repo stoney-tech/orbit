@@ -3,7 +3,8 @@ import json, os, re, signal, sys, time, unicodedata
 from urllib.parse import parse_qsl, urlsplit
 from norbits_torrent_search import search, indexer_config
 from norbits_cache import Cache
-from norbits_torbox import resolve as torbox_resolve, queue as torbox_queue, cached_hashes, NoMatchingFile, sign_file
+from norbits_torbox import (resolve as torbox_resolve, queue as torbox_queue, cached_hashes,
+                            NoMatchingFile, sign_file, recheck_selection, blocked)
 from norbits_orion import search as orion_search, OrionError
 from norbits_torbox_search import search as torbox_search
 
@@ -180,7 +181,7 @@ def playback_file_filter(request, season, episode):
         kind = file.get('media_type')
         if kind in ('movie', 'tv') and kind != ('tv' if episode else 'movie'):
             return False
-        if not titles or file.get('infected') or file.get('zipped'):
+        if not titles or blocked(file.get('infected')) or file.get('zipped'):
             return False
         *folders, name = re.split(r'[/\\]', str(file.get('name') or file.get('short_name') or ''))
         stem = name.rsplit('.', 1)[0]
@@ -277,7 +278,8 @@ def resolve_request(request, token, cache, picker=None):
                 if cached_hashes(token, [key.removeprefix('urn:btih:') for key, _, _ in batch], cache):
                     return None
                 continue
-            resolved = torbox_resolve(token, batch, (season, episode) if episode else None, cache, file_matches=file_matches, deferred=deferred)
+            resolved = torbox_resolve(token, batch, (season, episode) if episode else None, cache, file_matches=file_matches,
+                                      deferred=deferred, whole_download=mode == 'queue')
         except NoMatchingFile:
             continue
         except (OSError, ValueError, KeyError, TypeError):
@@ -311,6 +313,9 @@ def resolve_request(request, token, cache, picker=None):
             index = picker(names)
             if type(index) is not int or not 0 <= index < len(names):
                 raise ChooseFile('Choose a file.')
+        # A picker or further provider searches may outlive the initial status.
+        _, _, _, torrent_id, selected = choices[index]
+        recheck_selection(token, torrent_id, selected, whole_download=mode == 'queue')
         if mode == 'queue':
             progress('torbox-complete')
             return None

@@ -44,6 +44,21 @@ def multipart(values):
         body+=('--'+boundary+'\r\nContent-Disposition: form-data; name="'+key+'"\r\n\r\n'+str(value)+'\r\n').encode()
     return body+('--'+boundary+'--\r\n').encode(), 'multipart/form-data; boundary='+boundary
 
+class FlaggedUnavailable(RuntimeError):
+    def __init__(self):
+        super().__init__('TorBox flagged this download or file. It is unavailable.')
+
+
+def blocked(flag):
+    # Absent/null means unscanned. Numeric zero is not the boolean False.
+    return flag is not None and flag is not False
+
+
+def blocked_ids(files):
+    # A duplicate entry cannot clear a flag on the same provider file ID.
+    return {str(f.get('id')) for f in files if isinstance(f, dict) and blocked(f.get('infected'))}
+
+
 def myitem(token, torrent_id):
     try:
         item = api(token, 'myitem', query={'id': torrent_id, 'files': 'true', 'bypass_cache': 'true'})
@@ -58,7 +73,24 @@ def myitem(token, torrent_id):
         raise RuntimeError('TorBox returned an invalid item.') from None
     if item is not None and (not isinstance(item, dict) or str(item.get('id')) != str(torrent_id)):
         raise RuntimeError('TorBox returned an invalid item.')
+    if item is not None and blocked(item.get('is_infected')):
+        raise FlaggedUnavailable()
     return item
+
+
+def recheck_selection(token, torrent_id, selected, *, whole_download=False):
+    item = myitem(token, torrent_id)
+    files = (item or {}).get('files') or []
+    denied = blocked_ids(files)
+    if (whole_download and denied) or str(selected['id']) in denied:
+        raise FlaggedUnavailable()
+    for file in files:
+        if isinstance(file, dict) and file.get('id') == selected['id']:
+            if not file.get('zipped') and (file.get('name') or file.get('short_name')) == (
+                    selected.get('name') or selected.get('short_name')):
+                return
+    raise RuntimeError('TorBox file is not available yet.')
+
 
 class NoMatchingFile(RuntimeError):
     pass
@@ -70,7 +102,7 @@ def sign_file(token, key, item, source, torrent_id, selected):
     if address and address.scheme=='https' and address.hostname and not address.username and not address.password:
         return key,item,source,url
 
-def resolve(token, batch, episode=None, cache=None, *, file_matches=None, deferred=None):
+def resolve(token, batch, episode=None, cache=None, *, file_matches=None, deferred=None, whole_download=False):
     hashes=[key.removeprefix('urn:btih:') for key,_,_ in batch]
     cached=cached_hashes(token,hashes,cache)
     pending=False
@@ -87,9 +119,18 @@ def resolve(token, batch, episode=None, cache=None, *, file_matches=None, deferr
                 pending=True
                 continue
             files=[f for f in torrent.get('files',[]) if isinstance(f,dict) and str(f.get('name') or f.get('short_name') or '').lower().endswith(VIDEO) and f.get('id') is not None]
+            denied = blocked_ids(torrent['files'])
+            if denied and whole_download:
+                raise FlaggedUnavailable()
+            only_video = len(files) == 1
+            files = [f for f in files if str(f['id']) not in denied]
+            if denied and not files:
+                raise FlaggedUnavailable()
             if file_matches is not None:
-                scored = [(file_matches(f, torrent.get('name'), len(files) == 1), f) for f in files]
+                scored = [(file_matches(f, torrent.get('name'), only_video), f) for f in files]
                 best = max((score for score, _ in scored), default=0)
+                if denied and not best:
+                    raise FlaggedUnavailable()
                 mismatched |= bool(files and not best)
                 files = [f for score, f in scored if score and score == best]
                 if deferred is not None and best == 1:
@@ -127,6 +168,8 @@ def queue(token, batch, progress, *, interval=5):
     while True:
         torrent=myitem(token,torrent_id)
         if isinstance(torrent,dict):
+            if blocked_ids(torrent.get('files') or []):
+                raise FlaggedUnavailable()
             state=str(torrent.get('download_state') or '')[:60]
             try: pct=max(0,min(100,round(float(torrent.get('progress') or 0)*100)))
             except (TypeError,ValueError):pct=0
