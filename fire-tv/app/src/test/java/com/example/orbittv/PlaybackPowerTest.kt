@@ -39,6 +39,16 @@ class PlaybackPowerTest {
         assertEquals(expected, analysis.output)
     }
 
+    @Test fun visualizerTogglesPreserveEveryStereoPcmByte() {
+        val lifecycle = VisualizerLifecycle { enabled, _ -> analysis.setEnabled(enabled, xbox = true) }
+        for (mode in MusicVisual.values()) {
+            lifecycle.drawn(mode, true)
+            queue(1024, { it * 31 }, { -it * 17 })
+            lifecycle.deactivateVisualizer()
+            queue(1024, { -it * 13 }, { it * 29 })
+        }
+    }
+
     @Test fun parkedPollSkipsWorkerAndWakesOnFirstAudibleWindow() {
         val period = VisualizerIdle.pollMs
         assertEquals(125L, period)

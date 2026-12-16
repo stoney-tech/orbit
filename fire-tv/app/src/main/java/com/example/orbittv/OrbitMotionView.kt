@@ -56,6 +56,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
     var visualizerSlot: FrameLayout? = null
         set(value) {
             if (field === value) return
+            lifecycle.deactivateVisualizer()
             field = value
             updateVisualizerSurface()
         }
@@ -87,23 +88,34 @@ internal class OrbitMotionView(context: Context) : View(context) {
             field = value
             if (!value) {
                 cancelAmbientFrame()
-                removeCallbacks(pollAudio)
+                lifecycle.deactivateVisualizer()
             }
             if (value) {
                 xboxSurface?.onResume()
             } else {
                 xboxSurface?.onPause()
-                if (visualActive) onVisualActivity?.invoke(false, effectiveVisualizer)
-                visualActive = false
             }
             lastFrame = 0L
             invalidate()
         }
     var sampleXbox: ((WebsiteXboxSignal, Boolean) -> Unit)? = null
     var onVisualActivity: ((Boolean, MusicVisual) -> Unit)? = null
-    private var visualActive = false
-    private var activeMode: MusicVisual? = null
-    val visualizerVisible get() = visualActive
+    private val lifecycle: VisualizerLifecycle = VisualizerLifecycle { enabled, mode ->
+        if (!enabled) removeCallbacks(pollAudio)
+        onVisualActivity?.invoke(enabled, mode)
+    }
+
+    private fun canDisplay() = running && screenOn && visibleToUser && windowVisibility == VISIBLE && isShown
+
+    // A service may bind between the slot disappearing and the next draw.
+    fun syncVisualizerAnalysis(pageVisible: Boolean, reconnect: Boolean) {
+        val mode = effectiveVisualizer
+        val slot = visualizerSlot
+        val usable = pageVisible && canDisplay() && slot != null && slot.isShown &&
+            slot.getGlobalVisibleRect(visible) && (mode != MusicVisual.XBOX ||
+            (xboxSurface != null && !reducedMotion && ValueAnimator.areAnimatorsEnabled()))
+        lifecycle.sync(mode, usable, reconnect)
+    }
 
     fun saveAnimation(state: android.os.Bundle) {
         state.putDouble("motion-background-phase", backgroundPhase)
@@ -149,7 +161,6 @@ internal class OrbitMotionView(context: Context) : View(context) {
     private fun updateVisualizerSurface() {
         val slot = visualizerSlot
         val mode = effectiveVisualizer
-        if (slot == null || mode != MusicVisual.SCOPE) stopTvScope()
         if (slot != null && !mode.usesCanvas &&
             (visualizerError?.parent === slot && visualizerError?.tag == mode || xboxSurface?.parent === slot)) return
         xboxSurface?.let { (it.parent as? FrameLayout)?.removeView(it) }
@@ -161,6 +172,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 if (xboxSurface === failed) {
                     slot.removeView(failed)
                     xboxSurface = null
+                    lifecycle.deactivateVisualizer()
                     showGraphicsError(slot, MusicVisual.XBOX)
                 }
             }
@@ -209,11 +221,12 @@ internal class OrbitMotionView(context: Context) : View(context) {
         override fun onChange(selfChange: Boolean) = refreshMotion()
     }
 
-    private fun refreshMotion() {
+    private fun refreshMotion(windowVisible: Boolean = windowVisibility == VISIBLE) {
         cancelAmbientFrame()
-        removeCallbacks(pollAudio)
         lastFrame = 0L
-        if (running && screenOn && visibleToUser) invalidate()
+        if (!lifecycle.visibilityChanged(running, screenOn, visibleToUser, windowVisible)) return
+        removeCallbacks(pollAudio)
+        invalidate()
     }
 
     override fun onAttachedToWindow() {
@@ -255,27 +268,29 @@ internal class OrbitMotionView(context: Context) : View(context) {
         visibleToUser = false
         cancelAmbientFrame()
         context.contentResolver.unregisterContentObserver(scaleObserver)
-        removeCallbacks(pollAudio)
+        lifecycle.deactivateVisualizer()
         tvAmbient?.releaseVividArtwork()
-        stopTvScope()
         runCatching { context.unregisterReceiver(powerSaveReceiver) }
         super.onDetachedFromWindow()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE) {
-            tvAmbient?.releaseVividArtwork()
-            stopTvScope()
-        } else invalidate()
+        if (visibility != VISIBLE) tvAmbient?.releaseVividArtwork()
+        refreshMotion(visibility == VISIBLE)
     }
 
     private val gate = VisualizerIdle()
     private val pollAudio = object : Runnable {
         override fun run() {
-            if (!running || !screenOn || !visibleToUser || !visualActive || !gate.idle || activeMode == MusicVisual.XBOX ||
-                windowVisibility != VISIBLE || !isShown) return
-            if (visualizerSlot?.getGlobalVisibleRect(visible) != true) {
+            if (lifecycle.mode == null || !gate.idle || lifecycle.mode == MusicVisual.XBOX) return
+            if (!canDisplay()) {
+                lifecycle.deactivateVisualizer()
+                return
+            }
+            val slot = visualizerSlot
+            if (slot == null || !slot.isShown || !slot.getGlobalVisibleRect(visible)) {
+                lifecycle.deactivateVisualizer()
                 invalidate()
                 return
             }
@@ -290,17 +305,10 @@ internal class OrbitMotionView(context: Context) : View(context) {
         else if (handler?.hasCallbacks(pollAudio) != true) postDelayed(pollAudio, idlePollMs)
     }
 
-    private fun stopTvScope() {
-        if (television && visualActive && activeMode == MusicVisual.SCOPE) {
-            onVisualActivity?.invoke(false, MusicVisual.SCOPE)
-            visualActive = false
-        }
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val now = SystemClock.elapsedRealtime()
-        val canAnimate = running && screenOn && visibleToUser && windowVisibility == VISIBLE && isShown
+        val canAnimate = canDisplay()
         val animationAllowed = !reducedMotion && ValueAnimator.areAnimatorsEnabled()
         val motion = canAnimate && animationAllowed
         val tvStyle = if (BuildConfig.FIRE_TV) tvBackgroundStyle else null
@@ -378,11 +386,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
         }
         val active = canAnimate && visibleVisualizer &&
             (mode != MusicVisual.XBOX || motion)
-        if (active != visualActive || (active && activeMode != mode)) {
-            visualActive = active
-            activeMode = mode
-            onVisualActivity?.invoke(active, mode)
-        }
+        lifecycle.drawn(mode, active)
         // Stop once the last visible alpha step has faded. Only one ambient tick may be queued.
         val hasLight = targetIntensity > 0f || intensity > .0001f
         val drifting = if (tvStyle == null) backgroundEnabled && backgroundSpeed > 0f else movingTvBackground
@@ -676,6 +680,39 @@ internal class OrbitMotionView(context: Context) : View(context) {
         private fun addEdge(path: Path, a: Point, b: Point, yOffset: Float = 0f) {
             path.moveTo(a.x, a.y + yOffset)
             path.lineTo(b.x, b.y + yOffset)
+        }
+    }
+}
+
+// Only a draw can activate a mode. Losing visibility must not depend on another draw.
+internal class VisualizerLifecycle(private val notify: (Boolean, MusicVisual) -> Unit) {
+    var mode: MusicVisual? = null
+        private set
+
+    fun visibilityChanged(running: Boolean, screenOn: Boolean, visible: Boolean, windowVisible: Boolean): Boolean {
+        val showing = running && screenOn && visible && windowVisible
+        if (!showing) deactivateVisualizer()
+        return showing
+    }
+
+    fun drawn(current: MusicVisual, active: Boolean) {
+        if (!active) return deactivateVisualizer()
+        if (mode == current) return
+        mode = current
+        notify(true, current)
+    }
+
+    fun deactivateVisualizer() {
+        val previous = mode ?: return
+        mode = null
+        notify(false, previous)
+    }
+
+    fun sync(current: MusicVisual, usable: Boolean, reconnect: Boolean) {
+        if (mode != null && (!usable || mode != current)) {
+            deactivateVisualizer()
+        } else if (reconnect) {
+            notify(mode != null, current)
         }
     }
 }
