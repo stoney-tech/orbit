@@ -45,6 +45,19 @@ class PlaybackLookupTest {
         assertEquals(listOf(dated), scopedFiles(target, listOf(plain, dated), emptySet()))
     }
 
+    @Test fun movieSequelEvidenceSurvivesFinalSelection() {
+        for (row in java.io.File("../../tests/movie-sequels.tsv").readLines().drop(1)) {
+            val (title, year, name, expected) = row.split('\t')
+            val target = VideoIdentity(title, year.toInt())
+            val match = fileIdentity(name)?.let(target.match::playMatch)
+            assertEquals(name, expected, match?.name?.lowercase() ?: "reject")
+            if (match == null) continue
+            val candidate = PlaybackCandidate(MediaEntry(name, name, false, originalName = name),
+                match, true, bytes = 500_000_000)
+            assertEquals(name, match, scopedFiles(target, listOf(candidate), emptySet()).single().match)
+        }
+    }
+
     @Test fun movieTagsPreserveEligibilityWithoutVerifying() {
         for (row in java.io.File("../../tests/movie-tags.tsv").readLines().drop(1)) {
             val (title, year, name) = row.split('\t')

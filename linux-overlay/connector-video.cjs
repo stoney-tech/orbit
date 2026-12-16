@@ -7,7 +7,7 @@ const {spawn, execFile} = require('node:child_process');
 const {once} = require('node:events');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {promisify} = require('node:util');
-const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch,yearlessChoice,hasEpisodeYear} = require('./connector-video-match.cjs');
+const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch,yearlessChoice,hasEpisodeYear,hasMovieSequel} = require('./connector-video-match.cjs');
 const {configuredSourceOffers,exactSourceCandidates} = require('./connector-source-offers.cjs');
 const {resolutionTag,height} = require('./source-quality.cjs');
 
@@ -322,7 +322,7 @@ function titleFiles(item,kind,lookup,includeQuality,token) {
     const confidence=torBoxPlaybackMatch(filename,collection,lookup,files.length===1);
     if(!confidence)return [];
     const edition=torBoxPlaybackEdition(filename,collection,lookup);
-    const requiresChoice=confidence===1 && hasEpisodeYear(filename);
+    const requiresChoice=confidence===1 && (hasEpisodeYear(filename)||hasMovieSequel(filename,lookup));
     return [{reference,confidence,edition,bytes,mediaType,...(requiresChoice?{requiresChoice}:{}),...(includeQuality?{quality:resolutionTag(filename),filename:searchResultName(filename,token)}:{})}];
   });
 }

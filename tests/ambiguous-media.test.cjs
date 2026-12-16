@@ -85,3 +85,15 @@ test('episode title years neither verify nor reject', () => {
   assert.equal(match('The.Office.2005.S02E01 - 1984.mkv', '', office), 3);
   assert.equal(match('The.Office.S02E01 - 02.mkv', '', office), 0);
 });
+
+const sequels = require('node:fs').readFileSync(require('node:path').join(__dirname, 'movie-sequels.tsv'), 'utf8');
+for (const row of sequels.trim().split('\n').slice(1)) {
+  const [title, year, filename, expected] = row.split('\t');
+  test('movie sequel and final choice: ' + filename, () => {
+    const lookup = {title, year:+year};
+    const confidence = match(filename, '', lookup);
+    assert.equal(confidence > 1 ? 'verified' : confidence ? 'possible' : 'reject', expected);
+    if (confidence === 1)
+      assert.equal(yearlessChoice([{filename, confidence, bytes:500_000_000}], lookup, true), undefined);
+  });
+}

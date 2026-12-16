@@ -111,8 +111,20 @@ private val sequelSuffix = Regex("""\b(?:part|chapter|episode|volume) (?:\d+|[iv
 private val yearNumber = Regex("""\b(?:19|20)\d{2}\b""")
 private val releaseTag = Regex("""\b(?:480p|576p|720p|1080[pi]|1440p|2160p|4k|web[- ]?dl|webrip|blu[- ]?ray|bdrip|remux|x26[45]|h26[45]|hevc|hdr10)\b""", RegexOption.IGNORE_CASE)
 // Only interpret extra tags after the requested title. "Web" can be part of "Madame Web".
-private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd ?rip|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)"""
+private const val movieTag = """(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|dts|dd[257] 1|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)"""
 private val movieTags = Regex("""$movieTag(?:\s+$movieTag)*""")
+
+private val firstMovieTag = Regex("""^$movieTag """)
+// VI can be a language tag inside the release metadata. A leading VI is title evidence.
+private val technicalTokens = Regex("""\b(?:$movieTag|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )vi)\b""")
+private val sequelNumber = Regex("""\b(?:part|chapter|volume|episode|[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b""")
+private fun numberedSuffix(suffix: String) = sequelNumber.containsMatchIn(technicalTokens.replace(suffix, " "))
+
+internal fun movieSequel(filename: String, title: String): Boolean {
+    val name = lookupTitle(spacedFileName(cleanName(filename)))
+    val prefix = lookupTitle(title) + " "
+    return name.startsWith(prefix) && numberedSuffix(name.drop(prefix.length))
+}
 
 // A number in the episode title is never independent series-year evidence.
 internal fun episodeYears(value: String, beforeTitle: Boolean = false): Set<Int> {
@@ -135,6 +147,7 @@ internal data class TitleIdentity(
     val episode: Int?,
     val imdb: String?,
     val conflictingEpisodeYear: Boolean = false,
+    val possibleSequel: Boolean = false,
 ) {
     val display: String get() = when {
         season != null && episode != null -> "$title · S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
@@ -144,6 +157,7 @@ internal data class TitleIdentity(
     val workKey: String? get() = imdb?.let { "$it:${if (season == null) "movie" else "show"}" }
 
     fun matches(candidate: TitleIdentity): Boolean {
+        if (candidate.possibleSequel) return false
         if (candidate.conflictingEpisodeYear && (imdb == null || imdb != candidate.imdb)) return false
         if (season != candidate.season || episode != candidate.episode) return false
         if (year != null && candidate.year != year && !(imdb != null && imdb == candidate.imdb)) return false
@@ -182,7 +196,8 @@ internal data class TitleIdentity(
                 .replace(imdbPattern, "").trim(' ', '(', ')', '[', ']', '-', '·')
             if (name.isBlank() && imdb == null) return null
             return TitleIdentity(name.ifBlank { imdb.orEmpty() }, parsedYear,
-                episode?.groupValues?.get(1)?.toInt(), episode?.groupValues?.get(2)?.toInt(), imdb, conflict)
+                episode?.groupValues?.get(1)?.toInt(), episode?.groupValues?.get(2)?.toInt(), imdb, conflict,
+                episode == null && movieSequel(spaced, name))
         }
     }
 }
@@ -245,9 +260,13 @@ internal fun TitleIdentity.playMatch(other: TitleIdentity): PlayMatch? {
     val name = lookupTitle(title)
     val candidate = lookupTitle(other.title)
     if (name.isEmpty()) return null
-    if (name != candidate && candidate != "$name group" &&
-        !(season == null && candidate.startsWith("$name ") && movieTags.matches(candidate.drop(name.length + 1)))) return null
-    if (imdb != null && other.imdb != null) return PlayMatch.VERIFIED.takeIf { imdb.equals(other.imdb, true) }
+    val suffix = candidate.removePrefix("$name ")
+    val tagged = season == null && candidate.startsWith("$name ")
+    val sequel = tagged && firstMovieTag.containsMatchIn(suffix) && numberedSuffix(suffix)
+    if (name != candidate && candidate != "$name group" && !sequel && !(tagged && movieTags.matches(suffix))) return null
+    if (imdb != null && other.imdb != null && !imdb.equals(other.imdb, true)) return null
+    if (sequel || other.possibleSequel) return PlayMatch.POSSIBLE
+    if (imdb != null && other.imdb != null) return PlayMatch.VERIFIED
     if (other.conflictingEpisodeYear) return PlayMatch.POSSIBLE
     // Missing-year files need the full candidate set before deciding whether to play.
     return if (year != null && other.year != null) PlayMatch.VERIFIED else PlayMatch.POSSIBLE

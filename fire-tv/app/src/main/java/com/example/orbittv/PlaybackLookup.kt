@@ -27,13 +27,19 @@ internal class ChooseFile(val target: VideoIdentity, val files: List<PlaybackCan
 // Resolve identity before ranking by resolution. Never promote a weaker file after a link fails.
 private fun MediaEntry.hasEpisodeYear() = episodeYears(originalName.ifBlank { title }).isNotEmpty()
 
+// Cached identities may have discarded sequel metadata after the first release tag.
+private fun PlaybackCandidate.checkMovieSuffix(target: VideoIdentity): PlaybackCandidate =
+    if (target.episode == null && movieSequel(entry.originalName.ifBlank { entry.title }, target.title))
+        copy(match = PlayMatch.POSSIBLE, requiresChoice = true)
+    else this
+
 internal fun scopedFiles(target: VideoIdentity, files: List<PlaybackCandidate>, catalogueYears: Set<Int>,
                          complete: Boolean = true): List<PlaybackCandidate> {
-    val distinct = files.distinctBy { it.entry.uri }
+    val distinct = files.distinctBy { it.entry.uri }.map { it.checkMovieSuffix(target) }
     val confirmed = distinct.filter { it.match == PlayMatch.VERIFIED }
     if (confirmed.isNotEmpty()) return confirmed
     // Episode coordinates, file size and uniqueness cannot settle a numeric episode title.
-    if (target.episode != null && files.any { it.requiresChoice || it.entry.hasEpisodeYear() }) return distinct
+    if (distinct.any { it.requiresChoice || target.episode != null && it.entry.hasEpisodeYear() }) return distinct
     val years = catalogueYears + listOfNotNull(target.year) + distinct.mapNotNull { it.entry.playbackIdentity()?.year }
     if (years.size > 1) return distinct
     // Size is supporting evidence only after exact title, type and year checks.
@@ -136,7 +142,8 @@ internal class PlaybackLookup(
         var reportStep: (String) -> Unit = status
 
         fun remember(matches: List<PlaybackCandidate>) {
-            for (candidate in matches) {
+            for (file in matches) {
+                val candidate = file.checkMovieSuffix(target)
                 if (candidate.match != PlayMatch.VERIFIED) {
                     uncertain += candidate
                     continue

@@ -27,7 +27,10 @@ function integerInRange(value, min, max) {
 }
 const words = (name) => name.replace(/['’]/g, '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
 const yearMarker = /^(?:18[7-9]\d|19\d{2}|20\d{2}|2100)$/;
-const movieMarker = /(?<!\S)(?:18[7-9]\d|19\d{2}|20\d{2}|2100|\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd ?rip|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)(?!\S)/gu;
+const movieTag = /(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|dts|dd[257] 1|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)/;
+const movieMarker = new RegExp('(?<!\\S)(?:' + yearMarker.source.slice(1,-1) + '|' + movieTag.source + ')(?!\\S)', 'gu');
+// VI is a tag inside release metadata, never strip it from the start of the suffix.
+const technicalTokens = new RegExp('\\b(?:' + movieTag.source + '|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )vi)\\b', 'g');
 const episodeMarker = /(?<![\p{L}\p{N}])(?:s(\d{1,3})[ ._-]*e(\d{1,4})|(\d{1,3})x(\d{1,4}))(?![\p{L}\p{N}])/iu;
 const seasonMarker = /(?<![\p{L}\p{N}])(?:season[ ._-]*|s)(\d{1,3})(?![\p{L}\p{N}])/iu;
 const anotherEpisode = /^(?:[ ._]*-[ ._]*(?!(?:19|20)\d{2}\b)e?|[ ._]+e)\d{1,4}(?!\d|p)/iu;
@@ -64,6 +67,16 @@ function torBoxPlaybackEdition(filename, collection, lookup) {
     };
     return [...new Set([...(edition(filename)), ...edition(collection)])].sort().join(':');
 }
+// Inspect only the suffix of a matched title, ignoring split codec and audio tags.
+function hasMovieSequel(filename, lookup) {
+    if (lookup.episode !== undefined || !filename) return false;
+    const name = words(releaseName(filename.split(/[\\/]/).pop()));
+    const title = titleTargets(lookup).filter(t => name === t || name.startsWith(t + ' '))
+        .sort((a,b) => b.length - a.length)[0];
+    return !!title && /\b(?:part|chapter|volume|episode|[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b/.test(name.slice(title.length + 1).replace(technicalTokens, ' '));
+}
+exports.hasMovieSequel = hasMovieSequel;
+
 function movieMatch(name, targets, year) {
     const normalized = words(name);
     if (targets.includes(canonicalTitle(normalized)))
@@ -73,7 +86,7 @@ function movieMatch(name, targets, year) {
         if (!targets.includes(prefix) && !targets.includes(prefix.replace(editionNames, '').trim()))
             continue;
         const suffix = normalized.slice(match.index);
-        if (supplementalVideo.test(suffix) || sequelMarker.test(suffix) || episodeMarker.test(suffix) ||
+        if (supplementalVideo.test(suffix) || (yearMarker.test(match[0]) && sequelMarker.test(suffix)) || episodeMarker.test(suffix) ||
             seasonMarker.test(suffix) || multiEpisodeMarker.test(suffix))
             return 0;
         const years = suffix.split(' ').filter(value => yearMarker.test(value));
@@ -148,7 +161,8 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
     }
     const matchMovie = value => movieMatch(value, targets, lookup.year);
     const confidence = matchMovie(name);
-    if (confidence === 3) return verified(confidence);
+    const review = hasMovieSequel(name, lookup);
+    if (confidence === 3) return review ? 1 : verified(confidence);
     if (confidence < 0)
         return 0;
     const folderConfidence = folders.map(matchMovie);
@@ -156,7 +170,7 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
     if (folderConfidence.includes(-1))
         return 0;
     if (confidence)
-        return verified(Math.max(confidence, verifiedFolder ? 2 : 0));
+        return review ? 1 : verified(Math.max(confidence, verifiedFolder ? 2 : 0));
     if (!onlyVideo || !/^(?:movie|feature|main|video)(?: \d(?:\d)?)?$/.test(words(name)))
         return 0;
     return verifiedFolder ? 2 : 0;
@@ -164,7 +178,7 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
 
 // Apply this only to exact title candidates whose identity was not settled by a year or ID.
 exports.yearlessChoice = function yearlessChoice(files, lookup, complete) {
-    if (lookup.multipleYears || files.some(file => file.requiresChoice || exports.hasEpisodeYear(file.filename))) return;
+    if (lookup.multipleYears || files.some(file => file.requiresChoice || exports.hasEpisodeYear(file.filename) || hasMovieSequel(file.filename, lookup))) return;
     const years = new Set();
     for (const file of files) {
         const name = words(releaseName(file.filename ?? ''));

@@ -169,16 +169,28 @@ def torbox_candidates(request, cache):
     return [(key, item, 'TorBox') for key, item in pairs[:30]]
 
 
+MOVIE_TAG = re.compile(r'(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd(?: ?rip)?|dl|dts|dd[257] 1|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)')
+# Treat VI as metadata after a tag, while retaining a leading sequel numeral.
+TECHNICAL_TOKENS = re.compile(r'\b(?:' + MOVIE_TAG.pattern + r'|[257] 1(?: [24])?|(?:8|10|12) bit|(?<= )vi)\b')
+
+
+def movie_sequel(name, request):
+    words = title_words(re.split(r'[/\\]', name)[-1])
+    titles = [title_words(t) for t in (request.get('title'), request.get('originalTitle')) if t]
+    title = max((t for t in titles if words[:len(t)] == t), key=len, default=[])
+    suffix = TECHNICAL_TOKENS.sub(' ', ' '.join(words[len(title):]))
+    return bool(title and re.search(r'\b(?:part|chapter|volume|episode|[0-9]{1,3}|[ivxlcdm]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b', suffix))
+
+
 def playback_file_filter(request, season, episode):
     """Check actual file identity before ranking by size. Listings are discovery hints."""
     year = str(request.get('year') or '')
     titles = [title_words(t) for t in (request.get('title'), request.get('originalTitle'))
               if isinstance(t, str) and title_words(t)]
     marker = re.compile(r'\b(?:s(\d{1,3}) *e(\d{1,4})|(\d{1,3})x(\d{1,4}))\b')
-    technical = re.compile(r'(?:\d{3,4}p|1080i|4k|web(?: ?(?:dl|rip))?|blu(?: ?ray)?|b[dr]rip|dvd ?rip|remux|hdtv|x26[45]|h ?26[45]|hevc|av1|hdr10)')
 
     def release_tag(words):
-        return technical.fullmatch(words[0]) or technical.fullmatch(' '.join(words[:2]))
+        return MOVIE_TAG.fullmatch(words[0]) or MOVIE_TAG.fullmatch(' '.join(words[:2]))
 
     def folder_score(words, title):
         if words[:len(title)] != title:
@@ -249,11 +261,14 @@ def playback_file_filter(request, season, episode):
             dated = bool(year and dates)
             if -1 in scores and not dated:
                 continue
-            if dates and rest[0] == dates[0]:
+            leading_year = bool(dates and rest[0] == dates[0])
+            if leading_year:
                 rest = rest[1:]
-            if rest and (not release_tag(rest) or re.search(
+            if rest and (not release_tag(rest) or leading_year and re.search(
                     r'\b(?:part|chapter|volume|episode) (?:\d+|[ivxlcdm]+)\b', ' '.join(rest))):
                 continue
+            if not episode and movie_sequel(name, request):
+                return 1
             if identified:
                 return 4
             if suffix_years - {year}:
@@ -325,6 +340,8 @@ def resolve_request(request, token, cache, picker=None):
         requires_choice = False
         for i, (_, item, _, _, file) in enumerate(choices):
             name = str(file.get('name') or file.get('short_name') or '').split('/')[-1]
+            if not episode and movie_sequel(name, request):
+                requires_choice = True
             if episode and (episode_years(name) or item.get('requires_choice') or episode_years(item.get('title') or '')):
                 requires_choice = True
             years.update(word for word in title_words(name) if re.fullmatch(r'(?:18|19|20)\d\d', word))

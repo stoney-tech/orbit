@@ -79,6 +79,19 @@ class MediaMatchingTests(unittest.TestCase):
             self.selected(target, ['Show.S01E01.mkv'], listing='Show.S01E01.1917.AV1')
         self.assertEqual(self.selected(target, ['Show.S01E01.1917.mkv', 'Show.1917.S01E01.mkv']), 1)
 
+    def test_sequels_require_choice_through_final_selection(self):
+        for row in (ROOT / 'tests/movie-sequels.tsv').read_text().splitlines()[1:]:
+            title, year, name, expected = row.split('\t')
+            target = dict(title=title, year=int(year))
+            with self.subTest(name=name):
+                score = resolver.playback_file_filter(target, 0, 0)({'name': name}, '', True)
+                self.assertEqual('verified' if score > 1 else 'possible' if score else 'reject', expected)
+                if expected == 'possible':
+                    with self.assertRaises(resolver.ChooseFile):
+                        self.selected(target, [name], sizes=[500_000_000])
+                else:
+                    self.assertEqual(self.selected(target, [name]), 0 if expected == 'verified' else None)
+
     def test_movie_tags_preserve_eligibility_without_verifying(self):
         for row in (ROOT / 'tests/movie-tags.tsv').read_text().splitlines()[1:]:
             title, year, name = row.split('\t')
