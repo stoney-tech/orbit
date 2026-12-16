@@ -37,29 +37,19 @@ internal class OrbitMusicSignal {
 
 /** A read-only tap on the PCM Media3 sends to the audio sink. */
 @OptIn(UnstableApi::class)
-internal class OrbitAudioAnalysis : BaseAudioProcessor() {
+internal class OrbitAudioAnalysis(
+    private var visualizerWorker: java.util.concurrent.ExecutorService? = null
+) : BaseAudioProcessor() {
     @Volatile private var analyzing = false
     private val samples by lazy { FloatArray(1 shl 16) }
     private val levels by lazy { Array(256) { FloatArray(5) } }
     private var xboxEnabled = false
-    private var nebulaEnabled = false
-    private val nebulaAnalysis by lazy { NebulaAnalysis() }
-    private val nebulaInput by lazy { FloatArray(NebulaAnalysis.longSize * 2) }
-    private val nebulaOutput by lazy { NebulaSignal() }
-    private val nebulaPublished by lazy { NebulaSignal() }
-    private val stereoHistory by lazy { FloatArray(fullRateSamples.size / 256) }
-    private var stereoPower = 0f
-    private var sidePower = 0f
-    private var stereoWidth = 0f
-    private var nebulaShortEnd = -1L
-    private var nebulaLongEnd = -1L
-    private var nebulaPublishedGeneration = -1
     private val fullRateSamples by lazy { FloatArray(1 shl 17) }
     private val xboxDsp by lazy { WebsiteXboxAudio() }
     private val xboxInput by lazy { FloatArray(WebsiteXboxMath.xboxFftSize) }
     private val xboxOutput by lazy { WebsiteXboxSignal() }
     private val xboxPublished by lazy { WebsiteXboxSignal() }
-    private var visualizerWorker: java.util.concurrent.ExecutorService? = null
+    private val playbackPower by lazy { PlaybackPower(fullRateSamples.size) }
     private var workerBusy = false
     private var fullRateGeneration = 0
     private var xboxPublishedGeneration = -1
@@ -93,17 +83,15 @@ internal class OrbitAudioAnalysis : BaseAudioProcessor() {
     private var generation = 0
 
     @Synchronized
-    fun setEnabled(value: Boolean, xbox: Boolean = false, nebula: Boolean = false) {
+    fun setEnabled(value: Boolean, xbox: Boolean = false) {
         if (closed) return
         val captureXbox = value && xbox
-        val captureNebula = value && nebula && !captureXbox
-        if (analyzing && !value || xboxEnabled != captureXbox || nebulaEnabled != captureNebula) {
+        if (analyzing && !value || xboxEnabled != captureXbox) {
             generation++
             clear()
         }
         analyzing = value
         xboxEnabled = captureXbox
-        nebulaEnabled = captureNebula
     }
 
     override fun onConfigure(input: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
@@ -151,8 +139,9 @@ internal class OrbitAudioAnalysis : BaseAudioProcessor() {
         if (!analyzing) return
         val format = inputAudioFormat
         if (firstSampleUs == C.TIME_UNSET) firstSampleUs = inputPresentationUs
-        val fullRate = xboxEnabled || nebulaEnabled
+        val fullRate = xboxEnabled
         if (fullRate && fullRateFirstUs == C.TIME_UNSET) fullRateFirstUs = inputPresentationUs
+        val power = if (fullRate) playbackPower else null
         val scale = 1f / (32768f * format.channelCount)
         val order = input.order()
         input.order(ByteOrder.LITTLE_ENDIAN)
@@ -162,31 +151,23 @@ internal class OrbitAudioAnalysis : BaseAudioProcessor() {
             val left = input.getShort(offset).toInt()
             val right = if (format.channelCount > 1) input.getShort(offset + 2).toInt() else left
             var sum = if (format.channelCount > 1) left + right else left
-            for (channel in 2 until format.channelCount) sum += input.getShort(offset + 2 * channel)
+            var sumSquares = left.toFloat() * left
+            if (format.channelCount > 1) sumSquares += right.toFloat() * right
+            for (channel in 2 until format.channelCount) {
+                val value = input.getShort(offset + 2 * channel).toInt()
+                sum += value
+                sumSquares += value.toFloat() * value
+            }
             val mono = sum * scale
-            if (fullRate) {
+            if (power != null) {
+                val index = fullRateFrames.toInt() and fullRateSamples.lastIndex
+                power.record(index, sumSquares, format.channelCount)
                 // Match Web Audio's speaker downmix for 5.1 as well as ordinary mono/stereo PCM.
                 val sample = if (format.channelCount == 6) (
                     (left + right) * .70710677f + input.getShort(offset + 4) +
                         (input.getShort(offset + 8) + input.getShort(offset + 10)) * .5f
                     ) / 32768f else mono
-                // Keep the website downmix exact. Nebula also retains some side energy for wide or anti-phase mixes.
-                val mixed = if (nebulaEnabled) sample + (left - right) * stereoWidth * (.45f / 65536f) else sample
-                fullRateSamples[fullRateFrames.toInt() and fullRateSamples.lastIndex] = mixed
-                if (nebulaEnabled && format.channelCount > 1) {
-                    val lr = left.toFloat()
-                    val rr = right.toFloat()
-                    val side = lr - rr
-                    sidePower += side * side
-                    stereoPower += lr * lr + rr * rr
-                    if ((fullRateFrames and 255L) == 255L) {
-                        val targetWidth = sqrt(sidePower / (2f * stereoPower + 1f))
-                        stereoWidth += (targetWidth - stereoWidth) * .35f
-                        stereoHistory[(fullRateFrames.toInt() ushr 8) and stereoHistory.lastIndex] = stereoWidth
-                        stereoPower = 0f
-                        sidePower = 0f
-                    }
-                }
+                fullRateSamples[index] = sample
                 fullRateFrames++
                 offset += format.bytesPerFrame
                 continue
@@ -257,70 +238,58 @@ internal class OrbitAudioAnalysis : BaseAudioProcessor() {
     }.also { visualizerWorker = it }
 
     @Synchronized
-    fun copyXboxInto(target: WebsiteXboxSignal) {
+    fun copyXboxInto(target: WebsiteXboxSignal, parked: Boolean = false) {
         val end = if (xboxEnabled) fullRateEnd() else -1L
         if (end < 0L) {
             target.silence()
             return
         }
+        // The FFT worker publishes asynchronously. The gate must see this poll's energy immediately.
+        val rms = playbackPower.rms(end, oldestFullRate())
+        if (parked && rms < VisualizerIdle.wakeRms) {
+            target.silence()
+            target.pcmRms = rms
+            return
+        }
+        val submit = !workerBusy && end != xboxLastEnd
+        if (submit) copyFullRate(end, WebsiteXboxMath.xboxFftSize, xboxInput)
+        if (parked && submit) {
+            // Supply the waking waveform on this poll, without waiting for the worker's spectrum.
+            xboxPublished.silence()
+            xboxPublished.readWave(xboxInput, nativeRate)
+            xboxPublished.audioTimeUs = playbackPositionUs
+            xboxPublishedGeneration = fullRateGeneration
+        }
         if (xboxPublishedGeneration == fullRateGeneration) target.copyFrom(xboxPublished) else target.silence()
-        if (workerBusy || end == xboxLastEnd) return
-        copyFullRate(end, WebsiteXboxMath.xboxFftSize, xboxInput)
-        val source = fullRateGeneration
-        val rate = nativeRate
-        val timestamp = playbackPositionUs
+        target.pcmRms = rms
+        if (!submit) return
+        // One job owns both the input window and its metadata until workerBusy is released.
+        // Executor submission publishes these writes. A flush invalidates the generation only.
+        xboxJob.source = fullRateGeneration
+        xboxJob.rate = nativeRate
+        xboxJob.timestamp = playbackPositionUs
         workerBusy = true
         xboxLastEnd = end
-        worker().execute {
+        worker().execute(xboxJob)
+    }
+
+    private val xboxJob = object : Runnable {
+        var source = 0
+        var rate = 0
+        var timestamp = 0L
+
+        override fun run() {
             try {
                 xboxDsp.measure(xboxInput, rate, source, xboxOutput)
                 xboxOutput.audioTimeUs = timestamp
-                synchronized(this) {
+                synchronized(this@OrbitAudioAnalysis) {
                     if (!closed && xboxEnabled && fullRateGeneration == source) {
                         xboxPublished.copyFrom(xboxOutput)
                         xboxPublishedGeneration = source
                     }
                 }
             } finally {
-                synchronized(this) { workerBusy = false }
-            }
-        }
-    }
-
-    @Synchronized
-    fun copyNebulaInto(target: NebulaSignal) {
-        val end = if (nebulaEnabled) fullRateEnd() else -1L
-        if (end < 0L) {
-            target.silence()
-            return
-        }
-        val timestamp = playbackPositionUs
-        val timeUs = if (timestamp != C.TIME_UNSET) timestamp else end * 1_000_000L / nativeRate
-        if (nebulaPublishedGeneration == fullRateGeneration &&
-            timeUs - nebulaPublished.timeUs <= 180_000L) target.copyFrom(nebulaPublished) else target.silence()
-        if (workerBusy || (nebulaShortEnd >= 0L && end - nebulaShortEnd < nativeRate / 28)) return
-        val long = nebulaLongEnd < 0L || end - nebulaLongEnd >= nativeRate / 9
-        val size = if (long) NebulaAnalysis.longFrames(nativeRate) else NebulaAnalysis.shortSize
-        copyFullRate(end, size, nebulaInput)
-        val side = if (inputAudioFormat.channelCount <= 1 || end < 256L) 0f
-            else if (fullRateFrames - end < 256L) stereoWidth
-            else stereoHistory[((end - 1).toInt() ushr 8) and stereoHistory.lastIndex]
-        val source = fullRateGeneration
-        val rate = nativeRate
-        workerBusy = true
-        nebulaShortEnd = end
-        if (long) nebulaLongEnd = end
-        worker().execute {
-            try {
-                nebulaAnalysis.measure(nebulaInput, size, rate, side, timeUs, source, long, nebulaOutput)
-                synchronized(this) {
-                    if (!closed && nebulaEnabled && fullRateGeneration == source) {
-                        nebulaPublished.copyFrom(nebulaOutput)
-                        nebulaPublishedGeneration = source
-                    }
-                }
-            } finally {
-                synchronized(this) { workerBusy = false }
+                synchronized(this@OrbitAudioAnalysis) { workerBusy = false }
             }
         }
     }
@@ -363,11 +332,5 @@ internal class OrbitAudioAnalysis : BaseAudioProcessor() {
         xboxLastEnd = -1L
         fullRateGeneration++
         xboxPublishedGeneration = -1
-        nebulaPublishedGeneration = -1
-        nebulaShortEnd = -1L
-        nebulaLongEnd = -1L
-        stereoPower = 0f
-        sidePower = 0f
-        stereoWidth = 0f
     }
 }

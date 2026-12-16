@@ -3,7 +3,7 @@
 import {useEffect,useState} from 'react';
 import Visualizer from './visualizer';
 import {
- readVisualMode,readVisualizerOptions,validVisualMode,visualizerChangeEvent,visualizerDefaults,visualizerRanges,
+ readVisualMode,readVisualizerOptions,scopeStyleLabels,scopeStyles,validVisualMode,visualizerChangeEvent,visualizerDefaults,visualizerRanges,
  visualModes,visualModeLabels,writeVisualMode,writeVisualizerOptions,type VisualMode,type VisualizerOptions,
 } from './visualizer-preferences';
 
@@ -22,7 +22,7 @@ function showValue(key:Dial,value:number) {
  return Math.round(value*100)+'%';
 }
 
-export default function VisualizerSettings({analyser,playing,color}:{analyser?:AnalyserNode|null;playing?:boolean;color?:string}={}) {
+export default function VisualizerSettings({analyser,playing,color,reducedMotion}:{analyser?:AnalyserNode|null;playing?:boolean;color?:string;reducedMotion?:boolean}={}) {
  const [mode,setMode]=useState<VisualMode>('xbox');
  const [options,setOptions]=useState(visualizerDefaults.xbox);
  const [status,setStatus]=useState('');
@@ -62,6 +62,12 @@ export default function VisualizerSettings({analyser,playing,color}:{analyser?:A
       {visualModes.map(value=><option key={value} value={value}>{visualModeLabels[value]}</option>)}
      </select>
     </label>
+    {mode==='oscilloscope'&&<label>Oscilloscope style
+     <select aria-label="Oscilloscope style" value={options.scopeStyle}
+      onChange={event=>update({...options,scopeStyle:event.target.value==='strands'?'strands':'classic'})}>
+      {scopeStyles.map(value=><option key={value} value={value}>{scopeStyleLabels[value]}{value==='strands'?' (preview)':''}</option>)}
+     </select>
+    </label>}
     {controls[mode].map(key=>{
      const [min,max,step]=visualizerRanges[key];
      return <label className="orbit-visualizer-dial" key={key}>
@@ -80,8 +86,8 @@ export default function VisualizerSettings({analyser,playing,color}:{analyser?:A
     {status&&<p role="status">{status}</p>}
    </div>
    <figure className="orbit-visualizer-preview" aria-label="Live visualizer preview">
-    <Visualizer mode={mode} analyser={analyser} playing={playing} color={color} preview/>
-    <figcaption>{visualModeLabels[mode]}</figcaption>
+    <Visualizer mode={mode} analyser={analyser} playing={playing} color={color} reducedMotion={reducedMotion} preview/>
+    <figcaption>{visualModeLabels[mode]}{mode==='oscilloscope'&&options.scopeStyle==='strands'?' · '+scopeStyleLabels.strands:''}</figcaption>
    </figure>
   </div>
  </section>;

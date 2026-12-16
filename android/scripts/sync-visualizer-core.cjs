@@ -1,11 +1,30 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const [desktopPath] = process.argv.slice(2).filter(argument => argument !== '--check');
-const desktop = path.resolve(desktopPath || path.join(__dirname, '../../orbit-about-website/.sites-checkout'));
-const ts = require(path.join(desktop, 'node_modules/typescript'));
-const source = ts.createSourceFile('falling-lines-core.ts',
-  fs.readFileSync(path.join(desktop, 'app/falling-lines-core.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
-const android = path.resolve(__dirname, '../app/src/main/java/com/example/orbittv/LinuxFallingLines.kt');
+const [inputPath] = process.argv.slice(2).filter(argument => argument !== '--check');
+const inputs = path.resolve(inputPath || path.join(__dirname, '../../shared-app-inputs'));
+const ts = require(path.join(inputs, 'node_modules/typescript'));
+// Each shared core becomes a Kotlin object in both native trees.
+const cores = [
+  ['falling-lines-core.ts', 'LinuxFallingLines', 'shared-app-inputs/app/falling-lines-core.ts'],
+  ['oscilloscope-core.ts', 'OrbitScopeCore', 'shared-app-inputs/app/oscilloscope-core.ts'],
+];
+const trees = ['../app/src/main/java/com/example/orbittv', '../../fire-tv/app/src/main/java/com/example/orbittv']
+  .map(tree => path.resolve(__dirname, tree));
+const linux = path.resolve(__dirname, '../../linux-release/work/orbit-about-website/.sites-checkout/app');
+const check = process.argv.includes('--check');
+function sync(target, generated) {
+  if (!check) return fs.writeFileSync(target, generated);
+  if (!fs.existsSync(target) || !fs.lstatSync(target).isFile() || fs.readFileSync(target, 'utf8') !== generated) {
+    throw Error(path.relative(path.resolve(__dirname, '../..'), target) + ' is out of sync with shared-app-inputs');
+  }
+}
+
+// Export real files so a standalone Linux source archive needs no external links.
+for (const file of [...cores.map(([name]) => name), 'strands-core.ts', 'strands-visual.ts']) {
+  sync(path.join(linux, file), fs.readFileSync(path.join(inputs, 'app', file), 'utf8'));
+}
+
+let source;
 
 function expression(node) {
   if (ts.isNumericLiteral(node)) {
@@ -26,29 +45,36 @@ function expression(node) {
   throw Error('Unsupported portable expression ' + node.getText(source));
 }
 
-const declarations = source.statements.map(statement => {
-  if (ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1) {
-    const {name, initializer} = statement.declarationList.declarations[0];
-    if (!initializer || !ts.isNumericLiteral(initializer)) throw Error('Expected a numeric constant');
-    const literal = initializer.getText(source);
-    return '    const val ' + name.getText(source) + ' = ' + (/^\d+$/.test(literal) ? literal : expression(initializer));
-  }
-  if (ts.isFunctionDeclaration(statement) && statement.body?.statements.length === 1) {
-    const result = statement.body.statements[0];
-    if (!ts.isReturnStatement(result) || !result.expression ||
-        !statement.parameters.every(param => param.type?.kind === ts.SyntaxKind.NumberKeyword)) {
-      throw Error('Expected a single numeric return expression');
+function generate(file, object, origin) {
+  source = ts.createSourceFile(file, fs.readFileSync(path.join(inputs, 'app', file), 'utf8'), ts.ScriptTarget.Latest, true);
+  const declarations = source.statements.map(statement => {
+    if (ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1) {
+      const {name, initializer} = statement.declarationList.declarations[0];
+      if (!initializer || !ts.isNumericLiteral(initializer)) throw Error('Expected a numeric constant');
+      const literal = initializer.getText(source);
+      return '    const val ' + name.getText(source) + ' = ' + (/^\d+$/.test(literal) ? literal : expression(initializer));
     }
-    const resultType = statement.type?.kind === ts.SyntaxKind.BooleanKeyword ? 'Boolean' : 'Float';
-    return '    fun ' + statement.name.text + '(' +
-      statement.parameters.map(param => param.name.getText(source) + ': Float').join(', ') +
-      '): ' + resultType + ' =\n        ' + expression(result.expression);
-  }
-  throw Error('Unsupported portable declaration ' + statement.getText(source));
-});
+    if (ts.isFunctionDeclaration(statement) && statement.body?.statements.length === 1) {
+      const result = statement.body.statements[0];
+      if (!ts.isReturnStatement(result) || !result.expression ||
+          !statement.parameters.every(param => param.type?.kind === ts.SyntaxKind.NumberKeyword)) {
+        throw Error('Expected a single numeric return expression');
+      }
+      const resultType = statement.type?.kind === ts.SyntaxKind.BooleanKeyword ? 'Boolean' : 'Float';
+      return '    fun ' + statement.name.text + '(' +
+        statement.parameters.map(param => param.name.getText(source) + ': Float').join(', ') +
+        '): ' + resultType + ' =\n        ' + expression(result.expression);
+    }
+    throw Error('Unsupported portable declaration ' + statement.getText(source));
+  });
 
-const generated = 'package com.example.orbittv\n\n// Generated from the shipped Linux scene’s app/falling-lines-core.ts by scripts/sync-visualizer-core.cjs.\n' +
-  'internal object LinuxFallingLines {\n' + declarations.join('\n\n') + '\n}\n';
-if (process.argv.includes('--check')) {
-  if (fs.readFileSync(android, 'utf8') !== generated) throw Error('The checked-in Android core is out of sync with desktop');
-} else fs.writeFileSync(android, generated);
+  return 'package com.example.orbittv\n\n// Generated from ' + origin + ' by scripts/sync-visualizer-core.cjs.\n' +
+    'internal object ' + object + ' {\n' + declarations.join('\n\n') + '\n}\n';
+}
+
+for (const [file, object, origin] of cores) {
+  const generated = generate(file, object, origin);
+  for (const tree of trees) {
+    sync(path.join(tree, object + '.kt'), generated);
+  }
+}

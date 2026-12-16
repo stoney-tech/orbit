@@ -5,12 +5,34 @@ import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
 
+/** Same ring indices as the waveform, but channel power survives cancellation in the downmix. */
+internal class PlaybackPower(capacity: Int) {
+    private val power = FloatArray(capacity)
+
+    fun record(index: Int, sumSquares: Float, channels: Int) {
+        power[index] = sumSquares / (32768f * 32768f * channels)
+    }
+
+    // Use the playback head, never the queued tail. Missing samples after flush are zero padding.
+    fun rms(end: Long, oldest: Long): Float {
+        val size = WebsiteXboxMath.xboxFftSize
+        var frame = maxOf(oldest, end - size)
+        var sum = 0.0
+        while (frame < end) {
+            sum += power[frame.toInt() and power.lastIndex]
+            frame++
+        }
+        return sqrt(sum / size).toFloat()
+    }
+}
+
 internal class WebsiteXboxSignal {
     val wave = ByteArray(WebsiteXboxMath.xboxFftSize) { 128.toByte() }
     val spectrum = ByteArray(WebsiteXboxMath.xboxFftSize / 2)
     var bass = 0f
     var mids = 0f
     var treble = 0f
+    var pcmRms = 0f
     var intensity = 0f
     var peak = 0f
     var audioTimeUs = C.TIME_UNSET
@@ -20,11 +42,30 @@ internal class WebsiteXboxSignal {
     fun copyFrom(source: WebsiteXboxSignal) {
         source.wave.copyInto(wave)
         source.spectrum.copyInto(spectrum)
+        pcmRms = source.pcmRms
         bass = source.bass; mids = source.mids; treble = source.treble; intensity = source.intensity
         peak = source.peak; audioTimeUs = source.audioTimeUs; sampleRate = source.sampleRate; active = source.active
     }
 
+    // Reuse the exact worker conversion for the first live trace after a parked poll.
+    fun readWave(pcm: FloatArray, rate: Int) {
+        var squareSum = 0f
+        var peak = 0f
+        for (index in pcm.indices) {
+            val byte = ((pcm[index] + 1) * 128).toInt().coerceIn(0, 255)
+            wave[index] = byte.toByte()
+            val sample = (byte - 128) / 128f
+            squareSum += sample * sample
+            peak = maxOf(peak, abs(sample))
+        }
+        intensity = sqrt(squareSum / pcm.size)
+        this.peak = peak
+        sampleRate = rate
+        active = true
+    }
+
     fun silence() {
+        pcmRms = 0f
         if (!active) return
         wave.fill(128.toByte())
         spectrum.fill(0)
@@ -67,21 +108,9 @@ internal class WebsiteXboxAudio {
                 else -> treble += bytes
             }
         }
-        var squareSum = 0f
-        var peak = 0f
-        for (index in pcm.indices) {
-            val byte = ((pcm[index] + 1) * 128).toInt().coerceIn(0, 255)
-            output.wave[index] = byte.toByte()
-            val sample = (byte - 128) / 128f
-            squareSum += sample * sample
-            peak = maxOf(peak, abs(sample))
-        }
         output.bass = bass / (255f * (upperBass - 1))
         output.mids = mids / (255f * (upperMids - upperBass))
         output.treble = treble / (255f * (magnitude.size - upperMids))
-        output.intensity = sqrt(squareSum / pcm.size)
-        output.peak = peak
-        output.sampleRate = sampleRate
-        output.active = true
+        output.readWave(pcm, sampleRate)
     }
 }

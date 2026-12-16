@@ -10,16 +10,17 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class MusicVisual(val label: String) {
-    XBOX("Xbox"), NEBULA("Nebula"), LINES("Falling Lines"), SCOPE("Oscilloscope");
+    XBOX("Xbox"), LINES("Falling Lines"), SCOPE("Oscilloscope");
 
     val usesCanvas get() = this == LINES || this == SCOPE
 
     companion object {
         fun available(television: Boolean): List<MusicVisual> =
-            if (television) listOf(XBOX, LINES, SCOPE) else listOf(XBOX, NEBULA, LINES)
+            if (television) listOf(XBOX, LINES, SCOPE) else listOf(XBOX, SCOPE, LINES)
 
         fun saved(value: String?, television: Boolean = false) = when (value?.trim()?.lowercase()) {
-            "nebula", "oscilloscope", "scope" -> if (television) SCOPE else NEBULA
+            // Nebula was removed; anyone who had it selected moves to the restored Oscilloscope.
+            "nebula", "oscilloscope", "scope" -> SCOPE
             "lines", "flowing lines", "falling lines" -> LINES
             else -> XBOX
         }
@@ -43,39 +44,43 @@ internal enum class VisualAdjustment(val label: String, val min: Int, val max: I
     SPEED("Movement speed", 25, 200), SENSITIVITY("Audio sensitivity", 20, 300),
     SMOOTHING("Audio smoothing", 0, 100), BASS("Bass responsiveness", 0, 150),
     THICKNESS("Line thickness", 75, 300), BRIGHTNESS("Brightness", 35, 140),
-    GLOW("Glow intensity", 0, 100), TRAIL_DENSITY("Pixel density", 0, 100);
+    GLOW("Glow intensity", 0, 100);
 
     fun default(mode: MusicVisual) = when (this) {
         SPEED -> if (mode == MusicVisual.LINES) (LinuxFallingLines.fallingDefaultSpeed * 100).roundToInt() else 100
         SMOOTHING -> (LinuxFallingLines.fallingDefaultSmoothing * 100).roundToInt()
         THICKNESS -> when (mode) {
             MusicVisual.LINES -> (LinuxFallingLines.fallingDefaultThickness * 100).roundToInt()
-            MusicVisual.SCOPE -> 160
+            MusicVisual.SCOPE -> (OrbitScopeCore.scopeDefaultThickness * 100).roundToInt()
             else -> 140
         }
         GLOW -> if (mode == MusicVisual.LINES) (LinuxFallingLines.fallingDefaultGlow * 100).roundToInt() else 50
-        TRAIL_DENSITY -> 45
         else -> 100
-    }
-
-    fun label(mode: MusicVisual, television: Boolean) = when {
-        !television || mode != MusicVisual.SCOPE -> label
-        this == SPEED -> "Particle speed"
-        this == SENSITIVITY -> "Intensity"
-        else -> label
     }
 
     companion object {
         fun available(mode: MusicVisual, television: Boolean): List<VisualAdjustment> = when (mode) {
             MusicVisual.XBOX -> listOf(SPEED, SENSITIVITY, BRIGHTNESS)
-            MusicVisual.SCOPE -> if (television) listOf(SENSITIVITY, SMOOTHING, SPEED, TRAIL_DENSITY, GLOW)
-                else entries.filterNot { it == SPEED || it == BASS || it == TRAIL_DENSITY }
-            else -> entries.filterNot { it == TRAIL_DENSITY }
+            // The TV and phone share one particle-free Oscilloscope, so they offer the same adjustments.
+            MusicVisual.SCOPE -> entries.filterNot { it == SPEED || it == BASS }
+            MusicVisual.LINES -> entries
         }
     }
 }
 
 internal class VisualPreferences(private val preferences: SharedPreferences, private val television: Boolean = false) {
+    init {
+        // Consume the legacy override once so restoring defaults cannot resurrect it.
+        val oldKey = "music-visual-NEBULA-quality"
+        val scopeKey = key(MusicVisual.SCOPE, "quality")
+        val legacy = preferences.getString(oldKey, null)
+        if (legacy != null && VisualQuality.entries.any { it.name == legacy }) {
+            val editor = preferences.edit()
+            if (!preferences.contains(scopeKey)) editor.putString(scopeKey, legacy)
+            editor.remove(oldKey).apply()
+        }
+    }
+
     fun key(mode: MusicVisual, name: String) = "music-visual-${mode.name}-$name"
     var mode: MusicVisual
         get() {
@@ -102,8 +107,7 @@ internal class VisualPreferences(private val preferences: SharedPreferences, pri
     }
 
     fun quality(mode: MusicVisual): VisualQuality {
-        val saved = preferences.getString(key(mode, "quality"),
-            if (mode == MusicVisual.NEBULA) preferences.getString("music-visual-SCOPE-quality", null) else null)
+        val saved = preferences.getString(key(mode, "quality"), null)
         return VisualQuality.entries.firstOrNull { it.name == saved } ?: VisualQuality.AUTO
     }
 
@@ -115,9 +119,7 @@ internal class VisualPreferences(private val preferences: SharedPreferences, pri
         value(mode, VisualAdjustment.SPEED) / 100f, value(mode, VisualAdjustment.SENSITIVITY) / 100f,
         value(mode, VisualAdjustment.SMOOTHING) / 100f, value(mode, VisualAdjustment.BASS) / 100f,
         value(mode, VisualAdjustment.THICKNESS) / 100f, value(mode, VisualAdjustment.BRIGHTNESS) / 100f,
-        value(mode, VisualAdjustment.GLOW) / 100f, quality(mode),
-        trailDensity = if (television && mode == MusicVisual.SCOPE) value(mode, VisualAdjustment.TRAIL_DENSITY) / 100f
-            else 0f
+        value(mode, VisualAdjustment.GLOW) / 100f, quality(mode)
     )
 
     fun restore(mode: MusicVisual) {
@@ -132,7 +134,7 @@ internal class VisualPreferences(private val preferences: SharedPreferences, pri
 internal data class MusicVisualOptions(
     val speed: Float = 1f, val sensitivity: Float = 1f, val smoothing: Float = .46f, val bass: Float = 1f,
     val thickness: Float = 1.4f, val brightness: Float = 1f, val glow: Float = .5f,
-    val quality: VisualQuality = VisualQuality.AUTO, val trailDensity: Float = .45f
+    val quality: VisualQuality = VisualQuality.AUTO
 )
 
 /** The Linux Canvas scene reads the same full-rate Web Audio PCM window as Xbox. */
@@ -153,7 +155,7 @@ internal fun OrbitMusicSignal.readDesktopAudio(source: WebsiteXboxSignal) {
     active = true
 }
 
-/** Canvas adapter for the Falling Lines and Oscilloscope scenes. */
+/** Canvas adapter for the Falling Lines scene. The Oscilloscope lives in [OrbitScopeVisual]. */
 internal class OrbitMusicVisuals(private val density: Float, private val compact: Boolean) {
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -161,8 +163,6 @@ internal class OrbitMusicVisuals(private val density: Float, private val compact
         strokeJoin = Paint.Join.ROUND
     }
     private val ambientPaint = Paint()
-    private val scopeGrid = Path()
-    private val scopeWave = Path()
     private val wave = FloatArray(LinuxFallingLines.fallingPoints)
     private val history = Array(LinuxFallingLines.fallingRows) { FloatArray(wave.size) }
     private val paths = Array(history.size) { Path() }
@@ -177,8 +177,8 @@ internal class OrbitMusicVisuals(private val density: Float, private val compact
     private var ambientColor = 0
     private var ambientWidth = 0f
     private var ambientHeight = 0f
-    private var scopeWidth = 0f
-    private var scopeHeight = 0f
+
+    private var cleared = false
 
     fun savePhase() = floatArrayOf(0f, rowPosition)
 
@@ -187,15 +187,19 @@ internal class OrbitMusicVisuals(private val density: Float, private val compact
     }
 
     fun draw(canvas: Canvas, width: Float, height: Float, color: Int, mode: MusicVisual,
-             signal: OrbitMusicSignal, elapsed: Float, options: MusicVisualOptions, animate: Boolean) {
-        check(mode.usesCanvas)
+             signal: OrbitMusicSignal, elapsed: Float, options: MusicVisualOptions, animate: Boolean, idle: Boolean = false) {
+        check(mode == MusicVisual.LINES)
         if (width <= 0f || height <= 0f) return
         val dt = LinuxFallingLines.fallingFrameSeconds(elapsed)
         val quality = frameQuality.update(mode, options.quality, if (animate) dt else 0f)
-        if (dt > 0f) advance(signal, dt, options, animate && mode == MusicVisual.LINES)
+        if (idle && !cleared) {
+            clearFallingHistory(wave, history, dirtyPaths)
+            bass = 0f
+        }
+        cleared = idle
+        if (!idle && dt > 0f) advance(signal, dt, options, animate)
         paintBackground(canvas, width, height, color, options)
-        if (mode == MusicVisual.SCOPE) paintScope(canvas, width, height, color, options, quality)
-        else paintLines(canvas, width, height, color, options, quality)
+        paintLines(canvas, width, height, color, options, quality)
     }
 
     private fun advance(signal: OrbitMusicSignal, dt: Float, options: MusicVisualOptions, animate: Boolean) =
@@ -281,48 +285,6 @@ internal class OrbitMusicVisuals(private val density: Float, private val compact
             if (glow > 0f && !canvas.isHardwareAccelerated) stroke.clearShadowLayer()
             canvas.translate(0f, -spacing)
         }
-        canvas.restore()
-    }
-
-    private fun paintScope(canvas: Canvas, width: Float, height: Float, color: Int,
-                           options: MusicVisualOptions, quality: Int) {
-        val inset = width * .075f
-        val span = width - 2f * inset
-        if (scopeWidth != width || scopeHeight != height) {
-            scopeWidth = width
-            scopeHeight = height
-            val top = height * .21f
-            val bottom = height * .76f
-            scopeGrid.rewind()
-            for (column in 0..12) {
-                val x = inset + span * column / 12
-                scopeGrid.moveTo(x, top)
-                scopeGrid.lineTo(x, bottom)
-            }
-            for (row in 0..8) {
-                val y = top + (bottom - top) * row / 8
-                scopeGrid.moveTo(inset, y)
-                scopeGrid.lineTo(inset + span, y)
-            }
-        }
-        stroke.color = 0x30c2cbd9
-        stroke.strokeWidth = density
-        canvas.drawPath(scopeGrid, stroke)
-
-        updatePath(scopeWave, wave, inset, span, minOf(width, height) * .22f, if (quality == 0) 2 else 1)
-        canvas.save()
-        canvas.translate(0f, height * .49f)
-        val alpha = (255 * (options.brightness * (.74f + bass * .25f)).coerceAtMost(1f)).roundToInt()
-        val thickness = options.thickness * density
-        stroke.color = color
-        if (options.glow > 0f && quality > 0) {
-            stroke.alpha = (alpha * .28f).roundToInt()
-            stroke.strokeWidth = thickness + options.glow * (2 + bass * 5) * density
-            canvas.drawPath(scopeWave, stroke)
-        }
-        stroke.alpha = alpha
-        stroke.strokeWidth = thickness
-        canvas.drawPath(scopeWave, stroke)
         canvas.restore()
     }
 

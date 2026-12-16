@@ -368,20 +368,16 @@ internal class OrbitAudioService : Service() {
         publish()
     }
 
-    fun enableAnalysis(enabled: Boolean, xbox: Boolean = false, nebula: Boolean = false) {
-        analysis.setEnabled(enabled, xbox, nebula)
+    fun enableAnalysis(enabled: Boolean, xbox: Boolean = false) {
+        analysis.setEnabled(enabled, xbox)
     }
 
     fun sampleMusic(target: OrbitMusicSignal) {
         if (playing) analysis.copyInto(target) else target.silence()
     }
 
-    fun sampleXbox(target: WebsiteXboxSignal) {
-        if (playing) analysis.copyXboxInto(target) else target.silence()
-    }
-
-    fun sampleNebula(target: NebulaSignal) {
-        if (playing) analysis.copyNebulaInto(target) else target.silence()
+    fun sampleXbox(target: WebsiteXboxSignal, parked: Boolean) {
+        if (playing) analysis.copyXboxInto(target, parked) else target.silence()
     }
 
     private fun resume() {

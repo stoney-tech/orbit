@@ -1,8 +1,11 @@
 package com.example.orbittv
 
 import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.database.ContentObserver
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -14,6 +17,7 @@ import android.graphics.Rect
 import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
@@ -35,33 +39,39 @@ internal class OrbitMotionView(context: Context) : View(context) {
     var lowDecoration = false
     var decorativeFrameDelay = 32L
     var backgroundSpeed = 1f
+    /** Set while fullscreen video covers the app, so the ambient backdrop stops redrawing underneath it. */
+    var videoActive = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) invalidate()
+        }
     var orbSlot: View? = null
     var visualizerSlot: FrameLayout? = null
         set(value) { if (field !== value) { field = value; updateVisualizerSurface() } }
     var visualizer = MusicVisual.XBOX
         set(value) { if (field != value) { field = value; updateVisualizerSurface() } }
     var visualizerOptions = MusicVisualOptions()
-    var nebulaTuning = NebulaTuning()
     var visualizerFullscreen = false
     var running = false
         set(value) {
             if (field == value) return
             field = value
-            if (!value) cancelAmbientFrame()
+            if (!value) {
+                cancelAmbientFrame()
+                removeCallbacks(pollAudio)
+            }
             if (value) {
                 xboxSurface?.onResume()
-                nebulaSurface?.onResume()
             } else {
                 xboxSurface?.onPause()
-                nebulaSurface?.onPause()
                 if (visualActive) onVisualActivity?.invoke(false, visualizer)
                 visualActive = false
             }
             lastFrame = 0L
             invalidate()
         }
-    var sampleXbox: ((WebsiteXboxSignal) -> Unit)? = null
-    var sampleNebula: ((NebulaSignal) -> Unit)? = null
+    var sampleXbox: ((WebsiteXboxSignal, Boolean) -> Unit)? = null
     var onVisualActivity: ((Boolean, MusicVisual) -> Unit)? = null
     private var visualActive = false
     private var activeMode: MusicVisual? = null
@@ -71,21 +81,12 @@ internal class OrbitMotionView(context: Context) : View(context) {
         state.putDouble("motion-background-phase", backgroundPhase)
         state.putFloatArray("motion-visualizer-phase", renderer?.savePhase() ?: restoredVisualizerPhase)
         state.putFloat("motion-website-xbox-phase", xboxMotion.frame.time)
-        if (nebulaPhaseStarted) {
-            state.putDouble("motion-nebula-phase", nebulaMotion.phase)
-            state.putDouble("motion-nebula-travel", nebulaMotion.travel)
-        }
     }
 
     fun restoreAnimation(state: android.os.Bundle?) {
         backgroundPhase = state?.getDouble("motion-background-phase") ?: 0.0
         restoredVisualizerPhase = state?.getFloatArray("motion-visualizer-phase")
         xboxMotion.frame.time = state?.getFloat("motion-website-xbox-phase") ?: 0f
-        if (state?.containsKey("motion-nebula-phase") == true) {
-            nebulaPhaseStarted = true
-            nebulaMotion.phase = state.getDouble("motion-nebula-phase")
-            nebulaMotion.travel = state.getDouble("motion-nebula-travel")
-        }
     }
     var onColor: ((Int) -> Unit)? = null
 
@@ -111,23 +112,18 @@ internal class OrbitMotionView(context: Context) : View(context) {
     private val xboxMotion = WebsiteXboxMotion()
     private val xboxSignal by lazy(LazyThreadSafetyMode.NONE) { WebsiteXboxSignal() }
     private var xboxSurface: WebsiteXboxSurface? = null
-    private val nebulaMotion by lazy(LazyThreadSafetyMode.NONE) { NebulaMotion() }
-    private val nebulaSignal by lazy(LazyThreadSafetyMode.NONE) { NebulaSignal() }
-    private var nebulaSurface: NebulaSurface? = null
-    private var nebulaPhaseStarted = false
+    private val scopeVisual by lazy(LazyThreadSafetyMode.NONE) {
+        OrbitScopeVisual(resources.displayMetrics.density, compactGraphics)
+    }
     private var visualizerError: TextView? = null
 
     private fun updateVisualizerSurface() {
         val slot = visualizerSlot
-        if (slot != null && visualizer != MusicVisual.LINES &&
-            (visualizerError?.parent === slot && visualizerError?.tag == visualizer ||
-                visualizer == MusicVisual.XBOX && xboxSurface?.parent === slot ||
-                visualizer == MusicVisual.NEBULA && nebulaSurface?.parent === slot)) return
+        if (slot != null && visualizer == MusicVisual.XBOX &&
+            (visualizerError?.parent === slot && visualizerError?.tag == visualizer || xboxSurface?.parent === slot)) return
         xboxSurface?.let { (it.parent as? FrameLayout)?.removeView(it) }
-        nebulaSurface?.let { (it.parent as? FrameLayout)?.removeView(it) }
         visualizerError?.let { (it.parent as? FrameLayout)?.removeView(it) }
         xboxSurface = null
-        nebulaSurface = null
         visualizerError = null
         if (slot != null && visualizer == MusicVisual.XBOX) {
             val surface = WebsiteXboxSurface(context, compactGraphics) { failed ->
@@ -138,17 +134,6 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 }
             }
             xboxSurface = surface
-            slot.addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
-            if (!running) surface.onPause()
-        } else if (slot != null && visualizer == MusicVisual.NEBULA) {
-            val surface = NebulaSurface(context, compactGraphics) { failed ->
-                if (nebulaSurface === failed) {
-                    slot.removeView(failed)
-                    nebulaSurface = null
-                    showGraphicsError(slot, MusicVisual.NEBULA)
-                }
-            }
-            nebulaSurface = surface
             slot.addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
             if (!running) surface.onPause()
         }
@@ -195,6 +180,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
 
     private fun refreshMotion() {
         cancelAmbientFrame()
+        removeCallbacks(pollAudio)
         lastFrame = 0L
         if (running && screenOn && visibleToUser) invalidate()
     }
@@ -204,6 +190,9 @@ internal class OrbitMotionView(context: Context) : View(context) {
         screenOn = display?.state != android.view.Display.STATE_OFF
         context.contentResolver.registerContentObserver(
             Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, scaleObserver)
+        powerSave = powerManager?.isPowerSaveMode == true
+        context.registerReceiver(powerSaveReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            Context.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -226,6 +215,8 @@ internal class OrbitMotionView(context: Context) : View(context) {
         visibleToUser = false
         cancelAmbientFrame()
         context.contentResolver.unregisterContentObserver(scaleObserver)
+        removeCallbacks(pollAudio)
+        runCatching { context.unregisterReceiver(powerSaveReceiver) }
         super.onDetachedFromWindow()
     }
 
@@ -238,18 +229,21 @@ internal class OrbitMotionView(context: Context) : View(context) {
         frameTime = wallDelta.coerceAtMost(.067f)
         lastFrame = now
         val seconds = if (motion) now / 1000.0 else 0.0
-        if (motion) backgroundPhase += wallDelta * backgroundSpeed
+        // The decorative backdrop and accent cycling hold still in battery saver and under fullscreen video.
+        val ambientMotion = motion && !powerSave && !videoActive
+        if (ambientMotion) backgroundPhase += wallDelta * backgroundSpeed
         intensity += (targetIntensity - intensity) * if (motion) (frameTime * 8f).coerceIn(0f, 1f) else 1f
-        val measuredColor = if (cycling && motion && lastColor != 0 && now - lastStyle < 120) lastColor
-        else if (cycling && motion) OrbitStyle.cycledAccent(accent, seconds, hue) else accent
+        val cyclingNow = cycling && ambientMotion
+        val measuredColor = if (cyclingNow && lastColor != 0 && now - lastStyle < 120) lastColor
+        else if (cyclingNow) OrbitStyle.cycledAccent(accent, seconds, hue) else accent
 
-        if (measuredColor != lastColor && (now - lastStyle >= 120 || lastColor == 0 || !motion || !cycling)) {
+        if (measuredColor != lastColor && (now - lastStyle >= 120 || lastColor == 0 || !cyclingNow)) {
             onColor?.invoke(measuredColor)
             lastStyle = now
             lastColor = measuredColor
         }
         val color = lastColor
-        if (backgroundEnabled && !visualizerFullscreen) drawAmbient(canvas, color, if (motion) backgroundPhase else 0.0)
+        if (backgroundEnabled && !visualizerFullscreen) drawAmbient(canvas, color, if (ambientMotion) backgroundPhase else 0.0)
         val visibleOrb = !visualizerFullscreen && drawInSlot(canvas, orbSlot) { width, height ->
             orb.draw(canvas, width, height, color, seconds)
         }
@@ -258,29 +252,24 @@ internal class OrbitMotionView(context: Context) : View(context) {
             MusicVisual.XBOX -> {
                 val surface = xboxSurface
                 val showing = surface != null && slot?.isShown == true && slot.getGlobalVisibleRect(visible)
-                if (showing && running) {
-                    if (motion) sampleXbox?.invoke(xboxSignal) else xboxSignal.silence()
-                    surface.render(xboxMotion.advance(xboxSignal, if (motion) wallDelta else 0f, color, visualizerOptions),
-                        visualizerOptions.quality)
-                }
-                showing
-            }
-            MusicVisual.NEBULA -> {
-                val surface = nebulaSurface
-                val showing = surface != null && slot?.isShown == true && slot.getGlobalVisibleRect(visible)
-                if (showing && running) {
-                    nebulaPhaseStarted = true
-                    sampleNebula?.invoke(nebulaSignal) ?: nebulaSignal.silence()
-                    val frame = nebulaMotion.advance(nebulaSignal, wallDelta, color, motion, nebulaTuning)
+                if (showing && canAnimate) {
+                    if (motion) sampleXbox?.invoke(xboxSignal, gate.idle) else xboxSignal.silence()
+                    gate.update(now, xboxSignal.pcmRms)
+                    val frame = xboxMotion.advance(xboxSignal, if (motion) wallDelta else 0f, color, visualizerOptions)
+                    frame.throttled = !xboxSignal.active || gate.idle
                     surface.render(frame, visualizerOptions.quality)
                 }
                 showing
             }
-            MusicVisual.LINES -> drawInSlot(canvas, slot) { width, height ->
-                if (running) sampleXbox?.invoke(xboxSignal) ?: xboxSignal.silence() else xboxSignal.silence()
-                signal.readDesktopAudio(xboxSignal)
-                visualRenderer().draw(canvas, width, height, color, visualizer, signal,
-                    if (motion) wallDelta.coerceAtMost(.1f) else if (running) .067f else 0f, visualizerOptions, motion)
+            MusicVisual.SCOPE, MusicVisual.LINES -> drawInSlot(canvas, slot) { width, height ->
+                if (canAnimate) sampleXbox?.invoke(xboxSignal, gate.idle) ?: xboxSignal.silence() else xboxSignal.silence()
+                val idle = gate.update(now, xboxSignal.pcmRms)
+                if (idle) signal.silence() else signal.readDesktopAudio(xboxSignal)
+                // Once paused or silent for a while the scene is frozen and only polled for audio returning.
+                val elapsed = if (idle) 0f
+                    else if (motion) wallDelta.coerceAtMost(.1f) else if (running) .067f else 0f
+                if (visualizer == MusicVisual.SCOPE) scopeVisual.draw(canvas, width, height, color, signal, elapsed, visualizerOptions, motion)
+                else visualRenderer().draw(canvas, width, height, color, visualizer, signal, elapsed, visualizerOptions, motion, idle = idle)
             }
         }
         val active = canAnimate && visibleVisualizer &&
@@ -290,20 +279,62 @@ internal class OrbitMotionView(context: Context) : View(context) {
             activeMode = visualizer
             onVisualActivity?.invoke(active, visualizer)
         }
-        // At zero intensity let the fade settle below one alpha step first.
+        // Stop once the last visible alpha step has faded. Only one ambient tick may be queued.
         val hasLight = targetIntensity > 0f || intensity > .0001f
-        val animateBackdrop = cycling || (backgroundEnabled && !visualizerFullscreen && hasLight)
-        if (ambientPending && (active || visibleOrb || !motion || !animateBackdrop)) cancelAmbientFrame()
+        val drifting = backgroundEnabled && backgroundSpeed > 0f
+        val delay = if (ambientMotion && !visualizerFullscreen && !active && !visibleOrb)
+            ambientFrameDelay(drifting && hasLight, cycling, backgroundSpeed, compactGraphics || lowDecoration)
+        else null
+        if (delay == null) cancelAmbientFrame()
+        val idle = gate.idle
         if (active) {
-            if (motion) postInvalidateOnAnimation() else if (visualizer != MusicVisual.XBOX) postInvalidateDelayed(80)
+            when {
+                // Paused or silent: Xbox keeps its slow ambient drift at about 30 fps, 2D scenes just poll for audio.
+                idle && (motion || visualizer != MusicVisual.XBOX) -> scheduleIdle(visualizer)
+                motion -> postInvalidateOnAnimation()
+                visualizer != MusicVisual.XBOX -> postInvalidateDelayed(80)
+            }
         } else if (motion && visibleOrb && (compactGraphics || lowDecoration)) {
             postInvalidateDelayed(decorativeFrameDelay)
         } else if (motion && visibleOrb) {
             postInvalidateOnAnimation()
-        } else if (motion && animateBackdrop && !ambientPending) {
-            val delay = if (compactGraphics || lowDecoration) 80L else 50L
+        } else if (delay != null && !ambientPending) {
             ambientPending = postDelayed(ambientFrame, delay)
         }
+    }
+
+    private val gate = VisualizerIdle()
+    private val pollAudio = object : Runnable {
+        override fun run() {
+            if (!running || !screenOn || !visibleToUser || !visualActive || !gate.idle || activeMode == MusicVisual.XBOX ||
+                windowVisibility != VISIBLE || !isShown) return
+            if (visualizerSlot?.getGlobalVisibleRect(visible) != true) {
+                invalidate()
+                return
+            }
+            sampleXbox?.invoke(xboxSignal, gate.idle) ?: xboxSignal.silence()
+            if (gate.update(SystemClock.elapsedRealtime(), xboxSignal.pcmRms)) postDelayed(this, idlePollMs)
+            else invalidate()
+        }
+    }
+
+    private fun scheduleIdle(mode: MusicVisual) {
+        if (mode == MusicVisual.XBOX) postInvalidateDelayed(idleXboxFrameMs)
+        else if (handler?.hasCallbacks(pollAudio) != true) postDelayed(pollAudio, idlePollMs)
+    }
+
+    private val powerManager by lazy(LazyThreadSafetyMode.NONE) { context.getSystemService(PowerManager::class.java) }
+    private var powerSave = false
+    private val powerSaveReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            powerSave = powerManager?.isPowerSaveMode == true
+            invalidate()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) invalidate()
     }
 
     private inline fun drawInSlot(canvas: Canvas, slot: View?, render: (Float, Float) -> Unit): Boolean {
@@ -368,6 +399,21 @@ internal class OrbitMotionView(context: Context) : View(context) {
 
     companion object {
         private fun ink(color: Int, alpha: Int) = (color and 0xffffff) or (alpha shl 24)
+        internal const val idlePollMs = VisualizerIdle.pollMs
+        internal const val idleXboxFrameMs = 33L
+
+        /**
+         * Next ambient redraw, or null when nothing on the backdrop changes.
+         * The drift never redraws faster than its previous 50 ms (80 ms low-detail) cadence and slows in step with a
+         * slower background speed; accent cycling alone only changes colour every 120 ms. A still backdrop never redraws.
+         */
+        internal fun ambientFrameDelay(drifting: Boolean, cycling: Boolean, speed: Float, low: Boolean): Long? {
+            val colourStep = if (cycling) 120L else null
+            if (!drifting) return colourStep
+            val base = if (low) 80f else 50f
+            val drift = (base / speed.coerceAtLeast(.05f)).toLong().coerceIn(base.toLong(), 1000L)
+            return if (colourStep != null) minOf(drift, colourStep) else drift
+        }
     }
 
     private class GlassOrb {

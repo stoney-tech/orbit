@@ -17,7 +17,7 @@ class VisualizerFrameQualityTest {
 
     @Test fun pausedFramesAndManualQualityKeepTheirSettings() {
         val quality = VisualizerFrameQuality(1)
-        repeat(300) { assertEquals(1, quality.update(MusicVisual.NEBULA, VisualQuality.AUTO, 0f)) }
+        repeat(300) { assertEquals(1, quality.update(MusicVisual.SCOPE, VisualQuality.AUTO, 0f)) }
         repeat(100) {
             assertEquals(VisualQuality.entries.lastIndex - 1,
                 quality.update(MusicVisual.LINES, VisualQuality.entries.last(), .06f))

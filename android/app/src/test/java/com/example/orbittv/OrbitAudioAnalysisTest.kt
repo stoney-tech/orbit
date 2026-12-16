@@ -63,40 +63,6 @@ class OrbitAudioAnalysisTest {
         assertEquals(-.25f, signal.waveform.last(), .0001f)
     }
 
-    @Test fun nebulaKeepsEnergyFromWideStereoAndPreservesPlaybackBytes() {
-        val analysis = OrbitAudioAnalysis()
-        try {
-            analysis.setEnabled(true, nebula = true)
-            analysis.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
-            analysis.flush()
-            analysis.inputPresentationUs = 1_000_000L
-            val pcm = ByteBuffer.allocateDirect(48_000 / 2 * 4).order(ByteOrder.LITTLE_ENDIAN)
-            for (i in 0 until 48_000 / 2) {
-                val sample = (kotlin.math.sin(2.0 * Math.PI * 44 * i / 48_000) * 14000).toInt()
-                pcm.putShort(sample.toShort()).putShort((-sample).toShort())
-            }
-            pcm.flip()
-            val expected = pcm.duplicate()
-            analysis.queueInput(pcm)
-            assertEquals(expected, analysis.output)
-            analysis.playbackPositionUs = 1_400_000L
-            val output = NebulaSignal()
-            val end = System.nanoTime() + 2_000_000_000L
-            while (!output.active && System.nanoTime() < end) {
-                analysis.copyNebulaInto(output)
-                Thread.sleep(5)
-            }
-            assertTrue(output.active && output.stereo > .85f)
-            assertTrue(output.bands[0] > .12f)
-            assertEquals(1_400_000L, output.timeUs)
-            analysis.flush()
-            analysis.copyNebulaInto(output)
-            assertTrue(!output.active)
-        } finally {
-            analysis.close()
-        }
-    }
-
     @Test fun deterministicSpectrumIdentifiesThreeFrequencyRanges() {
         val analyser = OrbitSpectrum()
         val sample = FloatArray(OrbitSpectrum.size)
@@ -123,9 +89,41 @@ class OrbitAudioAnalysisTest {
     @Test fun legacyModeAndSpeedDefaultsAreStable() {
         assertEquals(MusicVisual.XBOX, MusicVisual.saved("Old visualizer"))
         assertEquals(MusicVisual.LINES, MusicVisual.saved("Flowing Lines"))
-        assertEquals(MusicVisual.NEBULA, MusicVisual.saved("Oscilloscope"))
-        assertEquals(MusicVisual.NEBULA, MusicVisual.saved("SCOPE"))
-        assertEquals(listOf("Xbox", "Nebula", "Falling Lines"), MusicVisual.entries.map(MusicVisual::label))
+        assertEquals(MusicVisual.SCOPE, MusicVisual.saved("Oscilloscope"))
+        assertEquals(MusicVisual.SCOPE, MusicVisual.saved("SCOPE"))
+        assertEquals(MusicVisual.SCOPE, MusicVisual.saved("Nebula"))
+        assertEquals(listOf("Xbox", "Oscilloscope", "Falling Lines"), MusicVisual.entries.map(MusicVisual::label))
         assertEquals(75, VisualAdjustment.SPEED.default(MusicVisual.LINES))
+    }
+
+    @Test fun reusedWorkerPublishesFreshPlaybackWindowsAndPreservesPcm() {
+        val analysis = OrbitAudioAnalysis()
+        try {
+            analysis.setEnabled(true, xbox = true)
+            analysis.configure(AudioProcessor.AudioFormat(48_000, 1, C.ENCODING_PCM_16BIT))
+            val signal = WebsiteXboxSignal()
+            for (value in listOf(8192, 8, 4096)) {
+                analysis.flush()
+                analysis.inputPresentationUs = 0L
+                analysis.playbackPositionUs = 21_334L
+                val data = ByteBuffer.allocateDirect(2048).order(ByteOrder.LITTLE_ENDIAN)
+                repeat(1024) { data.putShort(value.toShort()) }
+                data.flip()
+                analysis.queueInput(data)
+                val output = analysis.output.order(ByteOrder.LITTLE_ENDIAN)
+                assertEquals(2048, output.remaining())
+                while (output.hasRemaining()) assertEquals(value, output.short.toInt())
+                analysis.copyXboxInto(signal)
+                assertTrue(!signal.active)
+                val until = System.nanoTime() + 2_000_000_000L
+                while (!signal.active && System.nanoTime() < until) {
+                    Thread.sleep(1)
+                    analysis.copyXboxInto(signal)
+                }
+                assertTrue(signal.active)
+                assertEquals(21_334L, signal.audioTimeUs)
+                assertEquals(value / 32768f, signal.pcmRms, .000001f)
+            }
+        } finally { analysis.close() }
     }
 }

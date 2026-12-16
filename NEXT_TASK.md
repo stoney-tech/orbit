@@ -14,3 +14,19 @@ Do not treat DOMContentLoaded on this VM as a win or a regression. Two cold samp
 Catalogue spelling, the warm search cache, dynamic `hls.js` / `dashjs`, Glide poster sizes, and the liquid-glass slow-frame quality drop.
 
 A pending edit adds a referrer declaration to `website/app/(media)/layout.tsx` and also touches `music-blueprint.css`, `settings/orion-settings.tsx`, `settings/settings.css`, `settings/stream-home-settings.tsx`, and `stream/catalog-rows.tsx`. This change only removed the `uploads.css` import from the layout.
+
+## Orbit visualizer handoff
+
+Android and Fire TV share the smooth, particle-free Oscilloscope (ORB-024). The TV Velvet Nebula background remains available. Linux alone offers [Strands (preview)](docs/VISUALIZER_STRANDS.md) alongside Classic, the default. The website lives in a separate private repository.
+
+### Native idle and scope verification
+
+Parked native canvases check playback-aligned channel power every 125 ms. The first poll at or above 0.003 RMS supplies the waveform and requests the spectrum. Anti-phase stereo keeps the gate awake even when the unchanged mono trace is flat. See [the audit](docs/VISUALIZER_AUDIT.md) for the PCM tests, bitmap comparisons and CI drift check.
+
+### Before release
+
+1. Refresh the Linux source records with the release owner. Verify a clean rebuild before updating any digest. See [the audit](docs/VISUALIZER_AUDIT.md).
+2. Run the packaged app with a working Chromium sandbox. Play real music and check the style selector, reduced motion, pause and quiet-to-live wake. Compare CPU and frame times in Classic and Strands. Verify the installer on Linux.
+3. Check native scope quality on Android and a Fire TV Stick at normal and throttled cadence. Measure redraws and memory use during background, battery saver and video transitions.
+
+Keep the [existing performance work](docs/performance/) separate. Run the shared generator check after changing visualizer inputs.

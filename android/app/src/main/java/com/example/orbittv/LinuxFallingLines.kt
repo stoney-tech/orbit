@@ -1,6 +1,6 @@
 package com.example.orbittv
 
-// Generated from the shipped Linux scene’s app/falling-lines-core.ts by scripts/sync-visualizer-core.cjs.
+// Generated from shared-app-inputs/app/falling-lines-core.ts by scripts/sync-visualizer-core.cjs.
 internal object LinuxFallingLines {
     const val fallingPoints = 172
 

@@ -9,12 +9,15 @@ const settingsKey='orbit-visualizer-options-v1';
 export const visualModes=['xbox','oscilloscope','lines'] as const;
 export type VisualMode=typeof visualModes[number];
 export const visualModeLabels:Record<VisualMode,string>={xbox:'Xbox',oscilloscope:'Oscilloscope',lines:'Falling Lines'};
+export const scopeStyles=['classic','strands'] as const;
+export type ScopeStyle=typeof scopeStyles[number];
+export const scopeStyleLabels:Record<ScopeStyle,string>={classic:'Classic',strands:'Strands'};
 export type VisualizerOptions={
- speed:number;sensitivity:number;smoothing:number;thickness:number;brightness:number;glow:number;quality:'balanced'|'high';
+ speed:number;sensitivity:number;smoothing:number;thickness:number;brightness:number;glow:number;quality:'balanced'|'high';scopeStyle:ScopeStyle;
 };
 type StorageReader=Pick<Storage,'getItem'>;
 type StorageWriter=Pick<Storage,'getItem'|'setItem'>;
-const commonDefaults={sensitivity:1,smoothing:.46,thickness:1.4,brightness:1,glow:.5,quality:'balanced'} as const;
+const commonDefaults={sensitivity:1,smoothing:.46,thickness:1.4,brightness:1,glow:.5,quality:'balanced',scopeStyle:'classic'} as const;
 export const visualizerDefaults:Record<VisualMode,VisualizerOptions>={
  xbox:{...commonDefaults,speed:1},
  oscilloscope:{...commonDefaults,speed:1,thickness:1.6},
@@ -29,7 +32,7 @@ type NumericSetting=keyof typeof visualizerRanges;
 export function validVisualMode(value:unknown):VisualMode {
  if(typeof value!=='string')return 'xbox';
  switch(value.trim().toLowerCase()){
-  case 'oscilloscope':return 'oscilloscope';
+  case 'nebula':case 'scope':case 'oscilloscope':return 'oscilloscope';
   case 'lines':case 'falling lines':case 'flowing lines':return 'lines';
   default:return 'xbox';
  }
@@ -77,6 +80,7 @@ export function readVisualizerOptions(mode:VisualMode,storage?:StorageReader):Vi
    thickness:validNumber(saved?.thickness,'thickness',defaults.thickness),
    brightness:validNumber(saved?.brightness,'brightness',defaults.brightness),
    glow:validNumber(saved?.glow,'glow',defaults.glow),
+   scopeStyle:mode==='oscilloscope'&&saved?.scopeStyle==='strands'?'strands':'classic',
    quality:saved?.quality==='high'?'high':defaults.quality,
   };
  }catch{return {...defaults};}
