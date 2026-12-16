@@ -1,4 +1,4 @@
-// Generated from Orbit Web lib/stream-playback-lookup.ts.
+// Desktop playback policy derived from stream-playback-lookup.ts.
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.playbackLookup = playbackLookup;
@@ -46,14 +46,9 @@ function canonicalTitle(value) {
 function titleTargets(lookup) {
     return [canonicalTitle(words(lookup.title)), ...(lookup.originalTitle ? [canonicalTitle(words(lookup.originalTitle))] : [])];
 }
-function seriesPrefix(prefix, targets, year) {
-    if (targets.includes(canonicalTitle(prefix)))
-        return true;
+function datedSeries(prefix, targets, year) {
     const tail = prefix.lastIndexOf(' ');
-    if (tail < 0)
-        return false;
-    const releaseYear = prefix.slice(tail + 1);
-    return yearMarker.test(releaseYear) && (!year || Number(releaseYear) === year) &&
+    return tail > 0 && prefix.slice(tail + 1) === String(year) &&
         targets.includes(canonicalTitle(prefix.slice(0, tail)));
 }
 function torBoxPlaybackEdition(filename, collection, lookup) {
@@ -83,28 +78,14 @@ function movieMatch(name, targets, year) {
         const releaseYear = suffix.split(' ').find(value => yearMarker.test(value));
         if (!releaseYear)
             return 1;
-        return !year || Number(releaseYear) === year ? 3 : -1;
+        return Number(releaseYear) === year ? 3 : -1;
     }
     return 0;
 }
-function movieTargets(lookup) {
-    const targets = titleTargets(lookup);
-    const subtitles = lookup.year ? [lookup.title, lookup.originalTitle].flatMap(title => {
-        const suffix = title?.split(/[:：]/).slice(1).join(':');
-        const subtitle = suffix ? canonicalTitle(words(suffix)) : '';
-        return subtitle.split(' ').length >= 4 ? [subtitle] : [];
-    }) : [];
-    return (name) => {
-        const match = movieMatch(name, targets, lookup.year);
-        if (match || !subtitles.length)
-            return match;
-        const shortMatch = movieMatch(name, subtitles, lookup.year);
-        return shortMatch === 3 ? 2 : shortMatch < 0 ? -1 : 0;
-    };
-}
-// The Linux resolver uses the exact title prefix, year and episode markers
-// before requesting a TorBox link. Apply those checks to the user's files.
 function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
+    // A title or a release year on only one side cannot identify a remake.
+    if (!lookup.year || (lookup.season === undefined) !== (lookup.episode === undefined))
+        return 0;
     const components = filename.split(/[\\/]/);
     const name = releaseName(components.pop() ?? '');
     const folders = [collection, ...components].map(releaseName);
@@ -123,23 +104,24 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
         if (episodeMarker.test(suffix) || anotherEpisode.test(suffix) || supplementalVideo.test(words(suffix)))
             return 0;
         const prefix = words(name.slice(0, marker.index));
-        if (match && seriesPrefix(prefix, targets, lookup.year))
+        if (match && datedSeries(prefix, targets, lookup.year))
             return 3;
-        if (prefix)
+        if (prefix && !targets.includes(canonicalTitle(prefix)))
             return 0;
-        const namedSeason = folders.some(folder => {
+        // An explicit episode supplies its own season. A bare episode needs a season folder.
+        let dated = false, season = !!match;
+        for (const folder of folders) {
             const group = seasonMarker.exec(folder) ?? episodeMarker.exec(folder);
-            return group && Number(group[1] ?? group[3]) === lookup.season &&
-                seriesPrefix(words(folder.slice(0, group.index)), targets, lookup.year);
-        });
-        const separateFolders = folders.some(folder => seriesPrefix(words(folder), targets, lookup.year)) &&
-            folders.some(folder => {
-                const group = seasonMarker.exec(folder);
-                return group?.index === 0 && Number(group[1]) === lookup.season;
-            });
-        return namedSeason || separateFolders ? 2 : 0;
+            if (group) {
+                if (Number(group[1] ?? group[3]) !== lookup.season)
+                    return 0;
+                season = true;
+            }
+            dated ||= datedSeries(words(group ? folder.slice(0, group.index) : folder), targets, lookup.year);
+        }
+        return dated && season ? 2 : 0;
     }
-    const matchMovie = movieTargets(lookup);
+    const matchMovie = value => movieMatch(value, targets, lookup.year);
     const confidence = matchMovie(name);
     if (confidence === 3)
         return 3;
@@ -150,8 +132,8 @@ function torBoxPlaybackMatch(filename, collection, lookup, onlyVideo = false) {
     if (folderConfidence.includes(-1) && !verifiedFolder)
         return 0;
     if (confidence)
-        return verifiedFolder ? 2 : confidence;
+        return verifiedFolder ? 2 : 0;
     if (!onlyVideo || !/^(?:movie|feature|main|video)(?: \d(?:\d)?)?$/.test(words(name)))
         return 0;
-    return verifiedFolder ? 2 : folderConfidence.includes(1) ? 1 : 0;
+    return verifiedFolder ? 2 : 0;
 }

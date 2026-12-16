@@ -151,7 +151,8 @@ function rank(query, candidates) {
       minimum = Math.min(minimum, dated ?? Infinity, literal ?? Infinity);
       if (minimum === 0) break;
     }
-    if (minimum < Infinity) matches.push({value: candidate.value, exact: minimum === 0, distance: minimum});
+    if (minimum < Infinity) matches.push({value: candidate.value, exact: minimum === 0 &&
+      (query.season == null || candidate.season === query.season && candidate.episode === query.episode), distance: minimum});
   }
   return matches.sort((left, right) => left.distance - right.distance);
 }

@@ -3,7 +3,7 @@ import json, os, re, signal, sys, time
 from urllib.parse import parse_qsl, urlsplit
 from norbits_torrent_search import search, indexer_config
 from norbits_cache import Cache
-from norbits_torbox import resolve as torbox_resolve, queue as torbox_queue, cached_hashes
+from norbits_torbox import resolve as torbox_resolve, queue as torbox_queue, cached_hashes, NoMatchingFile
 from norbits_orion import search as orion_search, OrionError
 from norbits_torbox_search import search as torbox_search
 
@@ -79,6 +79,10 @@ def eligible(items, excluded, year, is_episode, title, season=0, episode=0):
 def progress(stage, **details):
     print(json.dumps({'stage':stage, **details}), flush=True)
 
+class MissingIndexer(RuntimeError):
+    pass
+
+
 def candidates(request, cache=None):
     title = request['title'].strip()[:200]
     season, episode = int(request.get('season', 0)), int(request.get('episode', 0))
@@ -88,7 +92,6 @@ def candidates(request, cache=None):
     configured = request.get('indexer') or indexer_config()
     endpoint = (request.get('indexer') or {}).get('url') or os.environ.get('NORBITS_PIRATEBAY_TORZNAB_URL') or os.environ.get('NORBITS_TORZNAB_URL') or configured.get('url')
     key = (request.get('indexer') or {}).get('api_key') if request.get('indexer') else os.environ.get('NORBITS_TORZNAB_KEY', configured.get('api_key', ''))
-    errors = []
     cache = cache or Cache(None)
     if endpoint:
         try:
@@ -99,13 +102,10 @@ def candidates(request, cache=None):
             results, hit = cache.search(key_hash, lambda: search(endpoint, key, query, title_query=title))
             progress('search-complete', source=source, cached=hit, elapsed=round(time.monotonic()-before,3), count=len(results))
             primary = eligible(results, excluded, year, bool(episode), title, season, episode)
-            if primary:
-                return [(key, item, source) for key, item in primary[:30]]
+            return [(key, item, source) for key, item in primary[:30]]
         except Exception:
-            errors.append('The primary search service is unavailable')
-    else:
-        errors.append('The primary search service is not configured')
-    raise RuntimeError('No more matching releases. ' + '; '.join(errors))
+            raise RuntimeError('The primary search service is unavailable') from None
+    raise MissingIndexer('The primary search service is not configured')
 
 def orion_candidates(request, cache):
     credentials=request.get('orionCredentials') or {}
@@ -125,7 +125,10 @@ def orion_candidates(request, cache):
     return values
 
 def choose(request):
-    key, item, source = candidates(request)[0]
+    releases = candidates(request)
+    if not releases:
+        raise RuntimeError('No matching releases were found.')
+    key, item, source = releases[0]
     return (key, item), source
 
 def torbox_candidates(request, cache):
@@ -149,23 +152,83 @@ def torbox_candidates(request, cache):
     return [(key, item, 'TorBox') for key, item in pairs[:30]]
 
 
+def playback_file_filter(request, season, episode):
+    """Check actual file identity before ranking by size. Listings are discovery hints."""
+    year = str(request.get('year') or '')
+    titles = [title_words(t) for t in (request.get('title'), request.get('originalTitle'))
+              if isinstance(t, str) and title_words(t)]
+    marker = re.compile(r'\b(?:s(\d{1,3}) *e(\d{1,4})|(\d{1,3})x(\d{1,4}))\b')
+    technical = re.compile(r'(?:\d{3,4}p|4k|web|webdl|webrip|blu|bluray|remux|hdtv|hevc|[xh]26[45]|av1)')
+
+    def dated_folder(words, title):
+        if words[:len(title)+1] != title + [year]:
+            return False
+        rest = words[len(title)+1:]
+        return (not rest or technical.fullmatch(rest[0]) or
+                (episode and rest in ([f's{season:02}'], ['season', str(season)], ['season', f'{season:02}'])))
+
+    def matches(file, collection, only_video):
+        if not year or not titles or file.get('infected') or file.get('zipped'):
+            return False
+        *folders, name = re.split(r'[/\\]', str(file.get('name') or file.get('short_name') or ''))
+        stem = name.rsplit('.', 1)[0]
+        text = ' '.join(title_words(stem))
+        if re.search(r'\b(?:sample|trailer|featurette|extras?|bonus)\b', text):
+            return False
+        codes = list(marker.finditer(text))
+        if episode:
+            if len(codes) != 1 or re.search(r'(?i)(?:e|x)\d+[ ._]*-[ ._]*e?\d+', stem):
+                return False
+            code = codes[0]
+            if (int(code[1] or code[3]), int(code[2] or code[4])) != (season, episode):
+                return False
+            if re.match(r' e\d+\b', text[code.end():]):
+                return False
+            text = text[:code.start()].strip()
+        elif codes or re.search(r'\b(?:s\d+|s\d+e\d+\w*|season \d+)\b', text):
+            return False
+        folders.append(str(collection or ''))
+        words = text.split()
+        for title in titles:
+            in_folder = any(dated_folder(title_words(folder), title) for folder in folders)
+            if in_folder and ((episode and not words) or
+                              (not episode and only_video and text in ('movie','main','feature','video'))):
+                return True
+            if words[:len(title)] != title:
+                continue
+            rest = words[len(title):]
+            if rest and rest[0] == year:
+                rest = rest[1:]
+            elif not in_folder:
+                continue
+            if not rest or (technical.fullmatch(rest[0]) and not re.search(
+                    r'\b(?:(?:part|chapter|volume|episode) (?:\d+|[ivxlcdm]+)|(?:19|20)\d\d)\b', ' '.join(rest))):
+                return True
+        return False
+    return matches
+
+
 def resolve_request(request, token, cache):
     # The order is intentional and shared by Play, retries, warm-up and downloads.
     # Search results are reused, but cache availability remains short-lived.
     request = {**request, 'torboxToken': token}
     season, episode = int(request.get('season') or 0), int(request.get('episode') or 0)
     mode = request.get('mode')
+    file_matches = playback_file_filter(request, season, episode)
     seen, available, errors = set(), [], []
+    missing_config = False
     for fetch in (torbox_candidates, orion_candidates, candidates):
         try:
             batch = [entry for entry in fetch(request, cache) if entry[0] not in seen]
+        except MissingIndexer:
+            missing_config = True
+            continue
         except (RuntimeError, OrionError, OSError, ValueError, KeyError, TypeError):
             source = {torbox_candidates: 'TorBox', orion_candidates: 'Orion', candidates: 'Torznab'}[fetch]
             progress('search-unavailable', source=source)
             errors.append(source)
             continue
         seen.update(entry[0] for entry in batch)
-        available.extend(batch)
         if not batch:
             continue
         progress('torbox-check', source=batch[0][2])
@@ -174,9 +237,12 @@ def resolve_request(request, token, cache):
                 if cached_hashes(token, [key.removeprefix('urn:btih:') for key, _, _ in batch], cache):
                     return None
                 continue
-            resolved = torbox_resolve(token, batch, (season, episode) if episode else None, cache)
+            resolved = torbox_resolve(token, batch, (season, episode) if episode else None, cache, file_matches=file_matches)
+        except NoMatchingFile:
+            continue
         except (OSError, ValueError, KeyError, TypeError):
             raise RuntimeError('TorBox could not check cached releases. Check your connection and account.') from None
+        available.extend(batch)
         if resolved:
             if mode == 'queue':
                 # A release became cached since the offer: it needs no download.
@@ -186,7 +252,12 @@ def resolve_request(request, token, cache):
     if mode == 'warm':
         return None
     if not available:
-        raise RuntimeError('No matching releases were found.' + (' Search unavailable: ' + ', '.join(errors) + '.' if errors else ''))
+        if errors:
+            raise RuntimeError('Search unavailable: ' + ', '.join(errors) + '.')
+        auth = request.get('orionCredentials') or {}
+        if missing_config and not (auth.get('token') or (auth.get('appKey') and auth.get('userKey'))):
+            raise RuntimeError('No external source is configured.')
+        raise RuntimeError('No matching releases were found.')
     if mode == 'queue':
         # Only an explicit, desktop-authorized Download action reaches this mode.
         # Every provider has been checked for cached playback before adding one.

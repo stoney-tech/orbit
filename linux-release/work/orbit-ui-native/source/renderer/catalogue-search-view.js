@@ -72,7 +72,8 @@ function desktopCatalogueDirect(catalogue,kind,query,normalize,deduplicate) {
   const exactPrimary=match&&title===term||literalMatch&&title===literal;
   const exactAlias=match&&titles.includes(term)||literalMatch&&titles.includes(literal);
   const prefix=match&&title.startsWith(term)||literalMatch&&title.startsWith(literal);
-  const score=exactPrimary?3:exactAlias?2:prefix?1:0;
+  const coordinates=query.season==null||Number(item.season)===query.season&&Number(item.episode)===query.episode;
+  const score=coordinates&&exactPrimary?3:coordinates&&exactAlias?2:prefix?1:0;
   rows.push({item,score});
  }
  rows.sort((left,right)=>right.score-left.score);

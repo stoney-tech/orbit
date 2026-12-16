@@ -18,6 +18,15 @@ class CatalogueSpellingTest {
         val episode: Int? = null,
     )
 
+    @Test fun seriesWithoutCoordinatesCannotVerifyAnEpisode() {
+        val show = title("tv:5", "Silo")
+        val exact = show.copy(season = 2, episode = 4)
+        assertFalse(rank("Silo S02E04", show).single().exact)
+        assertFalse(rank("Silo S02E04", exact.copy(episode = null)).single().exact)
+        assertTrue(rank("Silo S02E04", exact).single().exact)
+        assertTrue(rank("Silo S02E04", exact.copy(season = 1)).isEmpty())
+    }
+
     private fun title(id: String, name: String, year: Int? = 2023, series: Boolean = true, aliases: List<String> = emptyList()) =
         Title(id, name, year, series, aliases)
 

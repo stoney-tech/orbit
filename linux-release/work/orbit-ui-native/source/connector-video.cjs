@@ -328,7 +328,9 @@ async function readQualityFiles(torrentId,value,token,fetchImpl,signal) {
   const lookup=playbackLookup(value);
   if(!lookup||!safeId(torrentId))throw new RelayFailure('source');
   const item=await readLibrary('torrent',{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
-  return titleFiles(item,'torrent',lookup,true);
+  const matches=titleFiles(item,'torrent',lookup,true);
+  if(!matches.length&&ownedVideos(item,'torrent').length)throw new RelayFailure('not-found');
+  return matches;
 }
 
 async function resolveOwnedTitle(value,token,fetchImpl,requestSignal,{scanMs=14_000,responseMs=8_000,retry=false,quality=false}={}) {

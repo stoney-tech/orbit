@@ -107,6 +107,7 @@ private val episodeRange = Regex("""\b(?:S\d{1,2}[ ._-]*E|\d{1,2}x)\d{1,3}(?:[ .
 private val folderSeason = Regex("""(?:^| )(?:(?:season|saison)[ -]+|s)(\d{1,2})(?=\b|$)""", RegexOption.IGNORE_CASE)
 private val episodeOnly = Regex("""^(?:e|ep[ -]?|episode[ -]+)(\d{1,3})\b""", RegexOption.IGNORE_CASE)
 private val auxiliaryFile = Regex("""\b(?:sample|trailer|featurette|extras?|bonus|behind the scenes|deleted scenes)\b""", RegexOption.IGNORE_CASE)
+private val sequelSuffix = Regex("""\b(?:part|chapter|episode|volume) (?:\d+|[ivxlcdm]+)\b""", RegexOption.IGNORE_CASE)
 private val yearNumber = Regex("""\b(?:19|20)\d{2}\b""")
 private val releaseTag = Regex("""\b(?:480p|576p|720p|1080[pi]|1440p|2160p|4k|web[- ]?dl|webrip|blu[- ]?ray|bdrip|remux|x26[45]|h26[45]|hevc|hdr10)\b""", RegexOption.IGNORE_CASE)
 internal val imdbPattern = Regex("""tt\d{5,12}""", RegexOption.IGNORE_CASE)
@@ -140,7 +141,9 @@ internal data class TitleIdentity(
         fun parse(value: String): TitleIdentity? {
             val spaced = spacedFileName(value)
             if (episodeRange.containsMatchIn(spaced)) return null
-            val episode = sequenceOf(episodeNumber, episodeTimes, episodeWords).firstNotNullOfOrNull { it.find(spaced) }
+            val markers = sequenceOf(episodeNumber, episodeTimes, episodeWords).flatMap { it.findAll(spaced) }.take(2).toList()
+            if (markers.size > 1) return null
+            val episode = markers.firstOrNull()
             val release = releaseTag.find(spaced)
             val head = spaced.take(minOf(episode?.range?.first ?: spaced.length, release?.range?.first ?: spaced.length))
             // A year by itself can be the title. Keep it when there is no preceding name.
@@ -148,6 +151,7 @@ internal data class TitleIdentity(
             val year = yearNumber.findAll(head).lastOrNull()?.takeIf {
                 it.range.first > 0 && it.value.toInt() <= currentYear + 5
             }
+            if (year != null && episode == null && sequelSuffix.containsMatchIn(spaced.substring(year.range.last + 1))) return null
             val imdb = imdbPattern.find(spaced)?.value?.lowercase(Locale.ROOT)
             val name = (if (year != null) head.take(year.range.first) else head)
                 .replace(imdbPattern, "").trim(' ', '(', ')', '[', ']', '-', '·')
@@ -204,12 +208,14 @@ internal fun lookupTitle(value: String) =
 internal enum class PlayMatch { VERIFIED, POSSIBLE }
 
 internal fun TitleIdentity.playMatch(other: TitleIdentity): PlayMatch? {
-    if (season != other.season || episode != other.episode) return null
-    if (imdb != null && other.imdb != null) return PlayMatch.VERIFIED.takeIf { imdb.equals(other.imdb, true) }
+    if ((season == null) != (episode == null) || season != other.season || episode != other.episode) return null
     if (year != null && other.year != null && year != other.year) return null
+    if (imdb != null && other.imdb != null) return PlayMatch.VERIFIED.takeIf { imdb.equals(other.imdb, true) }
     val name = lookupTitle(title)
     if (name.isEmpty() || name != lookupTitle(other.title)) return null
-    return if (season != null || (year != null && other.year != null)) PlayMatch.VERIFIED else PlayMatch.POSSIBLE
+    // A title alone does not identify a work: same-name remakes and regional versions share it.
+    // Episodes and movies both need an agreeing year (a matching folder can supply it) or provider ID.
+    return if (year != null && other.year != null) PlayMatch.VERIFIED else PlayMatch.POSSIBLE
 }
 
 internal fun TorBoxFile.toMediaEntry(target: VideoIdentity? = null): MediaEntry {

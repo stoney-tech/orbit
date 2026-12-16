@@ -14,7 +14,7 @@ const token='orbit-test-fixture-key';
 const subject={title:'Fixture Show',year:2026,imdbId:'tt0123456',season:1,episode:2};
 const tag=(id,quality,options={})=>({id,quality,hash:id.toString(16).padStart(40,'0'),
  episode:2,fileEpisode:2,...options});
-const filename=(episode,quality)=>['Fixture Show S01E0'+episode,quality].filter(Boolean).join('.')+'.mkv';
+const filename=(episode,quality)=>['Fixture Show 2026 S01E0'+episode,quality].filter(Boolean).join('.')+'.mkv';
 const row=(id,...names)=>({id,name:subject.title,download_finished:true,download_present:true,
  files:names.map((name,index)=>({id:index,name}))});
 const inputCases=[
@@ -197,4 +197,87 @@ test('a partial account scan reports its limit and retains a ready SD file',asyn
   sign:async reference=>'https://fixture.invalid/video/'+reference.torrentId+'/'+reference.fileId});
  assert.equal((await session.next()).id,'torrent:44:0');
  assert.ok(stages.some(event=>event.stage==='search-incomplete'&&event.source==='TorBox library'));
+});
+
+test('only dated full titles with matching episode coordinates can play',()=>{
+ const movie={title:'Dune',year:2021};
+ for(const name of ['Dunes.2021','Dune.2.2021','Dune.1984','Dune.1080p','Dune.2021.Part.2'])
+  assert.equal(torBoxPlaybackMatch(name+'.mkv','',movie),0,name);
+ assert.equal(torBoxPlaybackMatch('Dune.2021.mkv','',{title:'Dune'}),0);
+ assert.equal(torBoxPlaybackMatch('Dune.2021.mkv','',movie),3);
+ assert.equal(torBoxPlaybackMatch('Dune.mkv','Dune (2021)',movie),2);
+ assert.equal(torBoxPlaybackMatch('Dunes.mkv','Dune (2021)',movie,true),0);
+ for(const name of ['Fixture Show S01E02','Fixture Show 2025 S01E02','Fixture Show 2026 S02E02',
+  'Fixture Show 2026 S01E03','Fixture Show 2026','Fixture Shows 2026 S01E02'])
+  assert.equal(torBoxPlaybackMatch(name+'.mkv','',subject),0,name);
+ assert.equal(torBoxPlaybackMatch('Fixture Show S01E02.mkv','Fixture Show (2026)',subject),2);
+ assert.equal(torBoxPlaybackMatch('E02.mkv','Fixture Show (2026) Season 1',subject),2);
+});
+
+test('title-only owned files never sign, including after a verified link fails',async()=>{
+ for(const verified of [false,true]){
+  const signed=[];
+  const mock=async url=>{
+   if(url.pathname.endsWith('/requestdl')){
+    signed.push(url.searchParams.get('torrent_id'));
+    return Response.json({success:false},{status:500});
+   }
+   return Response.json({success:true,data:url.pathname.includes('/torrents/')?
+    [row(1,'Fixture Show S01E02.mp4'),...(verified?[row(2,filename(2,'SD'))]:[])]:[]});
+  };
+  await assert.rejects(resolveOwnedTitle(subject,token,mock,new AbortController().signal),
+   {reason:verified?'source':'not-found'});
+  assert.deepEqual(signed,verified?['2']:[]);
+ }
+});
+
+test('quality selection rejects weak owned and expanded references and preserves configuration errors',async()=>{
+ const weak={reference:{kind:'torrent',torrentId:1,fileId:0},quality:'2160p',confidence:1};
+ const base={lookup:subject,maximum:0,signal:new AbortController().signal,stage:()=>{},
+  owned:async()=>[weak],discover:async()=>[],sign:async()=>assert.fail('unexpected signing')};
+ await assert.rejects(createQualitySession(base).next(),{reason:'not-found'});
+ const expanded=createQualitySession({...base,discover:async()=>[{hash:'a',name:'release',source:'fixture'}],
+  match:()=>0,associate:async()=>1,files:async()=>[weak]});
+ await assert.rejects(expanded.next(),{reason:'not-found'});
+ for(const problem of ['configuration','credentials']){
+  const failure=Object.assign(Error(problem),{reason:'credentials',problem});
+  await assert.rejects(createQualitySession({...base,owned:async()=>{throw failure;}}).next(),{problem});
+  await assert.rejects(createQualitySession({...base,owned:async()=>[{...weak,confidence:3}],
+   sign:async()=>{throw failure;}}).next(),{problem});
+ }
+});
+
+test('prepared episodes cannot cross series or remake years without a provider ID',async t=>{
+ const app=new EventEmitter();
+ t.after(()=>app.emit('before-quit'));
+ let playback;
+ const player=createPlayer({app,win:{isDestroyed:()=>true},torbox:{get:async()=>token},
+  resolveOwned:async lookup=>({source:[lookup.title,lookup.year,lookup.episode].join('-')}),
+  mpv:{play:async options=>{playback=options;return {id:'fixture'};}}});
+ for(const [title,year,episode] of [['Orbit',2020,1],['Other',2020,2],['Other',2024,3]]){
+  await player.play({title,year,season:1,episode});
+  assert.equal(playback.url,[title,year,episode].join('-'));
+  assert.equal(player.prepare({season:1,episode:episode+1}),true);
+  playback.onExit({reason:'eof',started:true,code:0});
+ }
+});
+
+test('missing configuration and rejected credentials remain actionable on repeat play',async t=>{
+ const app=new EventEmitter();
+ t.after(()=>app.emit('before-quit'));
+ const win={isDestroyed:()=>true};
+ const missing=createPlayer({app,win,quality:{maximum:()=>0}});
+ const denied=createPlayer({app,win,torbox:{get:async()=>token},
+  resolveOwned:async()=>{throw Object.assign(Error('Denied'),{reason:'credentials'});}});
+ for(let i=0;i<2;i++){
+  await assert.rejects(missing.play(subject),{problem:'configuration'});
+  await assert.rejects(denied.play(subject),{reason:'credentials'});
+ }
+});
+
+test('myitem distinguishes a ready wrong file from a pending item',async()=>{
+ const files=data=>readQualityFiles(42,subject,token,async()=>Response.json({success:true,data},{status:data?200:404}),
+  new AbortController().signal);
+ await assert.rejects(files(row(42,filename(3,'SD'))),{reason:'not-found'});
+ assert.deepEqual(await files(null),[]);
 });
