@@ -334,6 +334,7 @@ class MainActivity : Activity() {
     private val tvAppearance by lazy { TvAppearancePanel(this, settings, glassPrefs, ::applyTvLook) }
     private val tvDownloads by lazy { TvComputerDownloads(this, musicSyncWorker, settings) { show("music-sync") } }
     private val accent get() = if (television) tvAppearance.active.fixedAccent else settings.getInt("accent", OrbitStyle.accent)
+    private val tvCardMotion by lazy { TvCardMotion() }
     private val reducedMotion get() = settings.getBoolean("reduced-motion", false)
     internal val orbitDialogAccent get() = liveAccent
     internal val orbitGlassMaterial get() = if (::root.isInitialized) root.material else GlassMaterial()
@@ -622,6 +623,7 @@ class MainActivity : Activity() {
         motion.running = true
         musicSync.preferences.registerOnSharedPreferenceChangeListener(musicSyncChanges)
         if (television) {
+            tvCardMotion.update(reducedMotion, orbitGlassMaterial)
             TvGlassSurfaces.readContrast(this)
             TvGlassSurfaces.refresh(this, orbitGlassMaterial, liveAccent)
         }
@@ -6210,6 +6212,7 @@ class MainActivity : Activity() {
         root.reducedMotion = reducedMotion
         root.backdrop = tvAmbientBase(background, colors.backgroundPrimary, colors.backgroundSecondary)
         root.material = glassPrefs.material().copy(tvTintStrength = colors.tintStrength / 100f)
+        tvCardMotion.update(reducedMotion, root.material)
         TvGlassSurfaces.setDefaultEmerald(this, colors.isDefaultEmerald(root.material))
         val color = tvAppearance.accent(android.os.SystemClock.elapsedRealtime(),
             !reducedMotion && android.animation.ValueAnimator.areAnimatorsEnabled())
@@ -6227,6 +6230,7 @@ class MainActivity : Activity() {
             val material = glassPrefs.material()
             preview.material = material
             root.material = material
+            if (television) tvCardMotion.update(reducedMotion, material)
         }
         glass.addCard(parent, "Liquid Glass") {
             addView(preview, LinearLayout.LayoutParams(-1, dp(136)))
@@ -6752,11 +6756,11 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL
                     contentDescription = item.title
                     if (television) tag = "catalogue:${item.route}"
-                    configureClickable(this, { select(item) }, OrbitStyle.surface)
                     if (television) {
                         setPadding(dp(6), dp(6), dp(9), dp(6))
                         pinTvGlass(GlassRole.CARD)
                     }
+                    configureClickable(this, { select(item) }, OrbitStyle.surface)
                     addView(catalogueImage(item, item.backdrop == null), LinearLayout.LayoutParams(dp(width), dp(width * 9 / 16)))
                     addView(column().apply {
                         setPadding(dp(12), dp(6), dp(8), dp(6))
@@ -9452,14 +9456,25 @@ class MainActivity : Activity() {
     private fun configureClickable(view: View, click: () -> Unit, fill: Int = Color.TRANSPARENT,
                                    radius: Int = 10): GradientDrawable {
         view.isFocusable = true
-        val base = pill(fill, radius = radius)
-        view.background = if (television) base else StateListDrawable().apply {
+        // Retain an existing glass face or the mutable fill used by filters and live accents.
+        val glass = if (television) view.background as? TvGlassDrawable else null
+        // Detach before wrapping so View does not clear the selector’s drawable callback.
+        if (glass != null) view.background = null
+        val base = glass ?: pill(fill, radius = radius)
+        view.background = if (television) StateListDrawable().apply {
+            val pressRadius = if (glass != null) GlassRole.CARD.radius.toInt() else radius
+            addState(TvCardPress.pressedState(), tvPressedAction(pressRadius, false))
+            addState(intArrayOf(), base)
+        } else StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), pill(OrbitStyle.raised, OrbitStyle.text, radius))
             addState(intArrayOf(android.R.attr.state_pressed), pill(OrbitStyle.raised, liveAccent, radius))
             addState(intArrayOf(), base)
         }
         view.setOnClickListener { click() }
-        if (television) view.showOrbitTvFocus(radius)
+        if (television) {
+            view.showOrbitTvFocus(radius)
+            tvCardMotion.register(view)
+        }
         return base
     }
 
