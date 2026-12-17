@@ -88,3 +88,15 @@ internal inline fun <T> retryStartupTimeout(enabled: Boolean, attempt: (retry: B
         if (!enabled) throw timeout
         attempt(true)
     }
+
+/** QA diagnostics: FireTvStartup state for OrbitMpvDiag lines. */
+internal fun FireTvStartup.diagState() =
+    "advanced=$advanced retrying=$retrying awaitingFocus=$awaitingFocus"
+
+/**
+ * QA hardening: a required control-link command timed out. If playback is progressing (playback-restart seen or
+ * time-pos advancing recently), one stray timeout is tolerated instead of raising the "stopped responding" dialog;
+ * a link probe then fails playback only if the link is truly dead. Connection errors and rejected commands are unchanged.
+ */
+internal fun tolerateFireTvStrayTimeout(fireTv: Boolean, timedOut: Boolean, progressing: Boolean) =
+    fireTv && timedOut && progressing

@@ -91,6 +91,13 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     private var videoOutputReady = false
     private var nativeChapters = JSONArray()
     private var nativeRestartSeen = false
+    private var nativeRestartAt = 0L
+    private var lastNativeAdvanceAt = 0L
+    private var lastDiagPositionMs = -1L
+    private var mpvLogObserver: MPVLib.LogObserver? = null
+    private var linkProbe: Runnable? = null
+    private var linkProbeFailures = 0
+    private var released = false
     private val positions get() = requireContext().getSharedPreferences("video_positions", Context.MODE_PRIVATE)
     private val settings get() = OrbitLibrary(requireContext()).preferences
 
@@ -194,7 +201,12 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
             if (startup.retryMetadata()) {
                 openingNativeMetadata = false
                 prepareFireTvPlayback()
-            } else nativeCommunicationFailed(timedOut = true)
+            } else if (!tolerateStrayTimeout("metadata", timedOut = true, resend = {
+                    openingNativeMetadata = false
+                    prepareFireTvPlayback()
+                })) {
+                nativeCommunicationFailed(timedOut = true, reason = "metadata timeout after retry")
+            }
         }
     }
     private val pausedSurfaceTimeout = Runnable {
@@ -306,15 +318,25 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
 
     private fun initialize(certificates: File) {
         try {
-            owner?.takeUnless { it === this }?.releasePlayback()
+            owner?.takeUnless { it === this }?.releasePlayback("replaced by a new player in this process")
             MPVLib.create(requireContext().applicationContext)
             owner = this
+            released = false
+            OrbitMpvDiag.resetProgress()
+            if (BuildConfig.FIRE_TV) {
+                OrbitMpvDiag.log("player created input=${when { input?.startsWith("fd://") == true -> "descriptor"; input?.startsWith("https://") == true -> "https"; else -> "other" }}")
+                mpvLogObserver = object : MPVLib.LogObserver {
+                    override fun logMessage(prefix: String, level: Int, text: String) {
+                        if (level <= 30) OrbitMpvDiag.log("mpv ${OrbitMpvDiag.mpvLevel(level)} [$prefix] ${OrbitMpvDiag.redact(text)}")
+                    }
+                }.also(MPVLib::addLogObserver)
+            }
             volume = if ((activity as? PlaybackActivity)?.tvPlayerLayout == true) 100
             else settings.getInt("video-volume", 100).coerceIn(0, 100)
             val cache = cachePlan
             val options = mapOf(
                 "config" to "no", "load-scripts" to "no", "ytdl" to "no", "input-default-bindings" to "no",
-                "msg-level" to "all=no", "idle" to "yes", "keep-open" to "yes", "pause" to "yes",
+                "msg-level" to if (BuildConfig.FIRE_TV) "all=warn" else "all=no", "idle" to "yes", "keep-open" to "yes", "pause" to "yes",
                 "vo" to "gpu", "gpu-context" to "android", "opengl-es" to "yes", "hwdec" to "mediacodec",
                 "video-sync" to "audio", "initial-audio-sync" to "yes",
                 "ao" to "audiotrack,opensles", "audio-set-media-role" to "yes", "terminal" to "no",
@@ -340,7 +362,9 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
             if (input?.startsWith("https://") == true) MPVLib.setOptionString("stream-lavf-o",
                 "reconnect=1,reconnect_on_network_error=1,reconnect_on_http_error=5xx,reconnect_max_retries=2,reconnect_delay_max=3,reconnect_delay_total_max=6")
             val ranges = MpvCacheReader(requireContext().cacheDir)
-            if (MPVLib.setOptionString("input-ipc-server", ranges.endpoint.path) >= 0) {
+            val ipcOption = MPVLib.setOptionString("input-ipc-server", ranges.endpoint.path)
+            if (BuildConfig.FIRE_TV) OrbitMpvDiag.log("input-ipc-server option result=$ipcOption")
+            if (ipcOption >= 0) {
                 cacheReader = ranges
                 if (BuildConfig.FIRE_TV) fireTvIpc = FireTvMpvIpc(ranges.endpoint, main)
             }
@@ -381,6 +405,9 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
+        if (BuildConfig.FIRE_TV) holder.surfaceFrame.let {
+            OrbitMpvDiag.log("surfaceCreated size=${it.width()}x${it.height()} valid=${holder.surface.isValid} nativeReady=$nativeReady attached=$attached")
+        }
         if (!nativeReady || attached || !holder.surface.isValid) return
         pausedSurfaceRestore?.let {
             it.restartAfter = SystemClock.elapsedRealtimeNanos()
@@ -402,8 +429,10 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         }
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (BuildConfig.FIRE_TV) OrbitMpvDiag.log("surfaceChanged size=${width}x$height format=$format attached=$attached")
         updateSurfaceSize(width, height)
+    }
 
     private fun updateSurfaceSize(width: Int, height: Int) {
         if (nativeReady && attached && width > 0 && height > 0) {
@@ -412,6 +441,9 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        if (BuildConfig.FIRE_TV) holder.surfaceFrame.let {
+            OrbitMpvDiag.log("surfaceDestroyed size=${it.width()}x${it.height()} nativeReady=$nativeReady attached=$attached ${diagState()}")
+        }
         if (BuildConfig.FIRE_TV && nativeReady && attached) {
             val priorTarget = pausedSurfaceRestore?.targetMs
             clearPausedSurfaceRestore()
@@ -434,6 +466,7 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
             MPVLib.setPropertyString("vo", "null")
             MPVLib.detachSurface()
             attached = false
+            if (BuildConfig.FIRE_TV) OrbitMpvDiag.log("video surface detached (vo=null)")
         }
     }
 
@@ -487,7 +520,7 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     }
 
     override fun onDestroyView() {
-        releasePlayback()
+        releasePlayback("player view destroyed")
         surface = null
         super.onDestroyView()
     }
@@ -497,7 +530,13 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         super.onDestroy()
     }
 
-    internal fun releasePlayback() {
+    internal fun releasePlayback(reason: String = "unspecified") {
+        if (BuildConfig.FIRE_TV) OrbitMpvDiag.log("releasePlayback reason=$reason nativeReady=$nativeReady attached=$attached " +
+            "prepared=$playbackPrepared started=$playbackStarted error=${playbackError != null} ${diagState()}")
+        released = true
+        cancelLinkProbe()
+        mpvLogObserver?.let { MPVLib.removeLogObserver(it) }
+        mpvLogObserver = null
         saveBeforeExit(significant = true)
         clearPausedSurfaceRestore()
         loadGeneration++
@@ -541,6 +580,9 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
                     } else if (value.isFinite()) {
                         val lastNativePosition = nativePositionMs
                         nativePositionMs = toMillis(value)
+                        if (lastDiagPositionMs >= 0 && nativePositionMs > lastDiagPositionMs) lastNativeAdvanceAt = SystemClock.elapsedRealtime()
+                        OrbitMpvDiag.noteTimePos(nativePositionMs, received)
+                        if (nativePositionMs != lastDiagPositionMs) lastDiagPositionMs = nativePositionMs
                         if (playbackPrepared && !seeking && !ended && playbackError == null) {
                             val advancing = playbackStarted && visible && attached && !paused && !playbackBuffering &&
                                 pausedSurfaceRestore == null
@@ -656,7 +698,9 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
                 if (!seeking) fireTvProgress.discontinuity(SystemClock.elapsedRealtime())
             }
             MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+                if (BuildConfig.FIRE_TV && !nativeRestartSeen) OrbitMpvDiag.log("playback-restart seen prepared=$playbackPrepared")
                 nativeRestartSeen = true
+                nativeRestartAt = SystemClock.elapsedRealtime()
                 if (playbackPrepared) playbackStarted = true
                 if (seeking) {
                     if (BuildConfig.FIRE_TV) readFireTvSeekCompletion()
@@ -759,7 +803,7 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
             openingNativeMetadata = true
             return
         }
-        val ipc = fireTvIpc ?: return nativeCommunicationFailed()
+        val ipc = fireTvIpc ?: return nativeCommunicationFailed(reason = "metadata: control link missing")
         val attempt = ++metadataAttempt
         openingNativeMetadata = true
         main.postDelayed(nativeMetadataTimeout, 2_500)
@@ -836,7 +880,68 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         }
     }
 
-    private fun nativeCommunicationFailed(rejected: Boolean = false, timedOut: Boolean = false) {
+    private fun diagState() =
+        "startup(${startup.diagState()}) prepared=$playbackPrepared started=$playbackStarted restartSeen=$nativeRestartSeen " +
+            "progressing=${playbackProgressing()} paused=$paused visible=$visible attached=$attached seeking=$seeking " +
+            "initialSeek=$waitingForInitialSeek pos=${nativePositionMs}ms"
+
+    /** Decode/playback recently progressed: a playback-restart or an advancing time-pos within the last few seconds. */
+    private fun playbackProgressing(): Boolean {
+        if (!BuildConfig.FIRE_TV || playbackError != null || ended) return false
+        val now = SystemClock.elapsedRealtime()
+        return (nativeRestartSeen && now - nativeRestartAt <= PROGRESS_WINDOW_MS) ||
+            (lastNativeAdvanceAt > 0 && now - lastNativeAdvanceAt <= PROGRESS_WINDOW_MS)
+    }
+
+    /** One probe at a time checks whether the control link still answers after a tolerated timeout. */
+    private fun scheduleLinkProbe() {
+        if (linkProbe != null || released || playbackError != null) return
+        val probe = Runnable {
+            linkProbe = null
+            val ipc = fireTvIpc ?: return@Runnable
+            if (released || playbackError != null) return@Runnable
+            ipc.requestControl(listOf(listOf("get_property", "time-pos")), retryTimeout = false) { replies, timedOut ->
+                if (released || playbackError != null || owner !== this) return@requestControl
+                if (replies != null) {
+                    if (linkProbeFailures > 0) OrbitMpvDiag.log("link probe ok after $linkProbeFailures failed probe(s)")
+                    linkProbeFailures = 0
+                    return@requestControl
+                }
+                linkProbeFailures++
+                val progressing = playbackProgressing()
+                OrbitMpvDiag.log("link probe failed #$linkProbeFailures timedOut=$timedOut progressing=$progressing ${diagState()}")
+                if (progressing && linkProbeFailures < MAX_LINK_PROBE_FAILURES) scheduleLinkProbe()
+                else nativeCommunicationFailed(timedOut = timedOut,
+                    reason = "link probe failed $linkProbeFailures time(s), progressing=$progressing")
+            }
+        }
+        linkProbe = probe
+        main.postDelayed(probe, LINK_PROBE_DELAY_MS)
+    }
+
+    private fun cancelLinkProbe() {
+        linkProbe?.let(main::removeCallbacks)
+        linkProbe = null
+        linkProbeFailures = 0
+    }
+
+    /**
+     * A required command timed out. While playback is progressing, one stray timeout must not raise the
+     * dialog: log it, re-send idempotent commands once, and let the link probe decide whether the link is dead.
+     * Returns true when the failure was tolerated.
+     */
+    private fun tolerateStrayTimeout(what: String, timedOut: Boolean, resend: (() -> Unit)? = null): Boolean {
+        if (!tolerateFireTvStrayTimeout(BuildConfig.FIRE_TV, timedOut, playbackProgressing())) return false
+        OrbitMpvDiag.log("tolerated timeout cmd=$what; playback progressing, link probe scheduled ${diagState()}")
+        linkProbeFailures = 0
+        scheduleLinkProbe()
+        resend?.invoke()
+        return true
+    }
+
+    private fun nativeCommunicationFailed(rejected: Boolean = false, timedOut: Boolean = false, reason: String = "unspecified") {
+        OrbitMpvDiag.log("nativeCommunicationFailed reason=$reason rejected=$rejected timedOut=$timedOut ${diagState()}")
+        cancelLinkProbe()
         openingNativeMetadata = false
         main.removeCallbacks(nativeMetadataTimeout)
         fireTvIpc?.close()
@@ -848,13 +953,27 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
 
     private fun sendFireTvCommand(command: List<Any>, required: Boolean = false) {
         if (playbackError != null) return
-        val ipc = fireTvIpc ?: return nativeCommunicationFailed()
+        sendFireTvCommand(command, required, retried = false)
+    }
+
+    private fun sendFireTvCommand(command: List<Any>, required: Boolean, retried: Boolean) {
+        if (playbackError != null) return
+        val label = OrbitMpvDiag.describe(listOf(command))
+        val ipc = fireTvIpc ?: return nativeCommunicationFailed(reason = "command $label: control link missing")
         val foreground = foregroundGeneration
         ipc.requestControl(listOf(command), retryTimeout = required && visible && !startup.advanced) { replies, timedOut ->
             if (required && (openingNativeMetadata || playbackPrepared)) {
                 if (replies == null) {
-                    if (visible && foreground == foregroundGeneration) nativeCommunicationFailed(timedOut = timedOut)
-                } else if (replies.first().optString("error") != "success") nativeCommunicationFailed(rejected = true)
+                    if (visible && foreground == foregroundGeneration &&
+                        !tolerateStrayTimeout(label, timedOut, resend = if (!retried && command.firstOrNull() != "seek") {
+                            { if (visible && playbackError == null) sendFireTvCommand(command, required = true, retried = true) }
+                        } else null)) {
+                        nativeCommunicationFailed(timedOut = timedOut,
+                            reason = "required command $label failed (timedOut=$timedOut retried=$retried)")
+                    }
+                } else if (replies.first().optString("error") != "success") {
+                    nativeCommunicationFailed(rejected = true, reason = "required command $label rejected")
+                }
             }
         }
     }
@@ -872,7 +991,7 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
 
     private fun readFireTvSeekCompletion() {
         if (!visible || readingSeekCompletion || playbackError != null) return
-        val ipc = fireTvIpc ?: return nativeCommunicationFailed()
+        val ipc = fireTvIpc ?: return nativeCommunicationFailed(reason = "seek completion: control link missing")
         val generation = seekGeneration
         readingSeekCompletion = true
         val foreground = foregroundGeneration
@@ -886,7 +1005,9 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
                 return@requestControl
             }
             if (replies == null) {
-                nativeCommunicationFailed(timedOut = timedOut)
+                if (!tolerateStrayTimeout("seek-completion", timedOut, resend = { readFireTvSeekCompletion() })) {
+                    nativeCommunicationFailed(timedOut = timedOut, reason = "seek completion read failed (timedOut=$timedOut)")
+                }
                 return@requestControl
             }
             val time = replies[1].optDouble("data")
@@ -963,8 +1084,10 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
             fireTvIpc?.requestControl(listOf(listOf("set_property", "options/cache-secs", ahead.toDouble()),
                 listOf("set_property", "options/demuxer-readahead-secs", readahead)),
                 retryTimeout = visible && !startup.advanced) { replies, timedOut ->
-                if (replies == null && playbackPrepared && visible && foreground == foregroundGeneration)
-                    nativeCommunicationFailed(timedOut = timedOut)
+                if (replies == null && playbackPrepared && visible && foreground == foregroundGeneration) {
+                    // Read-ahead/cache tuning is not essential: log and carry on.
+                    OrbitMpvDiag.log("non-essential command failed cmd=[set_property:options/cache-secs,set_property:options/demuxer-readahead-secs] timedOut=$timedOut; continuing")
+                }
             }
         } else {
             setPlayerProperty("options/cache-secs", ahead.toDouble())
@@ -1275,6 +1398,9 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     private class FireTvDecoderTimeout : IOException()
 
     companion object {
+        private const val PROGRESS_WINDOW_MS = 5_000L
+        private const val LINK_PROBE_DELAY_MS = 1_000L
+        private const val MAX_LINK_PROBE_FAILURES = 3
         private var owner: PlaybackVideoFragment? = null
         private val fireTvCodecProbe = FireTvCodecProbe {
             // FFmpeg uses this same enumeration during MediaCodec startup.

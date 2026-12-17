@@ -1131,7 +1131,13 @@ class PlaybackActivity : FragmentActivity() {
                             sourceSwitch?.handoff(movie, it.playbackPosition, it.playbackDuration, it.speed,
                                 it.playbackError != null, it.playbackWanted, it.playbackRunning)
                         }
-                        replaceVideo(movie.copy(handoff = handoff ?: movie.handoff))
+                        replaceVideo(movie.copy(handoff = handoff ?: movie.handoff), when {
+                            fallbackError != null -> "automatic fallback after failure: $fallbackError"
+                            sourceSwitch != null -> "source switch"
+                            automatic -> "automatic episode advance"
+                            advance != null -> "Up Next / next episode advance"
+                            else -> "episode or source open"
+                        })
                     } else advance?.releaseAdvance()
                 }.onFailure {
                     val recovery = FireTvFailureRecovery.recoveryMessage(fallbackError, sourceSwitch, it)
@@ -1412,7 +1418,7 @@ class PlaybackActivity : FragmentActivity() {
         } ?: current.handoff)
         val ref = TorBoxRef.parse(playerMedia.currentSource)
         if (ref == null) {
-            replaceVideo(movie)
+            replaceVideo(movie, "Try again")
             return
         }
         val scope = RequestScope()
@@ -1427,7 +1433,7 @@ class PlaybackActivity : FragmentActivity() {
                 resolvingEpisode = false
                 episodeRequest = null
                 result.onSuccess { uri ->
-                    replaceVideo(movie.copy(videoUrl = uri))
+                    replaceVideo(movie.copy(videoUrl = uri), "Try again (TorBox source reopened)")
                 }.onFailure { failure ->
                     AlertDialog.Builder(this).setMessage((failure as? ProviderFailure)?.message
                         ?: "Orbit could not reopen this source.")
@@ -1437,8 +1443,9 @@ class PlaybackActivity : FragmentActivity() {
         }
     }
 
-    private fun replaceVideo(movie: Movie) {
-        fragment?.releasePlayback()
+    private fun replaceVideo(movie: Movie, reason: String) {
+        if (BuildConfig.FIRE_TV) OrbitMpvDiag.log("replaceVideo reason=$reason")
+        fragment?.releasePlayback("replaceVideo: $reason")
         startActivity(Intent(this, PlaybackActivity::class.java).putExtra(playbackMovieExtra, movie))
         finish()
     }
