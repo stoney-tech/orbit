@@ -24,6 +24,50 @@ class FireTvStartupTest {
         assertFalse(start.focusReturned())
     }
 
+    @Test fun earlyPlayDefersDispatchAndSupersedesStaleFocusGain() {
+        start.focusLost(true)
+        assertFalse(start.canPlayNow(prepared = false, visible = true))
+        assertFalse(start.focusReturned())
+        assertFalse(start.canPlayNow(prepared = true, visible = false))
+        assertTrue(start.canPlayNow(prepared = true, visible = true))
+    }
+
+    @Test fun backgroundSuspendsRetriesButDoesNotBecomeUserPause() {
+        start.retryBlockedStart(0)
+        val wanted = start.background(true)
+        assertTrue(wanted)
+        assertFalse(start.retrying)
+        assertFalse(start.needsWatchdog(wanted, visible = false, buffering = true))
+        assertTrue(start.needsWatchdog(wanted, visible = true, buffering = false))
+        start.userPause()
+        assertFalse(start.background(false))
+    }
+
+    @Test fun backgroundKeepsInterruptedPlayUnlessUserPaused() {
+        start.focusLost(true)
+        assertTrue(start.background(false))
+        assertFalse(start.focusReturned())
+        start.focusLost(true)
+        start.userPause()
+        assertFalse(start.background(false))
+    }
+
+    @Test fun afterUnpauseAndRestartNoTimeoutCanSwitchSources() {
+        start.unpauseIssued()
+        assertFalse(start.timedOutBeforeUnpause(true))
+        assertFalse(start.allowsFallback(timeout = true, nativeFailure = true, restarted = true))
+        assertFalse(start.allowsFallback(timeout = true, nativeFailure = false, restarted = true))
+        assertFalse(start.allowsFallback(timeout = false, nativeFailure = false, restarted = true))
+    }
+
+    @Test fun timeoutBeforeRestartKeepsFallbackButNonTimeoutNativeFailureDoesNot() {
+        assertTrue(start.allowsFallback(timeout = true, nativeFailure = true, restarted = false))
+        assertTrue(start.allowsFallback(timeout = true, nativeFailure = false, restarted = false))
+        assertFalse(start.allowsFallback(timeout = false, nativeFailure = true, restarted = false))
+        start.observeClock(0, 300, true)
+        assertFalse(start.allowsFallback(timeout = true, nativeFailure = true, restarted = false))
+    }
+
     @Test fun duplicateRequestsDoNotExtendTheStartWindow() {
         assertTrue(start.retryBlockedStart(100))
         assertTrue(start.retryBlockedStart(4_099))

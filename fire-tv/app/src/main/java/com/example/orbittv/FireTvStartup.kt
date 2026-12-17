@@ -4,6 +4,7 @@ import java.net.SocketTimeoutException
 
 /** Main-thread decisions for a single Fire TV player. A restart event can arrive while paused. */
 internal class FireTvStartup {
+    private var unpauseIssued = false
     private var interrupted = false
     private var retryUntil: Long? = null
     private var cacheHighWater = 0L
@@ -22,6 +23,19 @@ internal class FireTvStartup {
 
     fun focusReturned(): Boolean = interrupted.also { interrupted = false }
 
+    // The caller has latched the play intent. Only dispatch to mpv when ready.
+    fun canPlayNow(prepared: Boolean, visible: Boolean): Boolean {
+        interrupted = false
+        return prepared && visible
+    }
+
+    fun background(wanted: Boolean): Boolean {
+        cancelRetry()
+        // The service abandons focus on background, so no gain callback is owed.
+        val pending = focusReturned()
+        return wanted || pending
+    }
+
     fun userPause() {
         interrupted = false
         cancelRetry()
@@ -37,9 +51,13 @@ internal class FireTvStartup {
     fun needsWatchdog(wanted: Boolean, visible: Boolean, buffering: Boolean) =
         wanted && visible && (!advanced || buffering)
 
-    // A native restart during an initial seek isn't proof that the video played.
+    fun unpauseIssued() { unpauseIssued = true }
+
+    // mpv can send RESTART during the initial seek while still paused.
+    fun timedOutBeforeUnpause(timeout: Boolean) = timeout && !unpauseIssued && !advanced
+
     fun allowsFallback(timeout: Boolean, nativeFailure: Boolean, restarted: Boolean) =
-        if (timeout) !advanced else !nativeFailure && !restarted
+        !advanced && (!nativeFailure || timeout) && (!restarted || timedOutBeforeUnpause(timeout))
 
     fun observeClock(previous: Long, current: Long, playing: Boolean): Boolean {
         if (advanced || !playing || previous < 0 || current <= previous) return false

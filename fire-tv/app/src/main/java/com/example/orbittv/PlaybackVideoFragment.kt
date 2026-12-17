@@ -48,6 +48,8 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     private var seeking = false
     private var waitingForInitialSeek = false
     private val startup = FireTvStartup()
+    internal var timedOutBeforeUnpause = false
+        private set
     internal val awaitingFocus get() = startup.awaitingFocus
     private val fireTvProgress = FireTvPlaybackProgress()
     private var fireTvSeekTarget = 0L
@@ -184,13 +186,14 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
             if (BuildConfig.FIRE_TV) readFireTvSeekCompletion() else finishSeek()
         }
     }
+    private var foregroundGeneration = 0
     private var metadataAttempt = 0
     private val nativeMetadataTimeout = Runnable {
-        if (openingNativeMetadata) {
+        if (BuildConfig.FIRE_TV && visible && openingNativeMetadata) {
             if (startup.retryMetadata()) {
                 openingNativeMetadata = false
                 prepareFireTvPlayback()
-            } else nativeCommunicationFailed()
+            } else nativeCommunicationFailed(timedOut = true)
         }
     }
     private val pausedSurfaceTimeout = Runnable {
@@ -436,10 +439,21 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     override fun onResume() {
         super.onResume()
         visible = true
-        if (BuildConfig.FIRE_TV) armStartupWatchdog()
+        if (BuildConfig.FIRE_TV) {
+            foregroundGeneration++
+            armStartupWatchdog()
+            if (seeking) {
+                seekDeadline = SystemClock.elapsedRealtime() + 3_000
+                main.postDelayed(seekTimeout, 3_000)
+                readFireTvSeekCompletion()
+            }
+        }
         if (BuildConfig.FIRE_TV) playbackTrace?.stage("Player foreground · surface=$attached")
         updateReadAhead()
-        if (wantsPlayback && playbackPrepared && !ended && !waitingForInitialSeek) setPaused(false)
+        if (BuildConfig.FIRE_TV && openingNativeMetadata) {
+            openingNativeMetadata = false
+            prepareFireTvPlayback()
+        } else if (wantsPlayback && playbackPrepared && !ended && !waitingForInitialSeek) setPaused(false)
         refreshAudioPreferences()
         main.postDelayed(saveTick, 10_000)
     }
@@ -447,8 +461,14 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     override fun onPause() {
         visible = false
         if (BuildConfig.FIRE_TV) {
-            cancelStartRetry()
+            foregroundGeneration++
+            wantsPlayback = startup.background(wantsPlayback)
+            main.removeCallbacks(retryStart)
             main.removeCallbacks(timeout)
+            main.removeCallbacks(nativeMetadataTimeout)
+            main.removeCallbacks(seekTimeout)
+            metadataAttempt++
+            readingSeekCompletion = false
         }
         main.removeCallbacks(saveTick)
         saveBeforeExit(significant = true)
@@ -734,6 +754,10 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
 
     private fun prepareFireTvPlayback() {
         if (openingNativeMetadata || playbackPrepared || playbackError != null) return
+        if (!visible) {
+            openingNativeMetadata = true
+            return
+        }
         val ipc = fireTvIpc ?: return nativeCommunicationFailed()
         val attempt = ++metadataAttempt
         openingNativeMetadata = true
@@ -759,7 +783,7 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     }
 
     private fun prepareFromNativeTimeline(): Boolean {
-        if (!openingNativeMetadata || playbackError != null || playbackDuration <= 0L || !markerSeekable) return false
+        if (!visible || !openingNativeMetadata || playbackError != null || playbackDuration <= 0L || !markerSeekable) return false
         finishFireTvPreparation()
         return true
     }
@@ -811,23 +835,25 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         }
     }
 
-    private fun nativeCommunicationFailed(rejected: Boolean = false) {
+    private fun nativeCommunicationFailed(rejected: Boolean = false, timedOut: Boolean = false) {
         openingNativeMetadata = false
         main.removeCallbacks(nativeMetadataTimeout)
         fireTvIpc?.close()
         fireTvIpc = null
         fail(if (rejected) "The native video player rejected a playback command. Try opening the video again."
             else "The native video player stopped responding. Reopen the video after the device is responsive.",
-            nativeUnresponsive = true, timeoutFailure = !rejected)
+            nativeUnresponsive = true, timeoutFailure = timedOut)
     }
 
     private fun sendFireTvCommand(command: List<Any>, required: Boolean = false) {
         if (playbackError != null) return
         val ipc = fireTvIpc ?: return nativeCommunicationFailed()
-        ipc.request(listOf(command), retryTimeout = required && !startup.advanced) { replies ->
+        val foreground = foregroundGeneration
+        ipc.requestControl(listOf(command), retryTimeout = required && visible && !startup.advanced) { replies, timedOut ->
             if (required && (openingNativeMetadata || playbackPrepared)) {
-                if (replies == null) nativeCommunicationFailed()
-                else if (replies.first().optString("error") != "success") nativeCommunicationFailed(rejected = true)
+                if (replies == null) {
+                    if (visible && foreground == foregroundGeneration) nativeCommunicationFailed(timedOut = timedOut)
+                } else if (replies.first().optString("error") != "success") nativeCommunicationFailed(rejected = true)
             }
         }
     }
@@ -844,21 +870,23 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     }
 
     private fun readFireTvSeekCompletion() {
-        if (readingSeekCompletion || playbackError != null) return
+        if (!visible || readingSeekCompletion || playbackError != null) return
         val ipc = fireTvIpc ?: return nativeCommunicationFailed()
         val generation = seekGeneration
         readingSeekCompletion = true
-        ipc.request(listOf(listOf("get_property", "seeking"), listOf("get_property", "time-pos")),
-            retryTimeout = waitingForInitialSeek) { replies ->
+        val foreground = foregroundGeneration
+        ipc.requestControl(listOf(listOf("get_property", "seeking"), listOf("get_property", "time-pos")),
+            retryTimeout = waitingForInitialSeek) { replies, timedOut ->
+            if (!visible || foreground != foregroundGeneration) return@requestControl
             readingSeekCompletion = false
-            if (!seeking || playbackError != null || owner !== this) return@request
+            if (!seeking || playbackError != null || owner !== this) return@requestControl
             if (generation != seekGeneration) {
                 if (SystemClock.elapsedRealtime() >= seekDeadline) readFireTvSeekCompletion()
-                return@request
+                return@requestControl
             }
             if (replies == null) {
-                nativeCommunicationFailed()
-                return@request
+                nativeCommunicationFailed(timedOut = timedOut)
+                return@requestControl
             }
             val time = replies[1].optDouble("data")
             if (replies[0].opt("data") == false && time.isFinite() && time >= 0 &&
@@ -892,13 +920,14 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     private fun setPaused(value: Boolean) {
         if (!nativeReady) return
         if (BuildConfig.FIRE_TV && !value) {
-            if (playbackError != null || !wantsPlayback) return
+            if (!visible || playbackError != null || !wantsPlayback) return
             armStartupWatchdog()
-            if (!visible || !attached || pausedSurfaceRestore != null || host()?.requestVideoAudioFocus() != true) {
+            if (!attached || pausedSurfaceRestore != null || host()?.requestVideoAudioFocus() != true) {
                 retryBlockedStart()
                 return
             }
             cancelStartRetry()
+            startup.unpauseIssued()
             nativePauseConfirmed = false
             if (paused) fireTvProgress.discontinuity(SystemClock.elapsedRealtime())
         } else if (!value && host()?.requestVideoAudioFocus() == false) return
@@ -929,10 +958,12 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         }
         if (BuildConfig.FIRE_TV) {
             val readahead = if (ahead == 0) 0.0 else 2.0
-            fireTvIpc?.request(listOf(listOf("set_property", "options/cache-secs", ahead.toDouble()),
+            val foreground = foregroundGeneration
+            fireTvIpc?.requestControl(listOf(listOf("set_property", "options/cache-secs", ahead.toDouble()),
                 listOf("set_property", "options/demuxer-readahead-secs", readahead)),
-                retryTimeout = !startup.advanced) { replies ->
-                if (replies == null && playbackPrepared) nativeCommunicationFailed()
+                retryTimeout = visible && !startup.advanced) { replies, timedOut ->
+                if (replies == null && playbackPrepared && visible && foreground == foregroundGeneration)
+                    nativeCommunicationFailed(timedOut = timedOut)
             }
         } else {
             setPlayerProperty("options/cache-secs", ahead.toDouble())
@@ -968,11 +999,15 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     }
 
     internal fun resumePlayback() {
-        if (!playbackPrepared || playbackError != null) return
+        if (BuildConfig.FIRE_TV) {
+            if (playbackError != null) return
+            wantsPlayback = true
+            armStartupWatchdog()
+            if (!startup.canPlayNow(playbackPrepared, visible)) return
+        } else if (!playbackPrepared || playbackError != null) return
         if (BuildConfig.FIRE_TV) playbackTrace?.stage("Play accepted · surface=$attached · position=$playbackPosition ms")
         if (ended) seekPlayback(0)
         wantsPlayback = true
-        if (BuildConfig.FIRE_TV) armStartupWatchdog()
         if (!waitingForInitialSeek) setPaused(false)
         saveBeforeExit(significant = true)
     }
@@ -1223,6 +1258,7 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         playbackError = message
         if (BuildConfig.FIRE_TV) cancelStartRetry()
         allowsSourceFallback = if (BuildConfig.FIRE_TV) {
+            timedOutBeforeUnpause = startup.timedOutBeforeUnpause(timeoutFailure)
             startup.allowsFallback(timeoutFailure, nativeUnresponsive, playbackStarted)
         } else !nativeUnresponsive
         playbackBuffering = false

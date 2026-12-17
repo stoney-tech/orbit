@@ -1184,7 +1184,8 @@ class PlaybackActivity : FragmentActivity() {
         revealControls()
         val current = media
         val target = playerMedia.identity
-        if (player.allowsSourceFallback && (BuildConfig.FIRE_TV || !player.playbackStarted) &&
+        if (player.allowsSourceFallback &&
+            (!player.playbackStarted || (BuildConfig.FIRE_TV && player.timedOutBeforeUnpause)) &&
             current != null && target != null && !current.startupFallbackTried) {
             // A ready alternative was already verified by source selection. Never add a new reference here.
             val alternative = playerMedia.savedSourceOptions(target).firstOrNull {
