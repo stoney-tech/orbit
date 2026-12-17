@@ -257,6 +257,16 @@ internal object TvGlassSurfaces {
         if (contrast.put(owner, high) != high) refreshDefault(owner)
     }
 
+    private val pills = WeakHashMap<Context, MutableSet<TvActivePill>>()
+
+    fun activePill(context: Context, radius: Int, material: GlassMaterial, accent: Int): TvActivePill {
+        val owner = tvGlassOwner(context)
+        val pill = TvActivePill(context.resources.displayMetrics.density, radius, accent,
+            material.reducedTransparency || highContrast(owner))
+        pills.getOrPut(owner) { Collections.newSetFromMap(WeakHashMap()) }.add(pill)
+        return pill
+    }
+
     private val focusPalettes = WeakHashMap<Context, TvFocusPalette>()
 
     fun register(context: Context, drawable: TvGlassDrawable) {
@@ -270,6 +280,10 @@ internal object TvGlassSurfaces {
     fun refresh(context: Context, material: GlassMaterial, accent: Int) {
         updateFocusAccent(context, accent)
         val owner = tvGlassOwner(context)
+        pills[owner]?.let { active ->
+            val flat = material.reducedTransparency || highContrast(owner)
+            active.forEach { it.refresh(accent, flat) }
+        }
         byContext[owner]?.forEach { surface ->
             if (surface.callback != null) surface.refresh(material, accent)
         }

@@ -9349,7 +9349,7 @@ class MainActivity : Activity() {
         setPadding(dp(9), dp(5), dp(9), dp(5))
         setTextColor(ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-            intArrayOf(muted, if (selected && !television) OrbitStyle.accentActionText else OrbitStyle.text)
+            intArrayOf(muted, if (!selected) OrbitStyle.text else if (television) TvPillColors.ink else OrbitStyle.accentActionText)
         ))
         textSize = if (television) orbitTvTextSize(14) else 14f
         background = if (television) tvActionFace(radius, selected)
@@ -9369,7 +9369,7 @@ class MainActivity : Activity() {
     private fun iconAction(label: String, vector: String, selected: Boolean = false, click: () -> Unit) =
         android.widget.ImageButton(this).apply {
             contentDescription = label
-            val icon = OrbitIcon(vector, dp(21), if (selected && !television) OrbitStyle.accentActionText else OrbitStyle.text)
+            val icon = OrbitIcon(vector, dp(21), if (!selected) OrbitStyle.text else if (television) TvPillColors.ink else OrbitStyle.accentActionText)
             setImageDrawable(icon)
             scaleType = ImageView.ScaleType.CENTER
             minimumWidth = dp(45)
@@ -9394,14 +9394,23 @@ class MainActivity : Activity() {
         addState(intArrayOf(-android.R.attr.state_enabled), pill(0xff172126.toInt(), radius = radius))
         addState(intArrayOf(android.R.attr.state_pressed),
             tvPressedAction(radius, emphasized))
-        addState(intArrayOf(), orbitGlassMaterial.fallbackSurface(this@MainActivity, GlassRole.CONTROL,
-            liveAccent, emphasized = emphasized, liveTint = emphasized).apply { cornerRadius = dp(radius).toFloat() })
+        addState(intArrayOf(), if (emphasized)
+            TvGlassSurfaces.activePill(this@MainActivity, radius, orbitGlassMaterial, liveAccent)
+        else orbitGlassMaterial.fallbackSurface(this@MainActivity, GlassRole.CONTROL,
+            liveAccent, liveTint = false).apply { cornerRadius = dp(radius).toFloat() })
     }
 
     private fun watchlistButton(saved: Boolean, toggle: () -> Boolean): android.widget.ImageButton {
         val button = iconAction("Watchlist", OrbitStyle.bookmark) {}
         val active = pill(navTint(liveAccent), liveAccent, 10)
         button.background = StateListDrawable().apply {
+            // The foreground paints focus independently. Keep the pill beneath it.
+            if (television) {
+                addState(watchlistPillState(focused = true),
+                    TvGlassSurfaces.activePill(this@MainActivity, 10, orbitGlassMaterial, liveAccent))
+                addState(watchlistPillState(focused = false),
+                    TvGlassSurfaces.activePill(this@MainActivity, 10, orbitGlassMaterial, liveAccent))
+            }
             addState(intArrayOf(android.R.attr.state_focused), pill(OrbitStyle.raised, OrbitStyle.text, 10))
             addState(intArrayOf(android.R.attr.state_pressed), pill(OrbitStyle.raised, liveAccent, 10))
             addState(intArrayOf(android.R.attr.state_selected), active)
@@ -9410,7 +9419,7 @@ class MainActivity : Activity() {
         fun paint(color: Int) {
             active.setColor(navTint(color))
             active.setStroke(dp(1), color)
-            (button.drawable as OrbitIcon).tint(if (button.isSelected) OrbitGlass.readableAccent(color) else OrbitStyle.text)
+            (button.drawable as OrbitIcon).tint(if (!button.isSelected) OrbitStyle.text else if (television) TvPillColors.ink else OrbitGlass.readableAccent(color))
         }
         fun select(value: Boolean) {
             button.isSelected = value
