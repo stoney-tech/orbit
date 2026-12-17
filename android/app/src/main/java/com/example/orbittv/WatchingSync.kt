@@ -79,6 +79,68 @@ internal data class WatchRecord(
     }
 }
 
+// Wire decoding must be strict. The local mirror decoder intentionally tolerates old data.
+private fun JSONObject.number(name: String): Long {
+    val raw = opt(name)
+    require(raw is Int || raw is Long)
+    return (raw as Number).toLong().also { require(it in 0..9_007_199_254_740_991L) }
+}
+
+private fun JSONObject.watchRecord(): WatchRecord {
+    require(!(opt("key") as? String).isNullOrBlank())
+    require(number("revision") > 0)
+    number("updated")
+    val duration = number("duration")
+    val position = number("position")
+    val id = requireNotNull(optJSONObject("identity"))
+    require(id.isNull("title") || id.opt("title") is String)
+    if (!id.isNull("imdb")) require(id.opt("imdb") is String && Regex("tt[0-9]{7,12}").matches(id.getString("imdb")))
+    if (!id.isNull("tmdb")) require(id.number("tmdb") in 1..10_000_000_000L)
+    if (id.optString("kind") == "episode") {
+        require(id.number("season") <= 500 && id.number("episode") in 1..5000)
+    } else {
+        require(id.isNull("season") || id.number("season") == 0L)
+        require(id.isNull("episode") || id.number("episode") == 0L)
+    }
+    val record = requireNotNull(WatchRecord.decode(this))
+    require(record.identity.listEntry == (record.status == "saved" || record.status == "removed"))
+    require(record.status != "progress" || position < duration)
+    return record
+}
+
+private class StalledExchange : IllegalArgumentException()
+
+// Construct this fully before replacing any rows, applying acknowledgements or advancing the cursor.
+internal class WatchPage(private val response: JSONObject, previousEpoch: String, after: Long, operations: Set<String>) {
+    private fun rows(name: String): List<JSONObject> {
+        val array = requireNotNull(response.optJSONArray(name))
+        return List(array.length()) { requireNotNull(array.optJSONObject(it)) }
+    }
+    private fun flag(name: String) = if (response.has(name)) requireNotNull(response.opt(name) as? Boolean) else false
+    val epoch = requireNotNull(response.opt("epoch") as? String).also { require(it.isNotBlank()) }
+    val reset = flag("reset")
+    val cursor = response.number("cursor")
+    val more = flag("more")
+    private val ack = rows("acknowledgements")
+    val sent = ack.map {
+        require(it.opt("accepted") is Boolean)
+        requireNotNull(it.opt("operation") as? String).also { operation -> require(operation in operations) }
+    }.toSet()
+    val rejected = ack.any { !it.optBoolean("accepted") }
+    val changed = rows("records").map { it.watchRecord() }
+
+    init {
+        require(sent.size == ack.size)
+        if (!(reset && previousEpoch != epoch)) {
+            require(cursor >= after && (previousEpoch.isEmpty() || epoch == previousEpoch))
+            if (cursor == after && sent.isEmpty() && (operations.isNotEmpty() || more || changed.isNotEmpty()))
+                throw StalledExchange()
+        }
+    }
+}
+
+internal fun watchRetryMs(failures: Int) = minOf(120000L,5000L shl minOf(failures,5))
+
 internal class WatchPlayback(val identity: WatchIdentity, val device: String, val base: Long, val id: String = UUID.randomUUID().toString()) {
     var sequence = 0L
     var last: Triple<Long,Long,String>? = null
@@ -189,7 +251,7 @@ internal class WatchingSync private constructor(private val context: Context) {
     }
 
     fun wake() {
-        worker.execute { retryAfter = 0; sync() }
+        worker.execute { sync() }
     }
 
     fun setProgressVisible(value: Boolean) {
@@ -281,7 +343,7 @@ internal class WatchingSync private constructor(private val context: Context) {
     private fun schedule() {
         timer?.cancel(false)
         if (active && (foreground && progressVisible || mirror.outbox.isNotEmpty()))
-            timer = worker.schedule({ sync() }, maxOf(5000, retryAfter-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS)
+            timer = worker.schedule({ sync() }, if (retryAfter == 0L) 5000L else maxOf(0L, retryAfter-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS)
     }
 
     private fun sync() {
@@ -301,25 +363,27 @@ internal class WatchingSync private constructor(private val context: Context) {
                 var again = batchPending
                 batchPending = false
                 result.mapCatching { response ->
-                    val epoch = response.getString("epoch")
-                    val reset = response.optBoolean("reset")
-                    val ack = response.getJSONArray("acknowledgements").objects()
-                    val sent = ack.map { it.getString("operation") }.toHashSet()
-                    val changed = response.getJSONArray("records").objects().mapNotNull(WatchRecord::decode)
+                    val page = WatchPage(response,state.epoch,state.cursor,state.outbox.take(20).map { it.operation }.toSet())
+                    val epoch = page.epoch
+                    val reset = page.reset
+                    val sent = page.sent
+                    val changed = page.changed
                     val replaced = reset && mirror.epoch.isNotEmpty() && epoch != mirror.epoch
                     val old = mirror
-                    mirror = Mirror(epoch,response.getLong("cursor"),merge(if (reset) emptyList() else old.records,changed),
+                    mirror = Mirror(epoch,page.cursor,merge(if (reset) emptyList() else old.records,changed),
                         if (replaced) emptyList() else old.outbox.filterNot { it.operation in sent },System.currentTimeMillis())
-                    if (changed.isNotEmpty() || reset || sent.isNotEmpty()) persist()
+                    val updated = page.cursor != old.cursor || changed.isNotEmpty() || reset || sent.isNotEmpty()
+                    if (updated) persist()
+                    val previousProblem = problem
                     problem = when {
                         replaced -> "Hosted watching history was cleared."
-                        ack.any { !it.optBoolean("accepted") } -> "A newer device update was kept."
+                        page.rejected -> "A newer device update was kept."
                         else -> ""
                     }
                     failures = 0
                     retryAfter = 0
-                    if (changed.isNotEmpty() || reset || sent.isNotEmpty()) notifyChange()
-                    again = again || response.optBoolean("more") || mirror.outbox.isNotEmpty()
+                    if (updated || problem != previousProblem) notifyChange()
+                    again = again || page.more || mirror.outbox.isNotEmpty()
                 }.onFailure {
                     if (it is SyncHttp && it.code == 401) {
                         setEnabled(false)
@@ -327,8 +391,14 @@ internal class WatchingSync private constructor(private val context: Context) {
                         updateNetworkWatch()
                         notifyChange()
                     } else {
-                        problem = if (pending > 0) "Offline · changes saved on this device." else "Waiting for synchronization."
-                        retryAfter = SystemClock.elapsedRealtime() + minOf(120000L,3000L shl minOf(failures++,6))
+                        problem = when {
+                            it is StalledExchange -> "Orbit synchronization made no progress. Retrying later."
+                            it is IllegalArgumentException || it is org.json.JSONException -> "Invalid synchronization response. Retrying later."
+                            pending > 0 -> "Offline · changes saved on this device."
+                            else -> "Waiting for synchronization."
+                        }
+                        retryAfter = SystemClock.elapsedRealtime() + watchRetryMs(failures++)
+                        notifyChange()
                     }
                 }
                 if (again && retryAfter == 0L && active) sync() else schedule()

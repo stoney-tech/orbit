@@ -57,7 +57,20 @@ async function main(folder) {
       firstSegment ??= performance.now() - started;
     },
   };
-  async function fetchImpl(_url, options) {
+  const fresh = job.source + '.fresh';
+  let lookups = 0, signs = 0, local = !preview;
+  async function fetchImpl(target, options) {
+    const url = new URL(target);
+    if (url.pathname.endsWith('/myitem')) {
+      lookups++;
+      return Response.json({success:true,data:{id:1,download_finished:true,download_present:true,
+        files:[{id:2,name:'sample.mp4'}]}});
+    }
+    if (url.pathname.endsWith('/requestdl')) {
+      signs++;
+      return Response.json({success:true,data:fresh});
+    }
+    assert.ok(url.href === (local ? fresh : job.source), 'unexpected relay source');
     const range = options.headers.Range;
     const start = range ? Number(/^bytes=(\d+)/.exec(range)?.[1]) : 0;
     assert.ok(Number.isSafeInteger(start));
@@ -68,7 +81,7 @@ async function main(folder) {
     });
   }
   const spawnWorker = transport => createVideoWorker({
-    transport, getToken:async()=> 'fixture-key-for-local-tests',
+    transport, getToken:async()=> local ? 'fixture-key-for-local-tests' : '',
     ffmpeg:'/usr/bin/ffmpeg', ffprobe:'/usr/bin/ffprobe', fetchImpl, tempRoot:folder,
   });
   const relay = spawnWorker(transport);
@@ -79,6 +92,8 @@ async function main(folder) {
     const elapsed = (performance.now() - started) / 1000;
     console.log(`${preview ? 'Old' : 'Updated'} relay: first segment ${(firstSegment/1000).toFixed(1)}s, ${Math.round(prepared)}s uploaded in ${elapsed.toFixed(1)}s`);
     if (!preview) {
+      assert.equal(lookups, 1);
+      assert.equal(signs, 1);
       assert.ok(elapsed < 70);
       assert.ok(firstSegment < 5000);
       await until(() => failed || finished, 15_000);
@@ -91,6 +106,7 @@ async function main(folder) {
   if (preview) return;
 
   claimed = false;
+  local = false; // Exercise the website-only path under slow upload.
   let blocked = false;
   let releaseUpload;
   let uploadCount = 0;

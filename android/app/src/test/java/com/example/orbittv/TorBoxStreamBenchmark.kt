@@ -9,7 +9,7 @@ import org.junit.Assert.*
 
 internal object FixtureMedia : TorBoxMediaSource {
     override val timeout = 12_000
-    override fun source(ref: TorBoxRef, verify: Boolean, requestScope: RequestScope) = CdnAddress(URI("https://fixture.invalid/movie"), false)
+    override fun source(ref: TorBoxRef, requestScope: RequestScope) = CdnAddress(URI("https://fixture.invalid/movie"), false)
     override fun validateRedirect(value: String, original: CdnAddress): CdnAddress = error("unexpected redirect")
 }
 

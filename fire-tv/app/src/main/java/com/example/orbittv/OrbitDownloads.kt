@@ -204,13 +204,15 @@ internal class OrbitDownloads(private val context: Context) {
         var job = item.copy(status = "resolving", speed = 0)
         if (!updateActive(job)) return
         val ref = TorBoxRef.parse(job.source) ?: throw ProviderFailure("This download does not have a valid TorBox file reference.")
-        val transfer = TorBoxTransfer(DirectProviders(context, scope), scope, ref)
+        val provider = DirectProviders(context, scope)
+        val transfer = TorBoxTransfer(provider, scope, ref)
         if (!files.isDirectory && !files.mkdirs()) throw ProviderFailure("Android could not open the download storage.")
         val pending = part(job.key)
         val recovered = output(job.key)
         // If process death followed an atomic rename, register that exact file without a second copy.
         if (job.destination.isEmpty() && recovered.isFile && job.total == transfer.size &&
             recovered.length() == transfer.size && job.validator != "" && job.validator == transfer.validator) {
+            provider.checkBeforePublish(ref)
             finish(job.copy(status = "complete", done = transfer.size, speed = 0))
             return
         }
@@ -252,13 +254,16 @@ internal class OrbitDownloads(private val context: Context) {
         if (pending.length() != transfer.size) throw IOException("Incomplete transfer")
         scope.check()
         if (!updateActive(job.copy(done = transfer.size, speed = 0))) return
+        // Check before exposing any bytes to the selected directory. A slow document
+        // copy gets a second check immediately before the final rename.
+        provider.checkBeforePublish(ref)
         if (job.destination.isBlank()) {
             synchronized(lock) {
                 if (get(job.key)?.status != "downloading") return
                 if (!pending.renameTo(recovered)) throw ProviderFailure("Android could not finalize the saved video.")
                 finish(job.copy(status = "complete", done = transfer.size, speed = 0))
             }
-        } else publishDocument(job, pending, scope)
+        } else publishDocument(job, pending, scope) { provider.checkBeforePublish(ref) }
     }
 
     internal fun transferYoutubeFixture(item: OrbitDownload, target: URI, scope: RequestScope) {
@@ -319,7 +324,7 @@ internal class OrbitDownloads(private val context: Context) {
         }
     }
 
-    private fun publishDocument(job: OrbitDownload, pending: File, scope: RequestScope) {
+    private fun publishDocument(job: OrbitDownload, pending: File, scope: RequestScope, beforeRename: () -> Unit = {}) {
         val resolver = context.contentResolver
         val tree = Uri.parse(job.destination)
         val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -344,6 +349,7 @@ internal class OrbitDownloads(private val context: Context) {
                     }
                 }
             } ?: throw ProviderFailure("Android could not write to the selected folder.")
+            beforeRename()
             val title = cleanName(job.title).take(120).ifBlank { "Orbit video" }
             synchronized(lock) {
                 if (get(job.key)?.status != "downloading") return

@@ -185,13 +185,13 @@ class OrbitMediaProvider : ContentProvider() {
             session.readers.forEach { it.seek() }
         }
 
-        internal fun prepare(context: Context, scope: RequestScope, ref: TorBoxRef, verifyFile: Boolean = true,
+        internal fun prepare(context: Context, scope: RequestScope, ref: TorBoxRef,
                              status: (String) -> Unit = {}): String {
             if (scope.playbackTrace == null) scope.playbackTrace = PlaybackDiagnostics.begin()
             val provider = DirectProviders(context, scope)
             val metrics = if (BuildConfig.FIRE_TV) FireTvRangeMetrics() else null
             scope.playbackTrace?.fireTvRangeMetrics = metrics
-            val transfer = TorBoxTransfer(provider, scope, ref, verifyFile, status, fireTvMetrics = metrics)
+            val transfer = TorBoxTransfer(provider, scope, ref, status, fireTvMetrics = metrics)
             scope.check()
             val id = UUID.randomUUID().toString()
             val cache = OrbitLibrary(context).preferences.getInt("stream-blocks", 8).coerceIn(1, 32)

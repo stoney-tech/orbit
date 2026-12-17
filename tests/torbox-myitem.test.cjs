@@ -48,6 +48,125 @@ for (const [name,dir] of Object.entries({
     }
   });
 
+  if (name !== 'baseline') {
+    for (const field of ['is_infected','infected']) {
+      for (const [label,value,blocked] of [
+        ['absent',undefined,false],['null',null,false],['false',false,false],['true',true,true],
+        ['string','false',true],['empty string','',true],['zero',0,true],['one',1,true],
+        ['object',{},true],['array',[],true],
+      ]) test(name+' 064 '+field+' '+label,async t => {
+        const row = structuredClone(item);
+        if (value !== undefined) (field === 'infected' ? row.files[0] : row)[field] = value;
+        const logs = [];
+        for (const method of ['log','info','warn','error','debug'])
+          t.mock.method(console,method,(...args)=>logs.push(args));
+        let signs = 0;
+        const fetch = async url => {
+          if (url.pathname.endsWith('/requestdl')) { signs++; return ok(link); }
+          if (url.pathname.endsWith('/myitem')) return ok(row);
+          return ok(url.pathname.includes('/torrents/') ? [row] : []);
+        };
+        const direct = () => relay.resolveOwnedFile(ref,fixture,fetch,signal);
+        const quality = () => relay.readQualityFiles(42,lookup,fixture,fetch,signal);
+        const title = () => relay.resolveOwnedTitle(lookup,fixture,fetch,signal,{quality:true});
+        if (blocked) {
+          for (const request of [direct,quality,title])
+            await assert.rejects(request(),{reason:'source',problem:'unavailable'});
+          assert.equal(signs,0);
+        } else {
+          assert.equal(await direct(),link);
+          assert.equal(signs,1);
+          for (const request of [quality,title]) {
+            const rows = await request();
+            assert.deepEqual(rows[0].reference,ref);
+            assert.doesNotMatch(JSON.stringify(rows),/clean|virus.free|malware.free|safe to play/i);
+          }
+        }
+        assert.doesNotMatch(JSON.stringify(logs),/clean|virus.free|malware.free|safe to play/i);
+      });
+    }
+
+    test(name+' 064 malformed file flag does not block an allowed sibling',async () => {
+      const row = {...item,files:[{...item.files[0],id:3,infected:0},item.files[0]]};
+      const rows = await relay.readQualityFiles(42,lookup,fixture,async()=>ok(row),signal);
+      assert.deepEqual(rows.map(file=>file.reference),[ref]);
+    });
+
+    test(name+' 064 conflicting duplicate file IDs fail closed in either order',async () => {
+      const bad = {id:2,infected:'false'};
+      for (const files of [[bad,item.files[0]],[item.files[0],bad]]) {
+        const fetch = async url => {
+          assert.ok(url.pathname.endsWith('/myitem'));
+          return ok({...item,files});
+        };
+        await assert.rejects(relay.resolveOwnedFile(ref,fixture,fetch,signal),{problem:'unavailable'});
+        await assert.rejects(relay.readQualityFiles(42,lookup,fixture,fetch,signal),{problem:'unavailable'});
+      }
+    });
+
+    const infected = {...item,is_infected:true};
+    const {createQualitySession} = require(path.join(folder,'source-quality.cjs'));
+    for (const [kind,group] of Object.entries({torrent:'torrents',usenet:'usenet',webdl:'webdl'})) {
+      test(name+' rechecks a saved '+kind+' quality pick before each signature',async () => {
+        const clean = {...item,is_infected:false};
+        let current = clean;
+        let signs = 0;
+        const checks = [];
+        const fetch = async url => {
+          if (url.pathname.endsWith('/requestdl')) { signs++; return ok(link); }
+          if (url.pathname.endsWith('/mylist')) return ok(url.pathname.includes('/'+group+'/') ? [clean] : []);
+          assert.equal(url.pathname,'/v1/api/'+group+'/myitem');
+          checks.push(Object.fromEntries(url.searchParams));
+          return current ? ok(current) : missing();
+        };
+        const session = createQualitySession({
+          lookup,signal,maximum:0,stage:()=>{},discover:async()=>[],
+          owned:()=>relay.resolveOwnedTitle(lookup,fixture,fetch,signal,{quality:true}),
+          sign:reference=>relay.signOwnedFile(reference,fixture,fetch,signal),
+        });
+        const saved = await session.next();
+        assert.equal(saved.id,kind+':42:2');
+        assert.equal(signs,1);
+        for (const stale of [infected,null,{...clean,files:[]}]) {
+          current = stale;
+          const failure = await session.choose(saved.id).then(()=>null,error=>error);
+          assert.equal(signs,1,'stale selection reached signing');
+          assert.equal(failure?.problem,'unavailable');
+        }
+        current = clean;
+        assert.equal((await session.choose(saved.id)).id,saved.id);
+        assert.equal(signs,2);
+        assert.deepEqual(checks,Array(5).fill({id:'42',files:'true',bypass_cache:'true'}));
+      });
+    }
+
+    for (const route of ['reference','title','quality']) {
+      test(name+' blocks infected downloads with clean files before signing by '+route,async () => {
+        let signs = 0;
+        const fetch = async url => {
+          if (url.pathname.endsWith('/requestdl')) { signs++; return ok(link); }
+          if (url.pathname.endsWith('/myitem')) return ok(infected);
+          return ok(url.pathname.includes('/torrents/') ? [infected] : []);
+        };
+        const request = route === 'reference' ? relay.resolveOwnedFile(ref,fixture,fetch,signal)
+          : route === 'quality' ? relay.readQualityFiles(42,lookup,fixture,fetch,signal)
+          : relay.resolveOwnedTitle(lookup,fixture,fetch,signal);
+        const failure = await request.then(() => null,error => error);
+        assert.equal(signs,0);
+        assert.equal(failure?.problem,'unavailable');
+        assert.equal(failure.reason,'source');
+      });
+    }
+
+    test(name+' an unrelated infected download does not mask a real miss or clean match',async () => {
+      const unrelated = {...infected,id:17,files:[{id:2,name:'Other 2026 S01E02.mp4'}]};
+      const resolve = rows => relay.resolveOwnedTitle(lookup,fixture,async url =>
+        url.pathname.endsWith('/requestdl') ? ok(link) : ok(url.pathname.includes('/torrents/') ? rows : []),signal);
+      await assert.rejects(resolve([unrelated]),{reason:'not-found'});
+      assert.deepEqual((await resolve([unrelated,item])).reference,ref);
+    });
+  }
+
   test(name+' missing or malformed items never sign or report a search miss',async () => {
     for (const respond of [missing,()=>ok([item]),()=>ok({...item,id:7})]) {
       let calls = 0;
