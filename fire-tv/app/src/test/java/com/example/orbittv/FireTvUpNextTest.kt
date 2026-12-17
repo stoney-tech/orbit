@@ -44,6 +44,7 @@ class FireTvUpNextTest {
         assertEquals(5, state.countdown(60_001, 5, true, true))
         assertNull(state.countdown(62_000, 5, false, true))
         assertTrue(state.claimAdvance())
+        state.reachedEnd()
         assertFalse(state.claimAtEnd(false))
     }
 
@@ -52,20 +53,85 @@ class FireTvUpNextTest {
         state.cancel()
         state.resetClock()
         assertNull(state.countdown(50_000, 10, true, true))
+        state.reachedEnd()
         assertFalse(state.claimAtEnd(false))
         assertFalse(state.claimAdvance())
         assertTrue(FireTvUpNext().claimAdvance())
     }
 
-    @Test fun shortCreditsKeepCountdownCancellableAndOnlyOneAdvanceCanWin() {
+    @Test fun eofWithTemporarilyHiddenCardPreservesRemainingCountdown() {
         state.countdown(0, 10, true, true)
-        assertFalse(state.claimAtEnd(cardVisible = true))
-        assertEquals(0, state.countdown(10_000, 10, true, true))
+        assertEquals(6, state.countdown(4_000, 10, true, true))
+        state.suspendClock()
+        state.reachedEnd()
+        assertFalse(state.claimAtEnd(cardEligible = true))
+        assertEquals(6, state.countdown(60_000, 10, true, state.verifiedEnd))
+        assertEquals(0, state.countdown(66_000, 10, true, state.verifiedEnd))
         assertTrue(state.claimAdvance())
+        assertFalse(state.claimAtEnd(cardEligible = false))
+    }
+
+    @Test fun eofWaitsForOutstandingLookupEvenBeforeFirstCard() {
+        state.reachedEnd()
+        assertFalse(state.claimAtEnd(cardEligible = false, lookupPending = true))
+        assertFalse(state.claimAtEnd(cardEligible = true))
+        state.cancel()
+        assertFalse(state.claimAtEnd(cardEligible = false))
         assertFalse(state.claimAdvance())
-        assertFalse(state.claimAtEnd(false))
-        val noCard = FireTvUpNext()
-        assertTrue(noCard.claimAtEnd(false))
-        assertFalse(noCard.claimAdvance())
+    }
+
+    @Test fun onlyVerifiedEofWithoutAnEligibleCardUsesLegacyAdvanceOnce() {
+        assertFalse(state.claimAtEnd(cardEligible = false))
+        state.reachedEnd()
+        assertTrue(state.claimAtEnd(cardEligible = false))
+        assertFalse(state.claimAdvance())
+        assertFalse(state.claimAtEnd(cardEligible = false))
+    }
+
+    @Test fun seekBeforeCreditsClearsEndedStateAndRestartsCountdownOnReturn() {
+        state.countdown(0, 10, true, true)
+        state.countdown(6_000, 10, true, true)
+        state.reachedEnd()
+        state.leftEnd()
+        state.resetClock()
+        assertFalse(state.claimAtEnd(cardEligible = false))
+        assertEquals(10, state.countdown(60_000, 10, true, true))
+    }
+
+    @Test fun catalogueReplacesLaterLocalEpisodeRegardlessOfArrivalOrder() {
+        val show = VideoIdentity("Show", season = 1, episode = 4)
+        fun episode(season: Int, number: Int, metadata: CatalogueEpisode? = null) =
+            PlayerEpisode(show.copy(season = season, episode = number), "Episode $number", null, metadata)
+        val local = episode(2, 1)
+        val next = episode(1, 5, CatalogueEpisode(5, "Next", true))
+        assertSame(next, preferredNext(show, local, next))
+        assertSame(next, preferredNext(show, episode(1, 7), next))
+        assertSame(next, preferredNext(show, next, local))
+        assertSame(next, preferredNext(show, next, episode(1, 5)))
+        assertSame(local, preferredNext(show, local, episode(1, 4)))
+        assertSame(local, preferredNext(show, local, episode(1, 5, CatalogueEpisode(5, "Future", false))))
+    }
+
+    private fun recreate() = FireTvUpNext(state.dismissed, state.advancing, state.verifiedEnd, state.elapsed)
+
+    @Test fun recreationKeepsAdvanceClaimAcrossCountdownAndEof() {
+        assertTrue(state.claimAdvance())
+        val restored = recreate()
+        assertTrue(restored.advancing)
+        assertNull(restored.countdown(0, 10, true, true))
+        restored.reachedEnd()
+        assertFalse(restored.claimAtEnd(cardEligible = false))
+        assertFalse(restored.claimAdvance())
+    }
+
+    @Test fun recreationRetainsVerifiedEndTimeAndCancellation() {
+        state.countdown(0, 10, true, true)
+        state.countdown(3_000, 10, true, true)
+        state.reachedEnd()
+        val restored = recreate()
+        assertTrue(restored.verifiedEnd)
+        assertEquals(7, restored.countdown(30_000, 10, true, restored.verifiedEnd))
+        state.cancel()
+        assertFalse(recreate().claimAtEnd(cardEligible = false))
     }
 }

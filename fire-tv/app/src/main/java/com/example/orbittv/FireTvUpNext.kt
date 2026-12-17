@@ -12,13 +12,36 @@ internal fun creditsStartMs(duration: Long, seekable: Boolean, marker: Long?, le
         ?: maxOf(earliest, duration - leadSeconds * 1000L)
 }
 
-/** One instance per episode. Card actions and verified EOF share a single advance. */
-internal class FireTvUpNext {
-    var dismissed = false
+// Both sources are scoped to the same series by PlayerMedia. A late library result
+// must not replace an earlier episode found by the catalogue.
+internal fun preferredNext(show: VideoIdentity, known: PlayerEpisode?, candidate: PlayerEpisode): PlayerEpisode? {
+    val season = candidate.identity.season ?: return known
+    val number = candidate.identity.episode ?: return known
+    val currentSeason = show.season ?: return known
+    val currentNumber = show.episode ?: return known
+    if (!candidate.playable || season < currentSeason ||
+        (season == currentSeason && number <= currentNumber)) return known
+    val knownSeason = known?.identity?.season ?: return candidate
+    return when {
+        season != knownSeason -> if (season < knownSeason) candidate else known
+        number != known.currentNumber -> if (number < known.currentNumber) candidate else known
+        known.metadata != null -> known
+        else -> candidate
+    }
+}
+
+/** Card actions and verified EOF share a single advance across activity recreation. */
+internal class FireTvUpNext(
+    dismissed: Boolean = false, advancing: Boolean = false, verifiedEnd: Boolean = false, elapsed: Long = 0L,
+) {
+    var dismissed = dismissed
         private set
-    var advancing = false
+    var advancing = advancing
         private set
-    private var elapsed = 0L
+    var verifiedEnd = verifiedEnd
+        private set
+    var elapsed = elapsed
+        private set
     private var lastTick: Long? = null
 
     fun cancel() { dismissed = true }
@@ -29,7 +52,13 @@ internal class FireTvUpNext {
         return true
     }
 
-    fun claimAtEnd(cardVisible: Boolean) = !cardVisible && claimAdvance()
+    fun reachedEnd() { verifiedEnd = true }
+
+    fun leftEnd() { verifiedEnd = false }
+
+    // Visibility can change while a panel, seek or request is in progress.
+    fun claimAtEnd(cardEligible: Boolean, lookupPending: Boolean = false) =
+        verifiedEnd && !cardEligible && !lookupPending && claimAdvance()
 
     fun suspendClock() { lastTick = null }
 

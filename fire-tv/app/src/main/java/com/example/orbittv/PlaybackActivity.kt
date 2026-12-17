@@ -58,11 +58,11 @@ class PlaybackActivity : FragmentActivity() {
     private val playerMedia by lazy { PlayerMedia(applicationContext, requireNotNull(media)) }
     private var nextButton: ImageButton? = null
     private var nextEpisode: PlayerEpisode? = null
-    private val upNext = FireTvUpNext()
+    private var upNext = FireTvUpNext()
     private var upNextCard: FireTvUpNextCard? = null
     private var catalogueRequest: RequestScope? = null
     private var checkedCatalogue = false
-    private var verifiedEnd = false
+    private var localNextPending = false
     private var openingMessage = "Opening video…"
     private var askedToRetry = false
     private var volumeOpen = false
@@ -185,6 +185,7 @@ class PlaybackActivity : FragmentActivity() {
             tracksOpen = open
             if (open) {
                 clearTvSeekReadout()
+                upNext.suspendClock()
                 upNextCard?.hide(root)
             }
             revealControls()
@@ -443,7 +444,10 @@ class PlaybackActivity : FragmentActivity() {
             }
         }
         if (tvPlayerLayout && nextButton != null) {
-            if (savedInstanceState?.getBoolean("up-next-dismissed") == true) upNext.cancel()
+            savedInstanceState?.let {
+                upNext = FireTvUpNext(it.getBoolean("up-next-dismissed"), it.getBoolean("up-next-advancing"),
+                    it.getBoolean("up-next-ended"), it.getLong("up-next-elapsed"))
+            }
             upNextCard = FireTvUpNextCard(this, ::advanceUpNext, ::cancelUpNext).also {
                 root.addView(it, FrameLayout.LayoutParams(dp(316), -2, Gravity.BOTTOM or Gravity.END))
             }
@@ -497,12 +501,16 @@ class PlaybackActivity : FragmentActivity() {
             supportFragmentManager.beginTransaction().replace(R.id.video_container, PlaybackVideoFragment()).commit()
         }
         mediaControlsBound = bindService(Intent(this, OrbitAudioService::class.java), mediaConnection, Context.BIND_AUTO_CREATE)
+        localNextPending = upNextCard != null
         if (nextButton != null) episodeWorker.execute {
             val next = findNext { playerMedia.episodes(it) }
             runOnUiThread {
-                if (next == null || nextEpisode != null || isFinishing || isDestroyed) return@runOnUiThread
-                nextEpisode = next
-                nextButton?.visibility = View.VISIBLE
+                localNextPending = false
+                if (next == null || isFinishing || isDestroyed) return@runOnUiThread
+                if (!tvPlayerLayout && nextEpisode != null) return@runOnUiThread
+                val show = playerMedia.identity ?: return@runOnUiThread
+                nextEpisode = if (tvPlayerLayout) preferredNext(show, nextEpisode, next) else next
+                if (nextEpisode != null) nextButton?.visibility = View.VISIBLE
             }
         }
     }
@@ -520,7 +528,12 @@ class PlaybackActivity : FragmentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        if (tvPlayerLayout && upNext.dismissed) outState.putBoolean("up-next-dismissed", true)
+        if (upNextCard != null) {
+            outState.putBoolean("up-next-dismissed", upNext.dismissed)
+            outState.putBoolean("up-next-advancing", upNext.advancing)
+            outState.putBoolean("up-next-ended", upNext.verifiedEnd)
+            outState.putLong("up-next-elapsed", upNext.elapsed)
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -918,7 +931,7 @@ class PlaybackActivity : FragmentActivity() {
         if (season == show.season) {
             val next = entries.firstOrNull { it.playable && it.currentNumber > (show.episode ?: 0) }
             if (next != null) {
-                nextEpisode = next
+                nextEpisode = if (tvPlayerLayout) preferredNext(show, nextEpisode, next) else next
                 nextButton?.visibility = View.VISIBLE
             }
         }
@@ -956,9 +969,9 @@ class PlaybackActivity : FragmentActivity() {
             runOnUiThread {
                 if (scope !== catalogueRequest || isFinishing || isDestroyed) return@runOnUiThread
                 catalogueRequest = null
-                if (next != null && nextEpisode === local) {
-                    nextEpisode = next
-                    nextButton?.visibility = View.VISIBLE
+                if (next != null) {
+                    nextEpisode = preferredNext(show, nextEpisode, next)
+                    if (nextEpisode != null) nextButton?.visibility = View.VISIBLE
                 }
             }
         }
@@ -967,25 +980,36 @@ class PlaybackActivity : FragmentActivity() {
     private fun updateUpNext(player: PlaybackVideoFragment) {
         val card = upNextCard ?: return
         if (upNext.dismissed || upNext.advancing) return
-        val start = creditsStartMs(player.playbackDuration, player.markerSeekable, markers.creditsStart(),
-            styling.getInt("player-up-next-lead", 45))
-        if (start == null || !player.playbackPrepared || player.playbackError != null ||
-            resolvingEpisode || seeking || player.markerSeekInProgress || tracksOpen || isFinishing) {
+        // After recreation a completed episode may have a paused, zero-position
+        // fragment because completion cleared its resume point. Only a seek/replay leaves EOF.
+        if (upNext.verifiedEnd && (tvSeekTarget != null ||
+            (player.playbackRunning && player.playbackPosition < player.playbackDuration))) {
+            upNext.leftEnd()
+        }
+        if (!player.playbackPrepared || player.playbackError != null || resolvingEpisode ||
+            seeking || player.markerSeekInProgress || tracksOpen || isFinishing) {
             card.hide(root)
-            upNext.resetClock()
+            upNext.suspendClock()
             return
         }
-        if (player.playbackPosition < player.playbackDuration) verifiedEnd = false
-        if (player.playbackPosition >= start - 30_000L) checkNextCatalogue()
+        val start = creditsStartMs(player.playbackDuration, player.markerSeekable, markers.creditsStart(),
+            styling.getInt("player-up-next-lead", 45))
+        val position = if (upNext.verifiedEnd) player.playbackDuration else player.playbackPosition
+        if (start != null && position >= start - 30_000L) checkNextCatalogue()
         val next = nextEpisode
-        if (next == null || catalogueRequest != null || player.playbackPosition < start) {
+        val pending = localNextPending || catalogueRequest != null
+        if (start == null || next == null || pending || position < start) {
             card.hide(root)
-            upNext.resetClock()
+            if (start != null && position < start) upNext.resetClock() else upNext.suspendClock()
+            if (upNext.verifiedEnd && styling.getBoolean("player-auto-next", false) &&
+                upNext.claimAtEnd(cardEligible = start != null && next != null, lookupPending = pending)) {
+                openNextAtEnd()
+            }
             return
         }
         val remaining = upNext.countdown(SystemClock.elapsedRealtime(), styling.getInt("player-up-next-countdown", 10),
             styling.getBoolean("player-auto-next", false),
-            hasWindowFocus() && (verifiedEnd || (player.playbackRunning && !player.playbackBuffering)))
+            hasWindowFocus() && (upNext.verifiedEnd || (player.playbackRunning && !player.playbackBuffering)))
         if (remaining == 0) advanceUpNext()
         else card.show(next, remaining, chrome.visibility != View.VISIBLE && !chrome.hasFocus())
     }
@@ -1004,11 +1028,17 @@ class PlaybackActivity : FragmentActivity() {
     }
 
     internal fun episodeCompleted() {
-        if (tvPlayerLayout) verifiedEnd = true
+        // The foreground ticker decides eligibility once any temporary blockers clear.
+        if (upNextCard != null) {
+            upNext.reachedEnd()
+            return
+        }
         if (!styling.getBoolean("player-auto-next", false) || playerMedia.identity?.episode == null ||
             resolvingEpisode || isFinishing || isDestroyed) return
-        // A short credits sequence can finish while the viewer still has time to cancel.
-        if (tvPlayerLayout && !upNext.claimAtEnd(upNextCard?.isShown == true)) return
+        openNextAtEnd()
+    }
+
+    private fun openNextAtEnd() {
         openResolved("Opening next episode…", automatic = true) { scope ->
             val next = findNextWithMetadata(scope) ?: return@openResolved null
             resolveEpisode(next, scope)
@@ -1061,6 +1091,7 @@ class PlaybackActivity : FragmentActivity() {
         failureAction: (() -> Unit)? = null,
         resolve: (RequestScope) -> Movie?,
     ) {
+        upNext.suspendClock()
         upNextCard?.hide(root)
         if (catalogueRequest != null) {
             catalogueRequest?.cancel()
@@ -1288,10 +1319,10 @@ class PlaybackActivity : FragmentActivity() {
     }
 
     private fun exitOrFinish() {
-        if (upNextCard?.isShown == true) {
-            cancelUpNext()
-        } else if (panels.open) {
+        if (panels.open) {
             panels.close()
+        } else if (upNextCard?.isShown == true) {
+            cancelUpNext()
         } else if (volumeOpen) {
             collapseVolumeControl()
             if (television) scheduleControlHide()
