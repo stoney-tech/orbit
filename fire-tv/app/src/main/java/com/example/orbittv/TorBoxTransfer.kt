@@ -10,7 +10,7 @@ import java.util.concurrent.CancellationException
 
 internal interface TorBoxMediaSource {
     val timeout: Int
-    fun source(ref: TorBoxRef, verify: Boolean, requestScope: RequestScope): CdnAddress
+    fun source(ref: TorBoxRef, requestScope: RequestScope): CdnAddress
     fun validateRedirect(value: String, original: CdnAddress): CdnAddress
 }
 
@@ -18,7 +18,6 @@ internal class TorBoxTransfer(
     private val providers: TorBoxMediaSource,
     private var scope: RequestScope,
     private val ref: TorBoxRef,
-    verifyFile: Boolean = true,
     status: (String) -> Unit = {},
     private val fireTvMetrics: FireTvRangeMetrics? = null,
     prepared: TorBoxTransfer? = null,
@@ -30,7 +29,7 @@ internal class TorBoxTransfer(
         scope.playbackTrace?.stage(if (fireTvMetrics != null) "Resolving exact TorBox file"
             else "Resolving file · ${ref.group.path} item=${ref.download} file=${ref.file}")
         status("Resolving the TorBox file link…")
-        resolveLink(verifyFile)
+        resolveLink()
     }
     private var previousSize: Long? = prepared?.size
     private var previousTag: String? = prepared?.validator
@@ -59,7 +58,7 @@ internal class TorBoxTransfer(
                     throw ProviderFailure("TorBox returned an invalid media response for this file.")
                 }
                 if (probe != null) scope.check()
-                scope.playbackTrace?.stage("Media prefix verified · byte ranges supported")
+                scope.playbackTrace?.stage(torBoxPrefixDetail)
                 window.total
             }
         } catch (cancel: CancellationException) {
@@ -83,7 +82,7 @@ internal class TorBoxTransfer(
         }
     }
 
-    private fun resolveLink(verify: Boolean): CdnAddress = providers.source(ref, verify, scope).also {
+    private fun resolveLink(): CdnAddress = providers.source(ref, scope).also {
         if (fireTvMetrics != null) linkReceivedAt = System.nanoTime()
     }
 
@@ -176,7 +175,7 @@ internal class TorBoxTransfer(
                 scope.playbackTrace?.stage("Media range link renewal · ConnectException before headers")
             }
             probe?.renewing(expired?.status)
-            address = resolveLink(verify = false)
+            address = resolveLink()
             try {
                 return fetch(offset, end, probe, coalescing, read)
             } catch (renewed: Expired) {
@@ -395,3 +394,5 @@ internal fun isTorBoxMediaPrefix(bytes: ByteArray): Boolean {
     return !start.startsWith('{') && !start.startsWith('[') && !start.startsWith('<') &&
         !start.startsWith("#EXTM3U", ignoreCase = true)
 }
+
+internal const val torBoxPrefixDetail = "Media prefix accepted · byte ranges supported"

@@ -153,7 +153,7 @@ internal class PlayerMedia(private val context: Context, private val movie: Movi
     fun watched(entry: MediaEntry) = library.watched(entry)
 }
 
-internal fun resolveVideo(context: Context, entry: MediaEntry, scope: RequestScope, listedByTorBox: Boolean = false,
+internal fun resolveVideo(context: Context, entry: MediaEntry, scope: RequestScope,
                           status: (String) -> Unit = {}): String {
     val downloads = OrbitDownloads(context)
     val settings = OrbitLibrary(context).preferences
@@ -165,7 +165,7 @@ internal fun resolveVideo(context: Context, entry: MediaEntry, scope: RequestSco
             context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) {
             throw ProviderFailure("Mobile-data streaming is disabled. Connect through Wi-Fi or change Connections settings.")
         }
-        return OrbitMediaProvider.prepare(context, scope, ref, verifyFile = !listedByTorBox, status = status)
+        return OrbitMediaProvider.prepare(context, scope, ref, status = status)
     }
     val uri = Uri.parse(entry.uri)
     if (uri.scheme == "https" && uri.host == "www.youtube.com" && uri.path == "/watch") {
