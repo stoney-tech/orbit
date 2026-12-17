@@ -7,6 +7,20 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import kotlin.math.roundToInt
 
+internal fun tvDockDestinations(mode: String) = if (mode == "music") listOf(
+    Triple("Library", OrbitStyle.library, "library"),
+    Triple("Search", OrbitStyle.search, "search"),
+    Triple("Now Playing", OrbitStyle.play, "now-playing"),
+) else listOf(
+    Triple("Library", OrbitStyle.library, "home"),
+    Triple("Search", OrbitStyle.search, "search"),
+    Triple("Movies", OrbitStyle.film, "movies"),
+    Triple("Series", OrbitStyle.film, "series"),
+    Triple("Categories", OrbitStyle.library, "categories"),
+    Triple("Watchlist", OrbitStyle.bookmark, "watchlist"),
+    Triple("Media sources", SettingsGlass.connections, "plugin-library"),
+)
+
 /** Compact TV navigation. The activity owns selection and the dock-to-content focus paths. */
 internal class OrbitTvDock(
     context: Context,
