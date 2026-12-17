@@ -23,6 +23,10 @@ import kotlin.math.roundToInt
 internal fun TvColorSettings.isDefaultEmerald(material: GlassMaterial) =
     theme == TvTheme.EMERALD && customAccent == null && !rgbEnabled && material.mode == GlassAppearance.NEUTRAL
 
+internal fun emeraldFaceBase(defaultEmerald: Boolean, vividFace: Boolean, emphasized: Boolean, role: GlassRole): Int? =
+    if (defaultEmerald && vividFace && !emphasized && role != GlassRole.PLAYBACK && role != GlassRole.CAPTION)
+        0xff233933.toInt() else null
+
 /** API 30 transmitting face and directional reflection. View content stays sharp. */
 internal class TvGlassDrawable(
     private val density: Float,
@@ -92,10 +96,12 @@ internal class TvGlassDrawable(
             role == GlassRole.PLAYBACK -> .30f
             else -> .20f
         }
-        val lightInk = blendARGB(blendARGB(material.mode.tint, 0xff164b49.toInt(), .38f), appliedAccent, accentWash)
-        val deepInk = blendARGB(blendARGB(0xff080e1c.toInt(), material.mode.tint, .27f), appliedAccent,
+        val emerald = emeraldFaceBase(defaultEmerald, vividFace, emphasized, role)
+        val lightInk = blendARGB(emerald ?: blendARGB(material.mode.tint, 0xff164b49.toInt(), .38f),
+            appliedAccent, accentWash)
+        val deepInk = blendARGB(emerald ?: blendARGB(0xff080e1c.toInt(), material.mode.tint, .27f), appliedAccent,
             strength * if (emphasized) .28f else .08f)
-        val violetInk = blendARGB(deepInk, 0xff382752.toInt(), if (layered) .43f else .16f)
+        val violetInk = if (emerald != null) deepInk else blendARGB(deepInk, 0xff382752.toInt(), if (layered) .43f else .16f)
         val highlight = blendARGB(lightInk, 0xffdbfcf7.toInt(),
             (if (emphasized) .16f else .055f) + material.light * .075f)
         val baseOpacity = material.surfaceOpacity(role)
