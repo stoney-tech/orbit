@@ -4,6 +4,26 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TvActivePillTest {
+    @Test fun unsavedTvPressRequiresEnabledAndTakesPriorityEvenWithFocus() {
+        val (pressed, resting) = checkNotNull(unsavedWatchlistStates(television = true))
+        assertEquals(setOf(android.R.attr.state_enabled, -android.R.attr.state_selected,
+            android.R.attr.state_pressed), pressed.toSet())
+        assertEquals(listOf(-android.R.attr.state_selected), resting.toList())
+
+        val focusedPress = setOf(android.R.attr.state_focused, android.R.attr.state_pressed, android.R.attr.state_enabled)
+        fun firstMatch(states: Set<Int>) = listOf(pressed, resting).indexOfFirst { spec ->
+            spec.all { if (it > 0) it in states else -it !in states }
+        }
+        assertEquals(0, firstMatch(focusedPress))
+        assertEquals(1, firstMatch(focusedPress - android.R.attr.state_pressed))
+        assertEquals(1, firstMatch(focusedPress - android.R.attr.state_enabled))
+        assertEquals(-1, firstMatch(focusedPress + android.R.attr.state_selected))
+    }
+
+    @Test fun mobileWatchlistFallsThroughToExistingStates() {
+        assertEquals(null, unsavedWatchlistStates(television = false))
+    }
+
     @Test fun watchlistPressRequiresEnabledSavedAndPressedRegardlessOfFocus() {
         val required = savedWatchlistPressedState().toSet()
         assertEquals(setOf(android.R.attr.state_enabled, android.R.attr.state_selected, android.R.attr.state_pressed), required)

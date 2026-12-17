@@ -9398,14 +9398,18 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun tvControlFace(radius: Int) =
+        orbitGlassMaterial.fallbackSurface(this, GlassRole.CONTROL, liveAccent, liveTint = false).apply {
+            cornerRadius = dp(radius).toFloat()
+        }
+
     private fun tvActionFace(radius: Int, emphasized: Boolean) = StateListDrawable().apply {
         addState(intArrayOf(-android.R.attr.state_enabled), pill(0xff172126.toInt(), radius = radius))
         addState(intArrayOf(android.R.attr.state_pressed),
             tvPressedAction(radius, emphasized))
         addState(intArrayOf(), if (emphasized)
             TvGlassSurfaces.activePill(this@MainActivity, radius, orbitGlassMaterial, liveAccent)
-        else orbitGlassMaterial.fallbackSurface(this@MainActivity, GlassRole.CONTROL,
-            liveAccent, liveTint = false).apply { cornerRadius = dp(radius).toFloat() })
+        else tvControlFace(radius))
     }
 
     private fun watchlistButton(saved: Boolean, toggle: () -> Boolean): android.widget.ImageButton {
@@ -9419,6 +9423,10 @@ class MainActivity : Activity() {
                     TvGlassSurfaces.activePill(this@MainActivity, 10, orbitGlassMaterial, liveAccent))
                 addState(watchlistPillState(focused = false),
                     TvGlassSurfaces.activePill(this@MainActivity, 10, orbitGlassMaterial, liveAccent))
+            }
+            unsavedWatchlistStates(television)?.let { (pressed, resting) ->
+                addState(pressed, tvPressedAction(10, false))
+                addState(resting, tvControlFace(10))
             }
             addState(intArrayOf(android.R.attr.state_focused), pill(OrbitStyle.raised, OrbitStyle.text, 10))
             addState(intArrayOf(android.R.attr.state_pressed), pill(OrbitStyle.raised, liveAccent, 10))
@@ -9496,6 +9504,13 @@ class MainActivity : Activity() {
             return "%d:%02d".format(seconds / 60, seconds % 60)
         }
     }
+}
+
+// StateListDrawable takes the first match. Focus stays on the TV foreground.
+internal fun unsavedWatchlistStates(television: Boolean): Pair<IntArray, IntArray>? {
+    if (!television) return null
+    val unsaved = -android.R.attr.state_selected
+    return intArrayOf(android.R.attr.state_enabled, unsaved, android.R.attr.state_pressed) to intArrayOf(unsaved)
 }
 
 internal fun savedWatchlistPressedState() = intArrayOf(
