@@ -58,6 +58,13 @@ internal class TvGlassDrawable(
     private var teal = 0
     private var violet = 0
     private var edgeDirty = true
+    var rimExempt = false
+        set(value) {
+            if (field == value) return
+            field = value
+            edgeDirty = true
+            invalidateSelf()
+        }
     private var vividBrowse = false
     var defaultEmerald = false
         set(value) {
@@ -74,6 +81,15 @@ internal class TvGlassDrawable(
     }
 
     fun refresh(material: GlassMaterial, accent: Int) {
+        // Artwork edges keep their own reflection strength and palette.
+        if (edgeOnly) {
+            if (appliedMaterial.reducedTransparency != material.reducedTransparency) {
+                appliedMaterial = appliedMaterial.copy(reducedTransparency = material.reducedTransparency)
+                edgeDirty = true
+                invalidateSelf()
+            }
+            return
+        }
         val color = if (liveTint) accent else OrbitStyle.accent
         if (material == appliedMaterial && (appliedAccent == color || material.tvTintStrength == 0f)) return
         appliedMaterial = material
@@ -158,6 +174,10 @@ internal class TvGlassDrawable(
         if (edgeDirty) {
             val material = appliedMaterial
             val vividEdge = vividBrowse && !material.reducedTransparency
+            val white = whiteBrowseRim(defaultEmerald, vividEdge, emphasized, role, rimExempt)
+            val rimTint = if (white) Color.WHITE else tint
+            val rimTeal = if (white) Color.WHITE else teal
+            val rimViolet = if (white) Color.WHITE else violet
             val light = if (material.reducedTransparency) 68f else when {
                 vividEdge && edgeOnly -> 43f + material.edge * 42f
                 vividEdge && emphasized -> 166f + material.edge * 76f
@@ -173,19 +193,19 @@ internal class TvGlassDrawable(
             val bottom = bounds.bottom.toFloat()
             val middleReflection = if (vividEdge) .14f else .20f
             rim.shader = LinearGradient(left, top, right, bottom,
-                intArrayOf(setAlphaComponent(tint, (light * .65f).roundToInt()),
-                    setAlphaComponent(teal, light.roundToInt()),
-                    setAlphaComponent(tint, (light * middleReflection).roundToInt()),
-                    setAlphaComponent(violet, (light * .86f).roundToInt()),
-                    setAlphaComponent(violet, (light * .54f).roundToInt())),
+                intArrayOf(setAlphaComponent(rimTint, (light * .65f).roundToInt()),
+                    setAlphaComponent(rimTeal, light.roundToInt()),
+                    setAlphaComponent(rimTint, (light * middleReflection).roundToInt()),
+                    setAlphaComponent(rimViolet, (light * .86f).roundToInt()),
+                    setAlphaComponent(rimViolet, (light * .54f).roundToInt())),
                 if (vividEdge) floatArrayOf(0f, .15f, .55f, .89f, 1f) else floatArrayOf(0f, .18f, .58f, .91f, 1f),
                 Shader.TileMode.CLAMP)
             if (layered && !material.reducedTransparency) {
                 val keyReflection = if (vividEdge) .43f else .32f
                 val returnReflection = if (vividEdge) .34f else .26f
                 shoulder.shader = LinearGradient(left, top, right, bottom,
-                    intArrayOf(Color.TRANSPARENT, setAlphaComponent(teal, (light * keyReflection).roundToInt()),
-                        Color.TRANSPARENT, setAlphaComponent(violet, (light * returnReflection).roundToInt())),
+                    intArrayOf(Color.TRANSPARENT, setAlphaComponent(rimTeal, (light * keyReflection).roundToInt()),
+                        Color.TRANSPARENT, setAlphaComponent(rimViolet, (light * returnReflection).roundToInt())),
                     floatArrayOf(0f, .17f, .51f, 1f), Shader.TileMode.CLAMP)
             } else shoulder.shader = null
             edgeDirty = false
@@ -203,6 +223,10 @@ internal class TvGlassDrawable(
     }
 }
 
+internal fun whiteBrowseRim(defaultEmerald: Boolean, vividEdge: Boolean, emphasized: Boolean,
+                            role: GlassRole, rimExempt: Boolean) =
+    defaultEmerald && vividEdge && !emphasized && role != GlassRole.PLAYBACK && !rimExempt
+
 /** A single bottom fade protects captions while leaving the top of the artwork untouched. */
 internal fun orbitTvArtworkScrim(context: Context, radius: Int) = GradientDrawable().apply {
     orientation = GradientDrawable.Orientation.TOP_BOTTOM
@@ -216,7 +240,11 @@ internal fun orbitTvArtworkScrim(context: Context, radius: Int) = GradientDrawab
 internal fun orbitTvArtworkEdge(context: Context, radius: Int): GradientDrawable =
     TvGlassDrawable(context.resources.displayMetrics.density, GlassRole.CARD, GlassMaterial(), OrbitStyle.accent,
         liveTint = false, edgeOnly = true).apply {
-        if (tvGlassOwner(context) is MainActivity) useVividBrowse()
+        val owner = tvGlassOwner(context)
+        if (owner is MainActivity) {
+            TvGlassSurfaces.register(owner, this)
+            refresh(owner.orbitGlassMaterial, OrbitStyle.accent)
+        }
         cornerRadius = radius * context.resources.displayMetrics.density
     }
 

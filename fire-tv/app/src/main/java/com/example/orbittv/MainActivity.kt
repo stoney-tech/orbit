@@ -8999,6 +8999,7 @@ class MainActivity : Activity() {
             bar.removeAllViews()
             if (television) {
                 bar.pinTvGlass(GlassRole.DOCK)
+                (bar.background as? TvGlassDrawable)?.rimExempt = true
                 bar.setPadding(dp(8), dp(2), dp(8), dp(6))
             }
             bar.addView(row().apply {
