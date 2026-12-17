@@ -26,13 +26,14 @@ internal data class MediaEntry(
 
     // A missing identity is a valid result. Each data-class copy starts unparsed.
     private object UNPARSED
+    @Transient private val identityLock = Any()
     @Transient @Volatile private var cachedIdentity: Any? = UNPARSED
 
     fun playbackIdentity(): VideoIdentity? {
         videoIdentity?.let { return it }
         val cached = cachedIdentity
         if (cached !== UNPARSED) return cached as VideoIdentity?
-        return synchronized(this) {
+        return synchronized(identityLock) {
             if (cachedIdentity === UNPARSED) cachedIdentity = parsePlaybackIdentity()
             cachedIdentity as VideoIdentity?
         }
@@ -54,12 +55,11 @@ internal fun continuationLookup(
     previousRequested: List<MediaEntry>,
     stored: List<MediaEntry>,
     requested: List<MediaEntry>,
+    cacheRail: Boolean,
 ) = when {
-    previousLibrary !== stored -> ContinuationLookup.REPLACE
-    previousRequested == requested -> ContinuationLookup.HIT
-    // A point lookup needs its own grouping, but should leave the rail cached.
-    requested.size <= 1 && previousRequested.size > 1 -> ContinuationLookup.BYPASS
-    else -> ContinuationLookup.REPLACE
+    previousLibrary === stored && previousRequested == requested -> ContinuationLookup.HIT
+    cacheRail -> ContinuationLookup.REPLACE
+    else -> ContinuationLookup.BYPASS
 }
 
 internal class OrbitLibrary(private val context: Context) {
@@ -68,7 +68,17 @@ internal class OrbitLibrary(private val context: Context) {
     private val video = context.getSharedPreferences("video_positions", Context.MODE_PRIVATE)
     private val watching by lazy { WatchingSync.get(context) }
     private val decoded = synchronized(snapshots) { snapshots.getOrPut(library, ::DecodedLibrary) }
-    @Volatile private var continuationCache: ContinuationCache? = null
+    private val continuations = object : ContinuationIndex() {
+        override fun storedEntries() = entries()
+        override fun progress(entry: MediaEntry) = this@OrbitLibrary.progress(entry)
+        override fun updated(entry: MediaEntry) = this@OrbitLibrary.updated(entry)
+        override fun readCutoff(alias: String) = library.getLong("hide:$alias", -1)
+        override fun writeCutoff(aliases: Set<String>, through: Long) {
+            library.edit().apply {
+                aliases.forEach { putLong("hide:$it", through) }
+            }.apply()
+        }
+    }
 
     fun entries(): List<MediaEntry> {
         val saved = library.getString("items", "[]") ?: "[]"
@@ -174,58 +184,11 @@ internal class OrbitLibrary(private val context: Context) {
         .sortedByDescending { it.second }
         .map { it.first }
 
-    fun continueWatching(entries: List<MediaEntry>): List<MediaEntry> {
-        val started = entries.filter { progress(it) > 0 }
-        if (started.isEmpty()) return emptyList()
-        val groups = continuationGroups(entries)
-        val cutoffs = mutableMapOf<String, Long>()
-        return started.mapNotNull { entry ->
-            val group = groups.getValue(entry.id)
-            val updatedAt = updated(entry)
-            if (updatedAt <= cutoffs.getOrPut(group.key) { hiddenThrough(group) }) null else entry to updatedAt
-        }.sortedByDescending { it.second }.distinctBy { groups.getValue(it.first.id).key }.map { it.first }
-    }
+    fun continueWatching(entries: List<MediaEntry>) = continuations.continueWatching(entries)
 
-    fun isContinuing(entry: MediaEntry) = progress(entry) > 0 &&
-        updated(entry) > hiddenThrough(continuationGroups(listOf(entry)).getValue(entry.id))
+    fun isContinuing(entry: MediaEntry) = continuations.isContinuing(entry)
 
-    fun hideContinueWatching(entry: MediaEntry) {
-        val group = continuationGroups(listOf(entry)).getValue(entry.id)
-        val through = maxOf(group.entries.maxOf(::updated), hiddenThrough(group))
-        library.edit().apply {
-            group.aliases.forEach { putLong("hide:$it", through) }
-        }.apply()
-    }
-
-    private data class ContinuationGroup(val key: String, val entries: List<MediaEntry>) {
-        val aliases = setOf(key) + entries.map { it.seriesKey ?: it.id }
-    }
-
-    private data class ContinuationCache(
-        val library: List<MediaEntry>,
-        val requested: List<MediaEntry>,
-        val groups: Map<String, ContinuationGroup>,
-    )
-
-    private fun continuationGroups(requested: List<MediaEntry>): Map<String, ContinuationGroup> {
-        val stored = entries()
-        val previous = continuationCache
-        val lookup = previous?.let {
-            continuationLookup(it.library, it.requested, stored, requested)
-        }
-        if (previous != null && lookup == ContinuationLookup.HIT) return previous.groups
-        val items = (stored.filterNot(MediaEntry::music) + requested).associateBy(MediaEntry::id).values.toList()
-        val keys = continueWatchingKeys(items)
-        val groups = items.groupBy { keys.getValue(it.id) }.flatMap { (key, members) ->
-            val group = ContinuationGroup(key, members)
-            members.map { it.id to group }
-        }.toMap()
-        if (lookup != ContinuationLookup.BYPASS) continuationCache = ContinuationCache(stored, requested, groups)
-        return groups
-    }
-
-    private fun hiddenThrough(group: ContinuationGroup) =
-        group.aliases.maxOf { library.getLong("hide:$it", -1) }
+    fun hideContinueWatching(entry: MediaEntry) = continuations.hideContinueWatching(entry)
 
     private fun synced(entry: MediaEntry) =
         if (!entry.music && watching.active) watching.record(WatchIdentity.of(entry.playbackIdentity())) else null
@@ -264,6 +227,66 @@ internal class OrbitLibrary(private val context: Context) {
             }.getOrNull()?.substringBeforeLast('.')?.takeIf(String::isNotBlank) ?: "Untitled"
         }
     }
+}
+
+internal abstract class ContinuationIndex {
+    protected abstract fun storedEntries(): List<MediaEntry>
+    protected abstract fun progress(entry: MediaEntry): Long
+    protected abstract fun updated(entry: MediaEntry): Long
+    protected abstract fun readCutoff(alias: String): Long
+    protected abstract fun writeCutoff(aliases: Set<String>, through: Long)
+
+    @Volatile private var continuationCache: ContinuationCache? = null
+
+    fun continueWatching(entries: List<MediaEntry>): List<MediaEntry> {
+        val started = entries.filter { progress(it) > 0 }
+        if (started.isEmpty()) return emptyList()
+        val groups = continuationGroups(entries, cacheRail = true)
+        val cutoffs = mutableMapOf<String, Long>()
+        return started.mapNotNull { entry ->
+            val group = groups.getValue(entry.id)
+            val updatedAt = updated(entry)
+            if (updatedAt <= cutoffs.getOrPut(group.key) { hiddenThrough(group) }) null else entry to updatedAt
+        }.sortedByDescending { it.second }.distinctBy { groups.getValue(it.first.id).key }.map { it.first }
+    }
+
+    fun isContinuing(entry: MediaEntry) = progress(entry) > 0 &&
+        updated(entry) > hiddenThrough(continuationGroups(listOf(entry), cacheRail = false).getValue(entry.id))
+
+    fun hideContinueWatching(entry: MediaEntry) {
+        val group = continuationGroups(listOf(entry), cacheRail = false).getValue(entry.id)
+        val through = maxOf(group.entries.maxOf(::updated), hiddenThrough(group))
+        writeCutoff(group.aliases, through)
+    }
+
+    data class ContinuationGroup(val key: String, val entries: List<MediaEntry>) {
+        val aliases = setOf(key) + entries.map { it.seriesKey ?: it.id }
+    }
+
+    private data class ContinuationCache(
+        val library: List<MediaEntry>,
+        val requested: List<MediaEntry>,
+        val groups: Map<String, ContinuationGroup>,
+    )
+
+    fun continuationGroups(requested: List<MediaEntry>, cacheRail: Boolean): Map<String, ContinuationGroup> {
+        val stored = storedEntries()
+        val previous = continuationCache
+        if (previous != null &&
+            continuationLookup(previous.library, previous.requested, stored, requested, cacheRail) == ContinuationLookup.HIT
+        ) return previous.groups
+        val items = (stored.filterNot(MediaEntry::music) + requested).associateBy(MediaEntry::id).values.toList()
+        val keys = continueWatchingKeys(items)
+        val groups = items.groupBy { keys.getValue(it.id) }.flatMap { (key, members) ->
+            val group = ContinuationGroup(key, members)
+            members.map { it.id to group }
+        }.toMap()
+        if (cacheRail) continuationCache = ContinuationCache(stored, requested, groups)
+        return groups
+    }
+
+    private fun hiddenThrough(group: ContinuationGroup) =
+        group.aliases.maxOf(::readCutoff)
 }
 
 /** Resolve the work represented by a card while retaining every source and episode's own progress. */

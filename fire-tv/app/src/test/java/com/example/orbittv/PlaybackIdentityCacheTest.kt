@@ -1,5 +1,8 @@
 package com.example.orbittv
 
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -76,16 +79,83 @@ class PlaybackIdentityCacheTest {
     @Test fun freshEqualRequestsHitButChangedEntriesOrLibraryMiss() {
         val fresh = rail.map { it.copy() }
         assertNotSame(rail, fresh)
-        assertEquals(ContinuationLookup.HIT, continuationLookup(rail, rail, rail, fresh))
-        assertEquals(ContinuationLookup.REPLACE, continuationLookup(rail, rail, rail, rail.reversed()))
+        assertEquals(ContinuationLookup.HIT, continuationLookup(rail, rail, rail, fresh, cacheRail = true))
+        assertEquals(ContinuationLookup.REPLACE, continuationLookup(rail, rail, rail, rail.reversed(), cacheRail = true))
         assertEquals(ContinuationLookup.REPLACE,
-            continuationLookup(rail, rail, rail, listOf(film.copy(title = "Changed"), file)))
-        assertEquals(ContinuationLookup.REPLACE, continuationLookup(rail, rail, fresh, rail))
+            continuationLookup(rail, rail, rail, listOf(film.copy(title = "Changed"), file), cacheRail = true))
+        assertEquals(ContinuationLookup.REPLACE, continuationLookup(rail, rail, fresh, rail, cacheRail = true))
     }
 
-    @Test fun pointLookupsBypassTheRailWithoutReplacingIt() {
-        assertEquals(ContinuationLookup.BYPASS, continuationLookup(rail, rail, rail, listOf(file)))
-        assertEquals(ContinuationLookup.BYPASS, continuationLookup(rail, rail, rail, emptyList()))
-        assertEquals(ContinuationLookup.HIT, continuationLookup(rail, listOf(file), rail, listOf(file.copy())))
+    @Test fun lookupIntentIsIndependentOfRailSize() {
+        val one = listOf(film)
+        val other = listOf(file)
+        assertEquals(ContinuationLookup.HIT, continuationLookup(rail, one, rail, listOf(film.copy()), cacheRail = false))
+        assertEquals(ContinuationLookup.BYPASS, continuationLookup(rail, one, rail, other, cacheRail = false))
+        assertEquals(ContinuationLookup.BYPASS, continuationLookup(rail, one, rail.toList(), one, cacheRail = false))
+        assertEquals(ContinuationLookup.REPLACE, continuationLookup(rail, one, rail, other, cacheRail = true))
+        assertEquals(ContinuationLookup.REPLACE, continuationLookup(rail, rail, rail, one, cacheRail = true))
+    }
+
+    private inner class TestIndex : ContinuationIndex() {
+        val cutoffs = mutableMapOf<String, Long>()
+        override fun storedEntries() = rail
+        override fun progress(entry: MediaEntry) = 1L
+        override fun updated(entry: MediaEntry) = if (entry == film) 30L else 20L
+        override fun readCutoff(alias: String) = cutoffs[alias] ?: -1L
+        override fun writeCutoff(aliases: Set<String>, through: Long) {
+            aliases.forEach { cutoffs[it] = through }
+        }
+    }
+
+    @Test fun isContinuingBypassesWithoutEvictingSingleOrMultiItemRails() {
+        for (requested in listOf(listOf(film), rail)) {
+            val index = TestIndex()
+            assertEquals(listOf(film), index.continueWatching(requested))
+            val cached = index.continuationGroups(requested, cacheRail = true)
+            assertTrue(index.isContinuing(file))
+            index.cutoffs[file.id] = 20L
+            assertFalse(index.isContinuing(file))
+            assertSame(cached, index.continuationGroups(requested, cacheRail = true))
+        }
+    }
+
+    @Test fun hideBypassesAndWritesLatestGroupCutoffWithoutEvictingTheRail() {
+        for (requested in listOf(listOf(film), rail)) {
+            val index = TestIndex()
+            index.continueWatching(requested)
+            val cached = index.continuationGroups(requested, cacheRail = true)
+            index.hideContinueWatching(file)
+            assertEquals(30L, index.cutoffs[film.id])
+            assertEquals(30L, index.cutoffs[file.id])
+            assertTrue(index.continueWatching(requested).isEmpty())
+            assertSame(cached, index.continuationGroups(requested, cacheRail = true))
+            index.cutoffs[film.id] = 40L
+            index.hideContinueWatching(file)
+            assertEquals(40L, index.cutoffs[file.id])
+        }
+    }
+
+    @Test fun concurrentFirstReadsPublishOneIdentityOrNull() {
+        val workers = 6
+        val pool = Executors.newFixedThreadPool(workers)
+        try {
+            for (entry in listOf(file, film.copy(title = ""))) {
+                val start = CyclicBarrier(workers)
+                val futures = List(workers) {
+                    pool.submit<VideoIdentity?> {
+                        start.await(10, TimeUnit.SECONDS)
+                        entry.playbackIdentity()
+                    }
+                }
+                val expected = if (entry === file) VideoIdentity("Orbit Film", 2026) else null
+                val results = futures.map { it.get(15, TimeUnit.SECONDS) }
+                for (result in results) {
+                    assertEquals(expected, result)
+                    assertSame(results.first(), result)
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 }
