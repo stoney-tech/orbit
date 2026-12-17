@@ -13,6 +13,8 @@ internal class FireTvCodecProbe(probe: () -> Unit) {
         }
     }
 
+    fun awaitStartup(timeoutMillis: Long) = awaitsCompletion(timeoutMillis) || awaitsCompletion(timeoutMillis)
+
     /** Waits on a playback worker for the platform call to return within the attempt's deadline. */
     @Throws(InterruptedException::class)
     fun awaitsCompletion(timeoutMillis: Long): Boolean = try {

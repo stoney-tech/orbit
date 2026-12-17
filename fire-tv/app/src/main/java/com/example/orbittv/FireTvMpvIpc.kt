@@ -4,11 +4,15 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.Handler
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.OsConstants
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CancellationException
 import java.util.concurrent.RejectedExecutionException
@@ -24,17 +28,27 @@ internal class FireTvMpvIpc(private val endpoint: File, private val main: Handle
     @Volatile private var activeSocket: LocalSocket? = null
 
     /** A null result means IPC did not respond. Property-unavailable replies remain distinct. */
-    fun request(commands: List<List<Any>>, canDispatch: () -> Boolean = { true }, done: (List<JSONObject>?) -> Unit) {
+    fun request(commands: List<List<Any>>, canDispatch: () -> Boolean = { true },
+                done: (List<JSONObject>?) -> Unit) {
+        requestControl(commands, false, canDispatch) { replies, _ -> done(replies) }
+    }
+
+    fun requestControl(commands: List<List<Any>>, retryTimeout: Boolean, canDispatch: () -> Boolean = { true },
+                       done: (List<JSONObject>?, timedOut: Boolean) -> Unit) {
         if (closed) return
         val deadline = SystemClock.elapsedRealtime() + 1_500
         try {
             worker.execute {
                 if (closed || !canDispatch()) return@execute
-                val replies = runCatching { exchange(commands, deadline, canDispatch) }.getOrNull()
-                main.post { if (!closed) done(replies) }
+                val result = runIpcControl(retryTimeout) { retry ->
+                    if (retry && (closed || !canDispatch())) throw CancellationException()
+                    val until = if (retry) SystemClock.elapsedRealtime() + 1_500 else deadline
+                    exchange(commands, until, canDispatch)
+                }
+                main.post { if (!closed) done(result.getOrNull(), result.timedOut) }
             }
         } catch (_: RejectedExecutionException) {
-            if (!closed) main.post { if (!closed) done(null) }
+            if (!closed) main.post { if (!closed) done(null, false) }
         }
     }
 
@@ -45,16 +59,18 @@ internal class FireTvMpvIpc(private val endpoint: File, private val main: Handle
     ): List<JSONObject> = LocalSocket().use { socket ->
         activeSocket = socket
         try {
-            val writer = socket.outputStream.bufferedWriter(Charsets.UTF_8)
             applyDeadline(socket, deadline)
             socket.connect(LocalSocketAddress(endpoint.path, LocalSocketAddress.Namespace.FILESYSTEM))
             applyDeadline(socket, deadline)
             if (!canDispatch()) throw CancellationException()
-            commands.forEachIndexed { index, command ->
-                writer.write(JSONObject().put("command", JSONArray(command)).put("request_id", index + 1).toString())
-                writer.newLine()
+            val writer = socket.outputStream.bufferedWriter(Charsets.UTF_8)
+            socketIo(deadline) {
+                commands.forEachIndexed { index, command ->
+                    writer.write(JSONObject().put("command", JSONArray(command)).put("request_id", index + 1).toString())
+                    writer.newLine()
+                }
+                writer.flush()
             }
-            writer.flush()
             val reader = socket.inputStream.bufferedReader(Charsets.UTF_8)
             val replies = mutableMapOf<Int, JSONObject>()
             repeat(64) {
@@ -72,19 +88,30 @@ internal class FireTvMpvIpc(private val endpoint: File, private val main: Handle
 
     private fun applyDeadline(socket: LocalSocket, deadline: Long) {
         val remaining = deadline - SystemClock.elapsedRealtime()
-        if (closed || remaining <= 0) throw IOException("Player control deadline expired")
+        if (closed) throw CancellationException()
+        if (remaining <= 0) throw SocketTimeoutException("Player control deadline expired")
         socket.soTimeout = remaining.toInt()
+    }
+
+    // Connect, socket configuration and protocol errors must never inherit a stream timeout.
+    private inline fun <T> socketIo(deadline: Long, operation: () -> T): T = try {
+        operation()
+    } catch (error: IOException) {
+        if (closed) throw CancellationException()
+        throw classifySocketIo(error, SystemClock.elapsedRealtime() >= deadline)
     }
 
     private fun readReply(reader: BufferedReader, deadline: Long): String {
         val line = StringBuilder()
-        while (line.length < 131_072 && SystemClock.elapsedRealtime() < deadline && !closed) {
-            val character = reader.read()
+        while (true) {
+            if (closed) throw CancellationException()
+            if (line.length >= 131_072) throw IOException("Player response too large")
+            if (SystemClock.elapsedRealtime() >= deadline) throw SocketTimeoutException("Player control deadline expired")
+            val character = socketIo(deadline) { reader.read() }
+            if (character < 0) throw EOFException("Player response ended prematurely")
             if (character == '\n'.code) return line.toString()
-            if (character < 0) break
             line.append(character.toChar())
         }
-        throw IOException("Player response missing or too large")
     }
 
     override fun close() {
@@ -92,4 +119,23 @@ internal class FireTvMpvIpc(private val endpoint: File, private val main: Handle
         worker.shutdownNow()
         runCatching { activeSocket?.close() }
     }
+}
+
+internal inline fun <T> runIpcControl(retryTimeout: Boolean, attempt: (Boolean) -> T): Result<T> =
+    runCatching { retryStartupTimeout(BuildConfig.FIRE_TV && retryTimeout, attempt) }
+
+internal val Result<*>.timedOut get() = exceptionOrNull() is SocketTimeoutException
+
+// Android LocalSocket may surface SO_TIMEOUT as errno or a plain IOException without a cause.
+internal fun classifySocketIo(error: IOException, expired: Boolean): IOException {
+    if (error is SocketTimeoutException || error is EOFException) return error
+    val cause = error.cause
+    val timeout = when (cause) {
+        // On Android/Linux EWOULDBLOCK is EAGAIN.
+        is ErrnoException -> cause.errno == OsConstants.EAGAIN || cause.errno == OsConstants.ETIMEDOUT
+        null -> error.javaClass == IOException::class.java && expired
+        else -> false
+    }
+    return if (timeout) SocketTimeoutException("Player control deadline expired").apply { initCause(error) }
+    else error
 }

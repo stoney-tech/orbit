@@ -764,6 +764,15 @@ class PlaybackActivity : FragmentActivity() {
     internal fun pauseFromMediaSession(userInitiated: Boolean) {
         if (television && userInitiated) setTvPlayback(false) else fragment?.pausePlayback()
     }
+    internal fun resumeFromAudioFocus() { fragment?.resumeFromAudioFocus() }
+
+    internal fun showPausedStart() {
+        if (isFinishing || isDestroyed) return
+        tvLoadingIndicator?.showStatus(null)
+        revealTvControls(focusTransport = true)
+        android.widget.Toast.makeText(this, "Video paused. Press Play to try again.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     internal fun pauseFromAudioFocus() { fragment?.pauseForAudioFocus() }
     internal fun stopFromMediaSession() {
         fragment?.pausePlayback()
@@ -957,7 +966,8 @@ class PlaybackActivity : FragmentActivity() {
                         val handoff = video?.takeIf { preservePlaybackSettings }?.let {
                             val sameFile = movie.sourceKey == playerMedia.currentSource
                             VideoHandoff(if (sameFile) it.playbackPosition else 0L, it.playbackDuration,
-                                !it.playbackRunning, it.speed)
+                                sourceSwitchPaused(it.playbackError != null, it.playbackWanted, it.playbackRunning),
+                                it.speed)
                         }
                         replaceVideo(movie.copy(handoff = handoff ?: movie.handoff))
                     }
@@ -1032,7 +1042,7 @@ class PlaybackActivity : FragmentActivity() {
 
     private fun setTvPlayback(play: Boolean) {
         val player = fragment ?: return
-        if (player.videoAudioRequested == play) return
+        if (player.videoAudioRequested == play && !(BuildConfig.FIRE_TV && !play && player.awaitingFocus)) return
         if (play) player.resumePlayback() else player.pausePlayback()
         if (player.videoAudioRequested != play) return
         if (tvLoadingIndicator?.isShown != true) {
@@ -1175,7 +1185,9 @@ class PlaybackActivity : FragmentActivity() {
         revealControls()
         val current = media
         val target = playerMedia.identity
-        if (player.allowsSourceFallback && !player.playbackStarted && current != null && target != null && !current.startupFallbackTried) {
+        if (player.allowsSourceFallback &&
+            (!player.playbackStarted || (BuildConfig.FIRE_TV && player.timedOutBeforeUnpause)) &&
+            current != null && target != null && !current.startupFallbackTried) {
             // A ready alternative was already verified by source selection. Never add a new reference here.
             val alternative = playerMedia.savedSourceOptions(target).firstOrNull {
                 !it.cachedReference && it.entry.uri != playerMedia.currentSource
