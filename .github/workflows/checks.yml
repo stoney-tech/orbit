@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '24'
       - name: Test standalone desktop overlay modules
-        run: node --test linux-overlay/tests/audio-policy.test.cjs linux-overlay/tests/catalogue-spelling.test.cjs
+        run: node --test linux-overlay/tests/audio-policy.test.cjs linux-overlay/tests/catalogue-spelling.test.cjs tests/source-search-errors.test.cjs
 
   android:
     runs-on: ubuntu-24.04
