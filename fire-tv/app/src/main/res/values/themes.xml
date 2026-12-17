@@ -1,4 +1,7 @@
 <resources>
+    <!-- The fireTv flavor supplies the MainActivity scrollbar overlay. -->
+    <style name="OrbitTvScrollbars" />
+
     <style name="Theme.ORBITTV" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#0A0E0D</item>
         <item name="android:alertDialogTheme">@style/Theme.Orbit.GlassDialog</item>

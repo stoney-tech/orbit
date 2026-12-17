@@ -386,12 +386,14 @@ internal class OrbitMotionView(context: Context) : View(context) {
         // Stop once the last visible alpha step has faded. Only one ambient tick may be queued.
         val hasLight = targetIntensity > 0f || intensity > .0001f
         val drifting = if (tvStyle == null) backgroundEnabled && backgroundSpeed > 0f else movingTvBackground
-        val delay = if (ambientMotion && !visualizerFullscreen && !active && !visibleOrb)
+        val idle = gate.idle
+        val delay = if (ambientMotion && !visualizerFullscreen &&
+            needsAmbientTimer(television, active, idle, mode, visibleOrb))
             ambientFrameDelay(drifting && hasLight, cycling, backgroundSpeed, compactGraphics || lowDecoration,
                 television = tvStyle != null)
         else null
         if (delay == null) cancelAmbientFrame()
-        val idle = gate.idle
+        else if (!ambientPending) ambientPending = postDelayed(ambientFrame, delay)
         if (active) {
             // Scope shares this draw with the TV background. Keep the live music page
             // from driving that whole surface at display refresh rate.
@@ -413,8 +415,6 @@ internal class OrbitMotionView(context: Context) : View(context) {
             postInvalidateDelayed(decorativeFrameDelay)
         } else if (motion && visibleOrb) {
             postInvalidateOnAnimation()
-        } else if (delay != null && !ambientPending) {
-            ambientPending = postDelayed(ambientFrame, delay)
         }
     }
 
@@ -482,6 +482,11 @@ internal class OrbitMotionView(context: Context) : View(context) {
         private fun ink(color: Int, alpha: Int) = (color and 0xffffff) or (alpha shl 24)
         internal const val idlePollMs = VisualizerIdle.pollMs
         internal const val idleXboxFrameMs = 33L
+
+        // A parked canvas polls for sound without invalidating. Xbox and live visuals drive their own frames.
+        internal fun needsAmbientTimer(television: Boolean, active: Boolean, idle: Boolean, mode: MusicVisual,
+                                       visibleOrb: Boolean): Boolean =
+            if (active) television && idle && mode.usesCanvas else !visibleOrb
 
         /**
          * Next ambient redraw, or null when nothing on the backdrop changes.
