@@ -166,4 +166,58 @@ for (const [name,dir] of Object.entries({
     assert.equal(received,256*chunk.length);
     assert.equal(proxy.failure,undefined);
   });
+
+  if (name==='baseline') continue; // Historical comparison fixture, not a shipped worker.
+  for (const [label,change,expected] of [
+    ['download flagged before claim',item=>{item.is_infected=true;},['lookup']],
+    ['file flagged before claim',item=>{item.files[0].infected=true;},['lookup']],
+    ['malformed download flag',item=>{item.is_infected=0;},['lookup']],
+    ['malformed file flag',item=>{item.files[0].infected='false';},['lookup']],
+    ['wrong download',item=>{item.id++;},['lookup']],
+    ['wrong file',item=>{item.files[0].id++;},['lookup']],
+    ['lookup outage',null,['lookup']],
+    ['signing outage',null,['lookup','sign']],
+    ['fresh link',null,['lookup','sign','fresh']],
+    ['no local credentials',null,['supplied']],
+  ]) test(name+' supplied source: '+label,{timeout:8000},async t=>{
+    const item={id:ref.torrentId,download_finished:true,download_present:true,is_infected:false,
+      files:[{id:ref.fileId,name:'Movie.mp4',infected:false}]};
+    const job={id:randomUUID(),reference:ref,source};
+    const fresh=source+'.new';
+    const calls=[];
+    const result=Promise.withResolvers();
+    const worker=createVideoWorker({
+      getToken:async()=>label==='no local credentials'?'':key,
+      ffprobe:'/usr/bin/ffprobe',
+      transport:{async control(request){
+        if (request.action==='claim') {
+          change?.(item);
+          return {job};
+        }
+        result.resolve(request);
+      }},
+      async fetchImpl(target){
+        const url=new URL(target);
+        const params=url.searchParams;
+        if (url.pathname==='/v1/api/torrents/myitem') {
+          calls.push(params.get('id')==='42' && params.get('bypass_cache')==='true' &&
+            params.get('files')==='true'?'lookup':'wrong lookup');
+          return label==='lookup outage'?new Response(null,{status:503}):Response.json({success:true,data:item});
+        }
+        if (url.pathname==='/v1/api/torrents/requestdl') {
+          calls.push(params.get('torrent_id')==='42' && params.get('file_id')==='2'?'sign':'wrong signing ID');
+          return label==='signing outage'?new Response(null,{status:503}):Response.json({success:true,data:fresh});
+        }
+        // Stop at the CDN boundary. relay-buffer.cjs exercises successful encoding.
+        calls.push(url.href===fresh?'fresh':url.href===source?'supplied':'unexpected');
+        return new Response(null,{status:503});
+      },
+    });
+    t.after(()=>worker.stop());
+    worker.start();
+    const outcome=await result.promise;
+    assert.deepEqual(calls,expected);
+    assert.equal(outcome.action,'fail');
+    assert.equal(outcome.reason,'source');
+  });
 }

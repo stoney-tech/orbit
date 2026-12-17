@@ -17,13 +17,18 @@ class MediaMatchingTests(unittest.TestCase):
     def selected(self, target, names, folder='', picker=None, sizes=None):
         digest = 'b' * 40
         batch = [('urn:btih:' + digest, {'magnet': 'fixture'}, 'fixture')]
-        item = {'id': 12, 'name': folder, 'files': [
+        item = {'id': 12, 'name': folder, 'download_finished': True, 'download_present': True, 'files': [
             {'id': i, 'name': name, 'size': sizes[i] if sizes else 1000-i} for i, name in enumerate(names)]}
-        responses = [[{'hash': digest}], {'torrent_id': 12}, item, 'https://fixture.invalid/file']
+        responses = {'checkcached': [{'hash': digest}], 'createtorrent': {'torrent_id': 12},
+                     'myitem': item, 'requestdl': 'https://fixture.invalid/file'}
+
+        def respond(_, endpoint, **kwargs):
+            return responses[endpoint]
+
         with patch.object(resolver, 'torbox_candidates', return_value=batch), \
              patch.object(resolver, 'orion_candidates', return_value=[]), \
              patch.object(resolver, 'candidates', return_value=[]), \
-             patch.object(resolver, 'progress'), patch.object(provider, 'api', side_effect=responses) as api:
+             patch.object(resolver, 'progress'), patch.object(provider, 'api', side_effect=respond) as api:
             try:
                 resolver.resolve_request(target, 'fixture', None, picker)
             except resolver.ChooseFile:

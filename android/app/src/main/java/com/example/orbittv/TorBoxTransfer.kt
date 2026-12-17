@@ -6,7 +6,7 @@ import java.net.HttpURLConnection
 
 internal interface TorBoxMediaSource {
     val timeout: Int
-    fun source(ref: TorBoxRef, verify: Boolean, requestScope: RequestScope): CdnAddress
+    fun source(ref: TorBoxRef, requestScope: RequestScope): CdnAddress
     fun validateRedirect(value: String, original: CdnAddress): CdnAddress
 }
 
@@ -14,14 +14,13 @@ internal class TorBoxTransfer(
     private val providers: TorBoxMediaSource,
     private var scope: RequestScope,
     private val ref: TorBoxRef,
-    verifyFile: Boolean = true,
     status: (String) -> Unit = {},
     prepared: TorBoxTransfer? = null,
 ) {
     private var address: CdnAddress = prepared?.address ?: run {
         scope.playbackTrace?.stage("Resolving file · ${ref.group.path} item=${ref.download} file=${ref.file}")
         status("Resolving the TorBox file link…")
-        providers.source(ref, verifyFile, scope)
+        providers.source(ref, scope)
     }
     private var previousSize: Long? = prepared?.size
     private var previousTag: String? = prepared?.validator
@@ -35,7 +34,7 @@ internal class TorBoxTransfer(
                 scope.playbackTrace?.stage("Media prefix rejected")
                 throw ProviderFailure("TorBox returned an invalid media response for this file.")
             }
-            scope.playbackTrace?.stage("Media prefix verified · byte ranges supported")
+            scope.playbackTrace?.stage(torBoxPrefixDetail)
             window.total
         }
     }
@@ -110,7 +109,7 @@ internal class TorBoxTransfer(
             return fetch(offset, end, coalescing, read)
         } catch (_: Expired) {
             scope.check()
-            address = providers.source(ref, false, scope)
+            address = providers.source(ref, scope)
             try {
                 return fetch(offset, end, coalescing, read)
             } catch (_: Expired) {
@@ -194,3 +193,5 @@ internal fun isTorBoxMediaPrefix(bytes: ByteArray): Boolean {
     return !start.startsWith('{') && !start.startsWith('[') && !start.startsWith('<') &&
         !start.startsWith("#EXTM3U", ignoreCase = true)
 }
+
+internal const val torBoxPrefixDetail = "Media prefix accepted · byte ranges supported"

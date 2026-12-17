@@ -114,12 +114,39 @@ else (0 until length()).mapNotNull(::optJSONObject)
 
 internal const val flaggedMessage = "Video unavailable. TorBox marked the file as infected or zipped."
 
-internal fun flaggedFailure() = ProviderFailure(flaggedMessage, problem = ProviderProblem.FLAGGED)
+internal const val invalidFlagMessage = "Video unavailable. TorBox returned an invalid safety flag."
 
-internal data class TorBoxVideos(val files: List<TorBoxFile>, val flagged: List<TorBoxFile>) {
+internal fun flaggedFailure(message: String = flaggedMessage) =
+    ProviderFailure(message, problem = if (message == invalidFlagMessage) ProviderProblem.FILE else ProviderProblem.FLAGGED)
+
+// Missing and JSON null mean unscanned. Never coerce strings or numbers to a Boolean.
+private fun JSONObject.infectionIssue(field: String): String? {
+    if (isNull(field)) return null
+    val flag = opt(field)
+    return when {
+        flag !is Boolean -> invalidFlagMessage
+        flag -> flaggedMessage
+        else -> null
+    }
+}
+
+private fun JSONObject.fileId() = sequenceOf("id", "file_id").map { optLong(it, -1) }.firstOrNull { it >= 0 }
+
+internal data class TorBoxVideos(
+    val files: List<TorBoxFile>,
+    val flagged: List<TorBoxFile>,
+    val issues: Map<TorBoxRef, String>,
+    val downloadIssue: String?,
+) {
+    fun issueFor(match: (TorBoxFile) -> Boolean): String? =
+        flagged.firstOrNull(match)?.let { issues[it.ref] }
+
     fun available(target: TitleIdentity? = null): List<TorBoxFile> {
         fun matches(file: TorBoxFile) = target == null || file.identity?.let(target::playMatch) != null
-        if (flagged.any(::matches) && files.none(::matches)) throw flaggedFailure()
+        if (files.none(::matches)) {
+            val issue = issueFor(::matches) ?: downloadIssue?.takeIf { target == null }
+            if (issue != null) throw flaggedFailure(issue)
+        }
         return files
     }
 }
@@ -145,6 +172,78 @@ internal fun TorBoxDownload.readItem(fresh: Boolean, request: (String, Map<Strin
     if (reply.has("data") && reply.isNull("data")) return null
     return reply.optJSONObject("data")?.takeIf { downloadId(it, group) == id }
         ?: throw ProviderFailure("TorBox returned an incompatible item.", problem = ProviderProblem.INCOMPATIBLE)
+}
+
+private fun torData(reply: TorBoxReply): JSONObject {
+    val code = reply.code
+    if (code == 409) throw ProviderFailure("TorBox already has this download. Check your TorBox library.")
+    verifyProviderHttp(Provider.TORBOX.label, code, reply.retryAfterMs)
+    val result = reply.payload ?: throw ProviderFailure("TorBox returned an incompatible response.",
+        problem = ProviderProblem.INCOMPATIBLE)
+    if (!result.optBoolean("success")) {
+        throw when (result.optString("error")) {
+            "BAD_TOKEN", "NO_AUTH", "AUTH_ERROR", "UNAUTHORIZED" ->
+                ProviderFailure("TorBox rejected the API key.", problem = ProviderProblem.AUTHENTICATION)
+            "ITEM_NOT_FOUND", "DOWNLOAD_NOT_FOUND", "DOWNLOAD_NOT_CACHED", "FILE_NOT_FOUND" ->
+                ProviderFailure("This TorBox file is not ready or has been removed.", problem = ProviderProblem.FILE)
+            "DOWNLOAD_TOO_LARGE", "ACTIVE_LIMIT" ->
+                ProviderFailure("This download exceeds a TorBox account limit.", problem = ProviderProblem.ACCESS)
+            else -> ProviderFailure("TorBox could not complete this operation for your account.")
+        }
+    }
+    return result
+}
+
+// Submission concerns the entire download, even if a flagged member is not a video.
+internal fun savedTorBoxFiles(item: JSONObject?, group: TorBoxGroup, account: TorBoxAccount): List<TorBoxFile> {
+    if (item == null) return emptyList()
+    val issue = item.infectionIssue("is_infected")
+        ?: item.objects("files").firstNotNullOfOrNull { it.infectionIssue("infected") }
+    if (issue != null) throw flaggedFailure(issue)
+    return DirectProviders.torBoxVideos(listOf(item), group, account).available()
+}
+
+internal fun TorBoxRef.requireAvailable(account: TorBoxAccount, read: (String, Map<String, Any>) -> JSONObject) {
+    if (account.id != this.account) throw ProviderFailure("This file belongs to another TorBox account.")
+    val item = TorBoxDownload(group, download).readItem(true, read)
+    if (item != null) {
+        val videos = DirectProviders.torBoxVideos(listOf(item), group, account)
+        (videos.downloadIssue ?: videos.issues[this])?.let { throw flaggedFailure(it) }
+        if (videos.files.any { it.ref == this }) return
+    }
+    throw ProviderFailure("This file is no longer available in your TorBox library.", problem = ProviderProblem.FILE)
+}
+
+// A device download job can share its parent scope with other transfers.
+internal fun RequestScope.withLinkDeadline(limit: Int, action: (RequestScope) -> CdnAddress): CdnAddress {
+    val link = child()
+    val detach = onCancellation(link::cancel)
+    try {
+        return link.limitSearch(limit.toLong()) { action(link).also { link.check() } }
+    } finally {
+        detach()
+    }
+}
+
+internal fun TorBoxRef.checkedLink(account: TorBoxAccount, request: (String, Map<String, Any>) -> TorBoxReply): CdnAddress {
+    requireAvailable(account) { endpoint, query -> torData(request(endpoint, query)) }
+    val values = mapOf(group.idField to download, "file_id" to file)
+    val reply = request("${group.path}/requestdl", values)
+    val value = if (reply.code in setOf(302, 303, 307, 308)) reply.location else torData(reply).optString("data")
+    return validateCdn(value.orEmpty(), account.key)
+        ?: throw ProviderFailure("TorBox did not return a trusted download link.")
+}
+
+internal fun torBoxStatus(item: JSONObject, group: TorBoxGroup, account: TorBoxAccount,
+                          target: TitleIdentity?): TorBoxFileStatus {
+    item.infectionIssue("is_infected")?.let { throw flaggedFailure(it) }
+    if (item.optBoolean("airlocked")) return TorBoxFileStatus.Unavailable
+    if (!item.has("download_finished")) throw ProviderFailure("TorBox did not report whether the file was ready.",
+        problem = ProviderProblem.INCOMPATIBLE)
+    if (!item.optBoolean("download_finished")) return TorBoxFileStatus.Pending
+    if (!item.optBoolean("download_present", true)) return TorBoxFileStatus.Unavailable
+    val ready = DirectProviders.torBoxVideos(listOf(item), group, account).available(target)
+    return if (ready.isEmpty()) TorBoxFileStatus.Unavailable else TorBoxFileStatus.Ready(ready)
 }
 
 internal fun missingTorBoxItem(newlySubmitted: Boolean): TorBoxFileStatus =
@@ -642,14 +741,18 @@ internal class DirectProviders(
         return TorBoxPage(torBoxVideos(items, group, account), rows.length() >= pageSize, signature)
     }
 
-    fun downloadFiles(group: TorBoxGroup, id: Long, fresh: Boolean = false,
-                      requestTimeout: Int = timeout, requireFinished: Boolean = false): List<TorBoxFile> {
+    fun savedDownloadFiles(id: Long): List<TorBoxFile> {
         val account = torBox()
-        val item = TorBoxDownload(group, id).readItem(fresh) { endpoint, query ->
-            torRequest(endpoint, account.key, query, requestTimeout = requestTimeout)
-        } ?: return emptyList()
-        if (requireFinished && !item.optBoolean("download_finished", true)) return emptyList()
-        return torBoxVideos(listOf(item), group, account).available()
+        val item = TorBoxDownload(TorBoxGroup.TORRENTS, id).readItem(true) { endpoint, query ->
+            torRequest(endpoint, account.key, query)
+        }
+        return savedTorBoxFiles(item, TorBoxGroup.TORRENTS, account)
+    }
+
+    fun checkBeforePublish(ref: TorBoxRef) {
+        val account = torBox()
+        ref.requireAvailable(account) { endpoint, query -> torRequest(endpoint, account.key, query) }
+        scope.check()
     }
 
     fun searchDownloads(identity: TitleIdentity, page: Int, policy: TorBoxSearchPolicy, deadline: Long): TorBoxSearchPage {
@@ -698,13 +801,7 @@ internal class DirectProviders(
                 torRequest(endpoint, account.key, query, requestTimeout = connect, readTimeout = read)
             }
         } ?: return missingTorBoxItem(newlySubmitted)
-        if (item.optBoolean("airlocked") || item.optBoolean("is_infected")) return TorBoxFileStatus.Unavailable
-        if (!item.has("download_finished")) throw ProviderFailure("TorBox did not report whether the file was ready.",
-            problem = ProviderProblem.INCOMPATIBLE)
-        if (!item.optBoolean("download_finished")) return TorBoxFileStatus.Pending
-        if (!item.optBoolean("download_present", true)) return TorBoxFileStatus.Unavailable
-        val ready = torBoxVideos(listOf(item), group, account).available(target)
-        return if (ready.isEmpty()) TorBoxFileStatus.Unavailable else TorBoxFileStatus.Ready(ready)
+        return torBoxStatus(item, group, account, target)
     }
 
     fun orionSources(identity: TitleIdentity?): ProviderResults {
@@ -931,7 +1028,7 @@ internal class DirectProviders(
         val pending = mutableSetOf<TorBoxGroup>()
         val signatures = TorBoxGroup.entries.associateWith { mutableSetOf<Int>() }
         val files = linkedMapOf<TorBoxRef, TorBoxFile>()
-        var flaggedMatch = false
+        var flaggedMatch: String? = null
         val warnings = mutableListOf<String>()
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos((policy?.scanMs ?: 23_000).toLong())
         fun next(group: TorBoxGroup, page: Int) {
@@ -972,7 +1069,7 @@ internal class DirectProviders(
                     warnings += partial(result.group)
                     continue
                 }
-                flaggedMatch = flaggedMatch || page.videos.flagged.any(match)
+                flaggedMatch = flaggedMatch ?: page.videos.issueFor(match)
                 val matches = page.files.filter { match(it) && files.putIfAbsent(it.ref, it) == null }
                 if (!page.hasMore || (stopWhen != null && matches.any(stopWhen))) continue
                 if (result.index < 19) next(result.group, result.index + 1) else warnings += partial(result.group)
@@ -984,7 +1081,7 @@ internal class DirectProviders(
                 scope.playbackTrace?.stage("TorBox ${group.label} account search timed out")
                 recordFailure(torLibraryStatusId(group), ProviderFailure(reason, problem = ProviderProblem.TIMEOUT))
             }
-            if (files.isEmpty() && flaggedMatch) throw flaggedFailure()
+            if (files.isEmpty() && flaggedMatch != null) throw flaggedFailure(flaggedMatch)
             return files.values.toList() to warnings.distinct()
         } finally {
             detach()
@@ -1129,20 +1226,17 @@ internal class DirectProviders(
         return id
     }
 
-    override fun source(ref: TorBoxRef, verify: Boolean, requestScope: RequestScope): CdnAddress {
+    override fun source(ref: TorBoxRef, requestScope: RequestScope): CdnAddress {
         val account = torBox()
-        if (account.id != ref.account) throw ProviderFailure("This file belongs to another TorBox account.")
-        if (verify && downloadFiles(ref.group, ref.download, true).none { it.ref == ref }) {
-            throw ProviderFailure("This file is no longer available in your TorBox library.")
-        }
-        val values = mapOf(ref.group.idField to ref.download, "file_id" to ref.file)
         return tracked(Provider.TORBOX.name, Provider.TORBOX.label, requestScope) {
+            // The fresh item and signature share one timeout, including on link renewal.
             val limit = timeout
-            val reply = torReply("${ref.group.path}/requestdl", account.key, values, null, null, false, requestScope, limit, limit)
-            val value = if (reply.code in setOf(302, 303, 307, 308)) reply.location
-            else torData(reply).optString("data")
-            validateCdn(value.orEmpty(), account.key)
-                ?: throw ProviderFailure("TorBox did not return a trusted download link.")
+            requestScope.withLinkDeadline(limit) { linkScope ->
+                ref.checkedLink(account) { endpoint, query ->
+                    linkScope.check()
+                    torReply(endpoint, account.key, query, null, null, false, linkScope, limit, limit)
+                }
+            }
         }
     }
 
@@ -1224,26 +1318,6 @@ internal class DirectProviders(
             TorBoxReply(code, payload, connection.getHeaderField("Location"),
                 connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(0L, 86_400L)?.times(1_000L))
         }
-    }
-
-    private fun torData(reply: TorBoxReply): JSONObject {
-        val code = reply.code
-        if (code == 409) throw ProviderFailure("TorBox already has this download. Check your TorBox library.")
-        verifyProviderHttp(Provider.TORBOX.label, code, reply.retryAfterMs)
-        val result = reply.payload ?: throw ProviderFailure("TorBox returned an incompatible response.",
-            problem = ProviderProblem.INCOMPATIBLE)
-        if (!result.optBoolean("success")) {
-            throw when (result.optString("error")) {
-                "BAD_TOKEN", "NO_AUTH", "AUTH_ERROR", "UNAUTHORIZED" ->
-                    ProviderFailure("TorBox rejected the API key.", problem = ProviderProblem.AUTHENTICATION)
-                "ITEM_NOT_FOUND", "DOWNLOAD_NOT_FOUND", "DOWNLOAD_NOT_CACHED", "FILE_NOT_FOUND" ->
-                    ProviderFailure("This TorBox file is not ready or has been removed.", problem = ProviderProblem.FILE)
-                "DOWNLOAD_TOO_LARGE", "ACTIVE_LIMIT" ->
-                    ProviderFailure("This download exceeds a TorBox account limit.", problem = ProviderProblem.ACCESS)
-                else -> ProviderFailure("TorBox could not complete this operation for your account.")
-            }
-        }
-        return result
     }
 
     private fun orionRequest(account: OrionAccount, values: Map<String, Any>): JSONObject = tracked(Provider.ORION) {
@@ -1366,35 +1440,40 @@ internal class DirectProviders(
                 .take(limit).trim().takeUnless { it.contains(key) || it == "null" }.orEmpty()
         internal fun torBoxVideos(items: List<JSONObject>, group: TorBoxGroup, account: TorBoxAccount,
                                   hints: Boolean = false): TorBoxVideos {
-            val flagged = mutableListOf<TorBoxFile>()
-            val files = items.filter { !it.optBoolean("airlocked") && !it.optBoolean("is_infected") &&
-                (hints || (it.optBoolean("download_finished") && it.optBoolean("download_present", true))) }
-                .flatMap { downloadVideos(it, group, account, flagged) }
-            return TorBoxVideos(files, flagged)
+            val issues = mutableMapOf<TorBoxRef, String>()
+            var downloadIssue: String? = null
+            val candidates = items.flatMap { item ->
+                val parent = item.infectionIssue("is_infected")
+                if (parent != null) downloadIssue = parent
+                val ready = !item.optBoolean("airlocked") &&
+                    (hints || (item.optBoolean("download_finished") && item.optBoolean("download_present", true)))
+                downloadVideos(item, group, account, parent, ready, issues)
+            }
+            // Conflicting rows for the same signed ID must fail closed in either order.
+            val (flagged, files) = candidates.partition { it.ref in issues }
+            return TorBoxVideos(files, flagged, issues, downloadIssue)
         }
 
         private fun downloadNames(file: JSONObject) = listOf("short_name", "name", "absolute_path").map(file::optString)
 
         private fun downloadVideos(item: JSONObject, group: TorBoxGroup, account: TorBoxAccount,
-                                   flagged: MutableList<TorBoxFile>): List<TorBoxFile> {
+                                   parentIssue: String?, ready: Boolean, issues: MutableMap<TorBoxRef, String>): List<TorBoxFile> {
             val id = downloadId(item, group)
             if (id <= 0) return emptyList()
             val folder = safeLabel(item.optString("name"), account.key)
             return item.objects("files").mapNotNull { file ->
-                val fileId = sequenceOf("id", "file_id").map { file.optLong(it, -1) }.firstOrNull { it >= 0 }
-                    ?: return@mapNotNull null
+                val fileId = file.fileId() ?: return@mapNotNull null
+                val ref = TorBoxRef(account.id, group, id, fileId)
+                val issue = parentIssue ?: file.infectionIssue("infected")
+                    ?: flaggedMessage.takeIf { file.optBoolean("zipped") }
+                if (issue != null) issues[ref] = issue
+                if (!ready && issue == null) return@mapNotNull null
                 val names = downloadNames(file)
                 val name = names.asSequence().map { safeLabel(it, account.key) }.firstOrNull(::mediaFile)
                     ?: return@mapNotNull null
                 val parent = names.asSequence().map { it.replace('\\', '/') }.filter { '/' in it }
                     .map { safeLabel(it.substringBeforeLast('/'), account.key) }.firstOrNull(String::isNotBlank)
-                val video = TorBoxFile(TorBoxRef(account.id, group, id, fileId), name, folder,
-                    file.optLong("size", -1).takeIf { it > 0 }, parent)
-                if (file.optBoolean("infected") || file.optBoolean("zipped")) {
-                    flagged += video
-                    return@mapNotNull null
-                }
-                video
+                TorBoxFile(ref, name, folder, file.optLong("size", -1).takeIf { it > 0 }, parent)
             }
         }
 

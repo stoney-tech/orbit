@@ -4608,8 +4608,8 @@ class MainActivity : Activity() {
                 body.addView(action("Connections") { show("connections") })
             }
         } else {
-            if (result.files.isEmpty()) paragraph(if (result.videos.flagged.isNotEmpty()) flaggedMessage
-                else "No ready video files on this page.")
+            if (result.files.isEmpty()) paragraph(result.videos.issueFor { true }
+                ?: result.videos.downloadIssue ?: "No ready video files on this page.")
             result.files.groupBy { it.folder.ifBlank { "Files" } }.forEach { (folder, entries) ->
                 heading(folder, 18)
                 entries.forEach { torFileButton(body, it) }
@@ -5391,8 +5391,9 @@ class MainActivity : Activity() {
                 else "No matching source is ready to play."
             SourceLookupOutcome.CONNECTIONS_REQUIRED -> "Connect a discovery source to find this title."
             SourceLookupOutcome.INCOMPLETE -> "Couldn’t complete the search."
-            SourceLookupOutcome.FLAGGED -> flaggedMessage
-            SourceLookupOutcome.FILE_UNCONFIRMED -> "Couldn’t confirm a playable file for this source."
+            SourceLookupOutcome.FLAGGED -> lookup.emptyMessage
+            SourceLookupOutcome.FILE_UNCONFIRMED -> if (lookup.emptyMessage == invalidFlagMessage) invalidFlagMessage
+                else "Couldn’t confirm a playable file for this source."
         }
         view.addView(text(message, 15))
         if (lookup.outcome == SourceLookupOutcome.INCOMPLETE) view.addView(action("Retry", click = retry))
@@ -5569,16 +5570,10 @@ class MainActivity : Activity() {
                             requestProviders({ _, p ->
                                 val id = p.addToTorBox(source)
                                     ?: throw ProviderFailure("TorBox did not confirm the save. Check TorBox files before trying again.")
-                                try {
-                                    p.downloadFiles(TorBoxGroup.TORRENTS, id, true)
-                                } catch (failure: ProviderFailure) {
-                                    if (failure.problem == ProviderProblem.FLAGGED) throw failure
-                                    emptyList()
-                                }
+                                p.savedDownloadFiles(id)
                             }) { response ->
                                 response.onSuccess { files ->
-                                    status.text = if (files.isEmpty()) "Added to TorBox. Refresh TorBox files once it is ready."
-                                        else "Available in your TorBox library."
+                                    status.text = torBoxSaveMessage(files)
                                     val target = videoIdentity?.match ?: result.identity
                                     val exact = files.filter { file ->
                                         target == null || file.identity?.let(target::playMatch) != null
@@ -7212,6 +7207,10 @@ class MainActivity : Activity() {
         }
     }
 }
+
+internal fun torBoxSaveMessage(files: List<TorBoxFile>) =
+    if (files.isEmpty()) "Added to TorBox. Refresh TorBox files once it is ready."
+    else "Available in your TorBox library."
 
 internal fun currentPluginSearch(generation: Long, version: Long, submitted: String, entered: CharSequence) =
     generation == version && submitted == entered.toString().trim()

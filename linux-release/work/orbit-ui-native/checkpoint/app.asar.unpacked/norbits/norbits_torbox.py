@@ -44,6 +44,35 @@ def multipart(values):
         body+=('--'+boundary+'\r\nContent-Disposition: form-data; name="'+key+'"\r\n\r\n'+str(value)+'\r\n').encode()
     return body+('--'+boundary+'--\r\n').encode(), 'multipart/form-data; boundary='+boundary
 
+class FlaggedUnavailable(RuntimeError):
+    def __init__(self):
+        super().__init__('TorBox flagged this download or file. It is unavailable.')
+
+
+class InvalidSafetyFlag(RuntimeError):
+    def __init__(self):
+        super().__init__('Video unavailable. TorBox returned an invalid safety flag.')
+
+
+def blocked(flag):
+    # Absent/null means unscanned. Numeric zero is not the boolean False.
+    return flag is not None and flag is not False
+
+
+def blocked_ids(files):
+    # Membership blocks the ID. Only an explicit true row supports a positive report.
+    denied = {}
+    for file in files:
+        if isinstance(file, dict) and blocked(file.get('infected')):
+            key = str(file.get('id'))
+            denied[key] = denied.get(key, False) or file['infected'] is True
+    return denied
+
+
+def safety_error(positive):
+    return FlaggedUnavailable() if positive else InvalidSafetyFlag()
+
+
 def myitem(token, torrent_id):
     try:
         item = api(token, 'myitem', query={'id': torrent_id, 'files': 'true', 'bypass_cache': 'true'})
@@ -58,7 +87,41 @@ def myitem(token, torrent_id):
         raise RuntimeError('TorBox returned an invalid item.') from None
     if item is not None and (not isinstance(item, dict) or str(item.get('id')) != str(torrent_id)):
         raise RuntimeError('TorBox returned an invalid item.')
+    if item is not None and blocked(item.get('is_infected')):
+        raise safety_error(item['is_infected'] is True)
     return item
+
+
+def check_terminal(item):
+    state = str(item.get('download_state') or '').strip().casefold()
+    if state in ('error', 'failed', 'dead', 'missingfiles'):
+        raise RuntimeError('TorBox could not download this release.')
+
+
+def cached_ready(item):
+    if item is None:
+        return False
+    check_terminal(item)
+    return (item.get('download_finished') is True and item.get('download_present') is True
+            and not item.get('airlocked'))
+
+
+def recheck_selection(token, torrent_id, selected, *, whole_download=False):
+    item = myitem(token, torrent_id)
+    files = (item or {}).get('files') or []
+    denied = blocked_ids(files)
+    selected_id = str(selected['id'])
+    if (whole_download and denied) or selected_id in denied:
+        raise safety_error(any(denied.values()) if whole_download else denied[selected_id])
+    if not cached_ready(item):
+        raise RuntimeError('TorBox file is not available yet.')
+    for file in files:
+        if isinstance(file, dict) and file.get('id') == selected['id']:
+            if not file.get('zipped') and (file.get('name') or file.get('short_name')) == (
+                    selected.get('name') or selected.get('short_name')):
+                return
+    raise RuntimeError('TorBox file is not available yet.')
+
 
 class NoMatchingFile(RuntimeError):
     pass
@@ -70,7 +133,7 @@ def sign_file(token, key, item, source, torrent_id, selected):
     if address and address.scheme=='https' and address.hostname and not address.username and not address.password:
         return key,item,source,url
 
-def resolve(token, batch, episode=None, cache=None, *, file_matches=None, deferred=None):
+def resolve(token, batch, episode=None, cache=None, *, file_matches=None, deferred=None, whole_download=False):
     hashes=[key.removeprefix('urn:btih:') for key,_,_ in batch]
     cached=cached_hashes(token,hashes,cache)
     pending=False
@@ -83,13 +146,23 @@ def resolve(token, batch, episode=None, cache=None, *, file_matches=None, deferr
             torrent_id=created.get('torrent_id') if isinstance(created,dict) else None
             if torrent_id is None: continue
             torrent=myitem(token,torrent_id)
-            if torrent is None or torrent.get('files') is None:
+            entries = (torrent or {}).get('files') or []
+            files=[f for f in entries if isinstance(f,dict) and str(f.get('name') or f.get('short_name') or '').lower().endswith(VIDEO) and f.get('id') is not None]
+            denied = blocked_ids(entries)
+            if denied and whole_download:
+                raise safety_error(any(denied.values()))
+            only_video = len(files) == 1
+            files = [f for f in files if str(f['id']) not in denied]
+            if denied and not files:
+                raise safety_error(any(denied.values()))
+            if not cached_ready(torrent) or torrent.get('files') is None:
                 pending=True
                 continue
-            files=[f for f in torrent.get('files',[]) if isinstance(f,dict) and str(f.get('name') or f.get('short_name') or '').lower().endswith(VIDEO) and f.get('id') is not None]
             if file_matches is not None:
-                scored = [(file_matches(f, torrent.get('name'), len(files) == 1), f) for f in files]
+                scored = [(file_matches(f, torrent.get('name'), only_video), f) for f in files]
                 best = max((score for score, _ in scored), default=0)
+                if denied and not best:
+                    raise safety_error(any(denied.values()))
                 mismatched |= bool(files and not best)
                 files = [f for score, f in scored if score and score == best]
                 if deferred is not None and best == 1:
@@ -127,6 +200,10 @@ def queue(token, batch, progress, *, interval=5):
     while True:
         torrent=myitem(token,torrent_id)
         if isinstance(torrent,dict):
+            denied = blocked_ids(torrent.get('files') or [])
+            if denied:
+                raise safety_error(any(denied.values()))
+            check_terminal(torrent)
             state=str(torrent.get('download_state') or '')[:60]
             try: pct=max(0,min(100,round(float(torrent.get('progress') or 0)*100)))
             except (TypeError,ValueError):pct=0
@@ -134,6 +211,4 @@ def queue(token, batch, progress, *, interval=5):
             if torrent.get('download_finished') is True:
                 progress('torbox-complete')
                 return
-            if state.casefold() in ('error','failed','dead','missingfiles'):
-                raise ValueError('TorBox could not download this release.')
         time.sleep(interval)
