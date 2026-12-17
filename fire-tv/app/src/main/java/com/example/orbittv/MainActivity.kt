@@ -134,7 +134,7 @@ class MainActivity : Activity() {
     private var musicPlayerRefresh: (() -> Unit)? = null
     private val musicSidebarWidth = 188
     private val tvRailWidth = 168
-    private val television by lazy { BuildConfig.FIRE_TV && isOrbitTelevision() }
+    internal val television by lazy { BuildConfig.FIRE_TV && isOrbitTelevision() }
     private val tvFocus = OrbitTvFocus()
     private val tvSettingsFocus = OrbitTvSettingsFocus()
     private var tvPreferredFocus: View? = null
@@ -8200,6 +8200,7 @@ class MainActivity : Activity() {
             if (saved?.key?.isNotEmpty() == true) hint = "Leave blank to keep the saved credential"
         }
         val useCredential = android.widget.Switch(this).apply {
+            if (television) styleTvDialogControl(this@MainActivity)
             text = if (feed) "Use a bearer token" else "Use an API key"
             isChecked = saved?.key?.isNotEmpty() == true
             secret.visibility = if (isChecked) View.VISIBLE else View.GONE
@@ -8221,6 +8222,7 @@ class MainActivity : Activity() {
             addView(useCredential)
             addView(secret)
             if (feed) addView(android.widget.Switch(this@MainActivity).apply {
+                if (television) styleTvDialogControl(this@MainActivity)
                 text = "Refresh automatically on eligible searches"
                 isChecked = current.localDiscovery.autoRefresh
                 setOnCheckedChangeListener { _, checked -> current.localDiscovery.setAutoRefresh(checked) }
@@ -8428,6 +8430,7 @@ class MainActivity : Activity() {
                 addView(glass.command("Create sync profile") { action("create") })
                 addView(glass.command("Join a sync profile") {
                     val code = android.widget.EditText(this@MainActivity).apply {
+                        if (television) styleTvDialogControl(this@MainActivity)
                         hint = "Link code"
                         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                         setSingleLine()
@@ -9394,13 +9397,6 @@ class MainActivity : Activity() {
                 setOnClickListener { click() }
             } else configureClickable(this, click)
         }
-
-    private fun tvPressedAction(radius: Int, emphasized: Boolean): GradientDrawable {
-        val original = if (emphasized) 0xff294652.toInt() else 0xff23303c.toInt()
-        return pill(original, radius = radius).also {
-            TvGlassSurfaces.trackPress(this, it, emphasized, original)
-        }
-    }
 
     private fun tvControlFace(radius: Int) =
         orbitGlassMaterial.fallbackSurface(this, GlassRole.CONTROL, liveAccent, liveTint = false).apply {

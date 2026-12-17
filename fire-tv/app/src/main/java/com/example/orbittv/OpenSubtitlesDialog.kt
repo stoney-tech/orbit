@@ -2,6 +2,8 @@ package com.example.orbittv
 
 import android.app.AlertDialog
 import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -23,9 +25,18 @@ internal class OpenSubtitlesDialog(private val host: MainActivity, private val r
             setPadding(inset, 0, inset, 0)
         }
         val saved = runCatching { credentials.openSubtitles() }.getOrNull()
+        fun addLabel(value: String) = TextView(host).apply {
+            text = value
+            if (host.television) {
+                textSize = orbitTvTextSize(14)
+                setTextColor(OrbitStyle.text)
+            }
+            contents.addView(this)
+        }
         fun toggle(label: String, value: Boolean) = Switch(host).apply {
             text = label
             isChecked = value
+            if (host.television) styleTvDialogControl(host)
             contents.addView(this)
         }
         fun field(label: String, value: String = "", secret: Boolean = false) = EditText(host).apply {
@@ -34,12 +45,30 @@ internal class OpenSubtitlesDialog(private val host: MainActivity, private val r
             setSingleLine(true)
             if (secret) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(value)
+            if (host.television) styleTvDialogControl(host)
             contents.addView(this)
         }
         fun options(label: String, current: String, choices: List<Pair<String, String>>): () -> String {
-            contents.addView(TextView(host).apply { text = label })
+            addLabel(label)
             val control = Spinner(host).apply {
-                adapter = ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, choices.map { it.second })
+                val items = choices.map { it.second }
+                val layout = android.R.layout.simple_spinner_dropdown_item
+                if (host.television) {
+                    contentDescription = label
+                    styleTvDialogControl(host)
+                    adapter = object : ArrayAdapter<String>(host, layout, items) {
+                        override fun getView(position: Int, recycled: View?, parent: ViewGroup): View =
+                            (super.getView(position, recycled, parent) as TextView).apply {
+                                textSize = orbitTvTextSize(16)
+                                setTextColor(OrbitStyle.text)
+                            }
+
+                        override fun getDropDownView(position: Int, recycled: View?, parent: ViewGroup): View =
+                            (super.getDropDownView(position, recycled, parent) as TextView).apply {
+                                textSize = orbitTvTextSize(16)
+                            }
+                    }
+                } else adapter = ArrayAdapter(host, layout, items)
                 setSelection(choices.indexOfFirst { it.first == current }.coerceAtLeast(0))
             }
             contents.addView(control)
@@ -49,7 +78,7 @@ internal class OpenSubtitlesDialog(private val host: MainActivity, private val r
         val key = field(if (saved == null) "Application API key" else "Application API key (saved)", secret = true)
         val user = field("Account username (optional)")
         val pass = field("Account password (optional)", secret = true)
-        contents.addView(TextView(host).apply { text = "The application key enables search. Add your account to use its download allowance." })
+        addLabel("The application key enables search. Add your account to use its download allowance.")
         val languages = field("Languages in order, e.g. en, es", preferences.languages)
         val automatic = toggle("Automatically load strong online matches", preferences.automatic)
         val embedded = toggle("Prefer suitable embedded subtitles", preferences.embedded)
@@ -57,7 +86,7 @@ internal class OpenSubtitlesDialog(private val host: MainActivity, private val r
             listOf("include" to "Include", "prefer" to "Prefer", "exclude" to "Exclude"))
         val forced = options("Forced subtitles", preferences.forced,
             listOf("include" to "Include", "prefer" to "Prefer", "exclude" to "Exclude", "only" to "Only forced"))
-        val status = TextView(host).also(contents::addView)
+        val status = addLabel("")
         if (saved != null) status.text = if (saved.has("token")) "Account saved" else "Application key saved"
         val view = ScrollView(host).apply { addView(contents) }
         val dialog = AlertDialog.Builder(host).setTitle("OpenSubtitles").setView(view)

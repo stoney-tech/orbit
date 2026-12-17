@@ -1,5 +1,6 @@
 package com.example.orbittv
 
+import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
@@ -14,13 +15,19 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.EditText
+import android.widget.ListView
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.doOnDetach
+import androidx.core.view.doOnPreDraw
 import kotlin.math.roundToInt
 
 private const val FIRE_TV_FEATURE = "amazon.hardware.fire_tv"
@@ -81,7 +88,7 @@ internal fun <T : Dialog> T.showOrbitDialog(): T {
         if (BuildConfig.FIRE_TV && host != null && accent != null && host.isOrbitTelevision()) {
             val material = if (host is MainActivity) host.orbitGlassMaterial
                 else (host as PlaybackActivity).playbackGlass
-            styleTelevisionDialog(dialogWindow, host, material, accent)
+            styleTelevisionDialog(dialogWindow, host as Activity, material, accent)
         } else {
             if (host is MainActivity && accent != null) {
                 val rim = host.orbitGlassMaterial.fallbackSurface(host, GlassRole.DIALOG, accent)
@@ -94,7 +101,7 @@ internal fun <T : Dialog> T.showOrbitDialog(): T {
     return this
 }
 
-private fun AlertDialog.styleTelevisionDialog(window: Window, host: Context, material: GlassMaterial, accent: Int) {
+private fun AlertDialog.styleTelevisionDialog(window: Window, host: Activity, material: GlassMaterial, accent: Int) {
     val display = host.resources.displayMetrics
     fun dp(value: Int) = (display.density * value).roundToInt()
     val content = window.findViewById<ViewGroup>(android.R.id.content) ?: return
@@ -120,27 +127,97 @@ private fun AlertDialog.styleTelevisionDialog(window: Window, host: Context, mat
         }
         clipToPadding = true
     }
-    for (role in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL, AlertDialog.BUTTON_NEGATIVE)) {
-        val button = getButton(role) ?: continue
-        val primary = role == AlertDialog.BUTTON_POSITIVE
-        val face = material.fallbackSurface(host, GlassRole.CONTROL, accent, emphasized = primary).apply {
+    val buttons = listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL, AlertDialog.BUTTON_NEGATIVE).mapNotNull { role ->
+        val button = getButton(role) ?: return@mapNotNull null
+        val action = TvDialogAction(role)
+        val control = material.fallbackSurface(host, GlassRole.CONTROL, accent).apply {
             cornerRadius = dp(12).toFloat()
         }
         button.isAllCaps = false
+        button.textSize = orbitTvTextSize(14)
         button.backgroundTintList = null
         button.background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed, android.R.attr.state_enabled), GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(0xff284550.toInt())
-            })
-            addState(intArrayOf(), face)
+            addState(intArrayOf(android.R.attr.state_pressed, android.R.attr.state_enabled),
+                host.tvPressedAction(12, action.primary))
+            if (action.primary) addState(intArrayOf(android.R.attr.state_enabled),
+                TvGlassSurfaces.activePill(host, 12, material, accent))
+            addState(intArrayOf(), control)
         }
         button.setTextColor(ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-            intArrayOf(OrbitStyle.muted, OrbitStyle.text),
+            intArrayOf(OrbitStyle.muted, action.ink),
         ))
         button.showOrbitTvFocus(12)
+        button
     }
+    // Button order varies by vendor, layout direction and whether the bar has stacked.
+    buttons.forEach { button ->
+        button.setOnKeyListener { _, key, event ->
+            if (event.action != KeyEvent.ACTION_DOWN ||
+                (key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                return@setOnKeyListener false
+            }
+            val row = buttons.filter {
+                it.parent === button.parent && it.isShown && it.isEnabled &&
+                    it.bottom > button.top && it.top < button.bottom
+            }.sortedBy { it.left }
+            val next = tvDialogNeighbor(row.indexOf(button), row.size, key == KeyEvent.KEYCODE_DPAD_RIGHT)
+            row.getOrNull(next)?.requestFocus() == true
+        }
+    }
+    val opener = host.currentFocus
+    content.doOnPreDraw {
+        val focused = content.findFocus()
+        if (focused == null || focused is ScrollView) content.requestFirstTvControl()
+    }
+    // Leave Back to AlertDialog, including its cancel and dismiss listeners.
+    window.decorView.doOnDetach {
+        val root = host.window.decorView
+        root.post {
+            if (!root.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@post
+            val current = host.currentFocus
+            if (current != null && current.isShown && current.isEnabled) return@post
+            if (opener != null && opener.isAttachedToWindow && opener.isShown && opener.isEnabled &&
+                opener.requestFocus()) return@post
+            root.requestFirstTvControl()
+        }
+    }
+}
+
+private fun View.requestFirstTvControl() {
+    for (control in getFocusables(View.FOCUS_DOWN)) {
+        if (!control.isShown || !control.isEnabled) continue
+        if (control is ViewGroup && !control.isClickable && control !is ListView) continue
+        if (control.requestFocus()) return
+    }
+}
+
+internal class TvDialogAction(role: Int) {
+    val primary = role == AlertDialog.BUTTON_POSITIVE
+    val ink = if (primary) TvPillColors.ink else OrbitStyle.text
+}
+
+internal fun tvDialogNeighbor(index: Int, count: Int, right: Boolean): Int {
+    if (index !in 0 until count) return -1
+    val next = index + if (right) 1 else -1
+    return if (next in 0 until count) next else -1
+}
+
+internal fun View.styleTvDialogControl(host: MainActivity) {
+    fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
+    val role = if (this is EditText) GlassRole.INPUT else GlassRole.CONTROL
+    backgroundTintList = null
+    background = host.orbitGlassMaterial.fallbackSurface(host, role, host.orbitDialogAccent, liveTint = false)
+        .apply { cornerRadius = dp(12).toFloat() }
+    minimumHeight = dp(52)
+    setPaddingRelative(dp(14), dp(8), dp(14), dp(8))
+    if (this is TextView) {
+        textSize = orbitTvTextSize(16)
+        setTextColor(OrbitStyle.text)
+        setHintTextColor(OrbitStyle.muted)
+    }
+    isFocusable = true
+    showOrbitTvFocus(12)
 }
 
 private fun AlertDialog.styleOrbitActions(view: View) {
