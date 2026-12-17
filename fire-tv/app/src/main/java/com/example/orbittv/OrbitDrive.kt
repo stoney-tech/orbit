@@ -148,8 +148,7 @@ internal class DriveUi(
         background = StateListDrawable().apply {
             if (!television) addState(intArrayOf(android.R.attr.state_focused), shape(fill, fg, 15, 2))
             addState(intArrayOf(android.R.attr.state_pressed),
-                shape(if (luminous) 0xff2b4f58.toInt() else ColorUtils.blendARGB(fill, fg, .13f), fg,
-                    if (television) radius else 15))
+                pressedControl(luminous, primary || selected, fill, radius))
             addState(intArrayOf(), default)
         }
         if (television) showOrbitTvFocus(radius)
@@ -193,6 +192,10 @@ internal class DriveUi(
             }
         }
     }
+
+    private fun pressedControl(luminous: Boolean, active: Boolean, fill: Int, radius: Int) =
+        shape(if (luminous) 0xff2b4f58.toInt() else ColorUtils.blendARGB(fill, fg, .13f), fg,
+            if (television) radius else 15)
 
     private fun shape(color: Int, border: Int, radius: Int, thickness: Int = 1) = GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat()

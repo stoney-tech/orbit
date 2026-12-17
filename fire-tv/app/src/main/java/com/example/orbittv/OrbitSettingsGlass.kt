@@ -157,6 +157,10 @@ internal class SettingsGlass(
             setOnClickListener { action(it) }
         }
 
+    private fun paintTvPress(pressed: GradientDrawable, selected: Boolean) {
+        pressed.setColor(0x5449838b)
+    }
+
     private fun pressedSurface(selected: Boolean, outlined: Boolean = false): StateListDrawable {
         fun state() = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
@@ -164,7 +168,7 @@ internal class SettingsGlass(
         val pressed = state()
         val rest = state()
         if (television) {
-            pressed.setColor(0x5449838b)
+            paintTvPress(pressed, selected)
             val quietOrGlass = if (selected || outlined) {
                 glassMaterial.fallbackSurface(context, GlassRole.CONTROL, accent, emphasized = selected,
                     liveTint = selected).apply { cornerRadius = dp(12).toFloat() }

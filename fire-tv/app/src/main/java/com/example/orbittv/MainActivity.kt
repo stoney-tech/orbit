@@ -621,6 +621,10 @@ class MainActivity : Activity() {
         motion.videoActive = false
         motion.running = true
         musicSync.preferences.registerOnSharedPreferenceChangeListener(musicSyncChanges)
+        if (television) {
+            TvGlassSurfaces.readContrast(this)
+            TvGlassSurfaces.refresh(this, orbitGlassMaterial, liveAccent)
+        }
         if (television) tvMusic.start()
         watching.setForeground(true, watchingChanged)
         refreshSyncedMusic()
@@ -6203,6 +6207,7 @@ class MainActivity : Activity() {
         root.reducedMotion = reducedMotion
         root.backdrop = tvAmbientBase(background, colors.backgroundPrimary, colors.backgroundSecondary)
         root.material = glassPrefs.material().copy(tvTintStrength = colors.tintStrength / 100f)
+        TvGlassSurfaces.setDefaultEmerald(this, colors.isDefaultEmerald(root.material))
         val color = tvAppearance.accent(android.os.SystemClock.elapsedRealtime(),
             !reducedMotion && android.animation.ValueAnimator.areAnimatorsEnabled())
         if (liveAccent != color || root.accent != color) publishLiveColor(color)
@@ -9382,10 +9387,13 @@ class MainActivity : Activity() {
             } else configureClickable(this, click)
         }
 
+    private fun tvPressedAction(radius: Int, emphasized: Boolean) =
+        pill(if (emphasized) 0xff294652.toInt() else 0xff23303c.toInt(), radius = radius)
+
     private fun tvActionFace(radius: Int, emphasized: Boolean) = StateListDrawable().apply {
         addState(intArrayOf(-android.R.attr.state_enabled), pill(0xff172126.toInt(), radius = radius))
         addState(intArrayOf(android.R.attr.state_pressed),
-            pill(if (emphasized) 0xff294652.toInt() else 0xff23303c.toInt(), radius = radius))
+            tvPressedAction(radius, emphasized))
         addState(intArrayOf(), orbitGlassMaterial.fallbackSurface(this@MainActivity, GlassRole.CONTROL,
             liveAccent, emphasized = emphasized, liveTint = emphasized).apply { cornerRadius = dp(radius).toFloat() })
     }

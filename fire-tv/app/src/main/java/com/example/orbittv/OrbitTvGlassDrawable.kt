@@ -20,6 +20,9 @@ import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
+internal fun TvColorSettings.isDefaultEmerald(material: GlassMaterial) =
+    theme == TvTheme.EMERALD && customAccent == null && !rgbEnabled && material.mode == GlassAppearance.NEUTRAL
+
 /** API 30 transmitting face and directional reflection. View content stays sharp. */
 internal class TvGlassDrawable(
     private val density: Float,
@@ -52,6 +55,13 @@ internal class TvGlassDrawable(
     private var violet = 0
     private var edgeDirty = true
     private var vividBrowse = false
+    var defaultEmerald = false
+        set(value) {
+            if (field == value) return
+            field = value
+            paintFace()
+            invalidateSelf()
+        }
 
     init {
         cornerRadius = role.radius * density
@@ -214,18 +224,53 @@ private fun tvGlassOwner(context: Context): Context {
 
 /** Activity-local refresh on the UI thread. Neither an unattached surface nor its activity is retained. */
 internal object TvGlassSurfaces {
+    private val emerald = WeakHashMap<Context, Boolean>()
+
+    fun defaultEmerald(context: Context): Boolean {
+        val owner = tvGlassOwner(context)
+        return emerald[owner] == true && !highContrast(owner)
+    }
+
+    fun setDefaultEmerald(context: Context, enabled: Boolean) {
+        val owner = tvGlassOwner(context)
+        if (emerald.put(owner, enabled) != enabled) refreshDefault(owner)
+    }
+
+    private fun refreshDefault(owner: Context) {
+        val enabled = defaultEmerald(owner)
+        byContext[owner]?.forEach { it.defaultEmerald = enabled }
+    }
+
     private val byContext = WeakHashMap<Context, MutableSet<TvGlassDrawable>>()
+    private val contrast = WeakHashMap<Context, Boolean>()
+
+    fun highContrast(context: Context): Boolean {
+        val owner = tvGlassOwner(context)
+        if (owner !in contrast) readContrast(owner)
+        return contrast[owner] == true
+    }
+
+    fun readContrast(context: Context) {
+        val owner = tvGlassOwner(context)
+        val high = android.provider.Settings.Secure.getInt(owner.contentResolver,
+            "high_text_contrast_enabled", 0) != 0
+        if (contrast.put(owner, high) != high) refreshDefault(owner)
+    }
+
     private val focusPalettes = WeakHashMap<Context, TvFocusPalette>()
 
     fun register(context: Context, drawable: TvGlassDrawable) {
-        if (tvGlassOwner(context) is MainActivity) drawable.useVividBrowse()
-        val surfaces = byContext.getOrPut(context) { Collections.newSetFromMap(WeakHashMap()) }
+        val owner = tvGlassOwner(context)
+        if (owner is MainActivity) drawable.useVividBrowse()
+        drawable.defaultEmerald = defaultEmerald(owner)
+        val surfaces = byContext.getOrPut(owner) { Collections.newSetFromMap(WeakHashMap()) }
         surfaces.add(drawable)
     }
 
     fun refresh(context: Context, material: GlassMaterial, accent: Int) {
         updateFocusAccent(context, accent)
-        byContext[context]?.forEach { surface ->
+        val owner = tvGlassOwner(context)
+        byContext[owner]?.forEach { surface ->
             if (surface.callback != null) surface.refresh(material, accent)
         }
     }
