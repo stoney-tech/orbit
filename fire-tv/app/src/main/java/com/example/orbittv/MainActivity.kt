@@ -475,6 +475,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (television) theme.applyStyle(R.style.OrbitTvScrollbars, true)
         window.prepareOrbitFullscreen()
         if (television) window.setSoftInputMode((window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
             or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)

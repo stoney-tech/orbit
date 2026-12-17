@@ -1,0 +1,28 @@
+<resources>
+    <!-- MainActivity only. PlaybackActivity shares Theme.ORBITTV and keeps its own scrollbars. -->
+    <style name="OrbitTvScrollbars">
+        <item name="android:scrollViewStyle">@style/OrbitTvScrollView</item>
+        <item name="android:horizontalScrollViewStyle">@style/OrbitTvHorizontalScrollView</item>
+        <item name="android:listViewStyle">@style/OrbitTvListView</item>
+        <item name="android:alertDialogTheme">@style/Theme.Orbit.GlassDialog.Tv</item>
+    </style>
+
+    <style name="Theme.Orbit.GlassDialog.Tv" parent="@style/Theme.Orbit.GlassDialog">
+        <item name="android:scrollViewStyle">@style/OrbitTvScrollView</item>
+        <item name="android:horizontalScrollViewStyle">@style/OrbitTvHorizontalScrollView</item>
+        <item name="android:listViewStyle">@style/OrbitTvListView</item>
+        <!-- Framework select_dialog_material explicitly sets scrollbars="vertical". -->
+        <item name="android:scrollbarThumbVertical">@android:color/transparent</item>
+        <item name="android:scrollbarTrackVertical">@android:color/transparent</item>
+    </style>
+
+    <style name="OrbitTvScrollView" parent="@android:style/Widget.Material.ScrollView">
+        <item name="android:scrollbars">none</item>
+    </style>
+    <style name="OrbitTvHorizontalScrollView" parent="@android:style/Widget.Material.HorizontalScrollView">
+        <item name="android:scrollbars">none</item>
+    </style>
+    <style name="OrbitTvListView" parent="@android:style/Widget.Material.ListView">
+        <item name="android:scrollbars">none</item>
+    </style>
+</resources>
