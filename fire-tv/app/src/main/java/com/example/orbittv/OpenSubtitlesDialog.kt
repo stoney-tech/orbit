@@ -13,6 +13,11 @@ import android.widget.Switch
 import android.widget.TextView
 import org.json.JSONObject
 
+internal object TvSubtitleOptionStyle {
+    val size = orbitTvTextSize(16)
+    const val color = OrbitStyle.text
+}
+
 internal class OpenSubtitlesDialog(private val host: MainActivity, private val refresh: () -> Unit) {
     private val preferences = SubtitlePreferences(host)
     private val credentials = ProviderCredentials(host)
@@ -57,16 +62,16 @@ internal class OpenSubtitlesDialog(private val host: MainActivity, private val r
                     contentDescription = label
                     styleTvDialogControl(host)
                     adapter = object : ArrayAdapter<String>(host, layout, items) {
+                        private fun styleOption(view: View) = (view as TextView).apply {
+                            textSize = TvSubtitleOptionStyle.size
+                            setTextColor(TvSubtitleOptionStyle.color)
+                        }
+
                         override fun getView(position: Int, recycled: View?, parent: ViewGroup): View =
-                            (super.getView(position, recycled, parent) as TextView).apply {
-                                textSize = orbitTvTextSize(16)
-                                setTextColor(OrbitStyle.text)
-                            }
+                            styleOption(super.getView(position, recycled, parent))
 
                         override fun getDropDownView(position: Int, recycled: View?, parent: ViewGroup): View =
-                            (super.getDropDownView(position, recycled, parent) as TextView).apply {
-                                textSize = orbitTvTextSize(16)
-                            }
+                            styleOption(super.getDropDownView(position, recycled, parent))
                     }
                 } else adapter = ArrayAdapter(host, layout, items)
                 setSelection(choices.indexOfFirst { it.first == current }.coerceAtLeast(0))

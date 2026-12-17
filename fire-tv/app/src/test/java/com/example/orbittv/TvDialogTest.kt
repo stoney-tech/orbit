@@ -2,6 +2,8 @@ package com.example.orbittv
 
 import android.app.AlertDialog
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TvDialogTest {
@@ -25,6 +27,30 @@ class TvDialogTest {
         assertEquals(-1, tvDialogNeighbor(1, 2, true))
         assertEquals(-1, tvDialogNeighbor(0, 1, true))
         assertEquals(-1, tvDialogNeighbor(-1, 0, false))
+    }
+
+    @Test fun horizontalEdgesConsumeKeysWithoutMovingFocus() {
+        val moves = mutableListOf<Int>()
+        assertTrue(moveTvDialogFocus(0, 3, false) { moves.add(it) })
+        assertTrue(moveTvDialogFocus(2, 3, true) { moves.add(it) })
+        assertTrue(moveTvDialogFocus(0, 1, true) { moves.add(it) })
+        assertTrue(moveTvDialogFocus(0, 1, false) { moves.add(it) })
+        assertFalse(moveTvDialogFocus(-1, 0, true) { moves.add(it) })
+        assertTrue(moves.isEmpty())
+        assertTrue(moveTvDialogFocus(0, 3, true) { moves.add(it) })
+        assertEquals(listOf(1), moves)
+    }
+
+    @Test fun selectedAndDropdownSubtitleOptionsShareTvTextStyle() {
+        assertEquals(OrbitStyle.text, TvSubtitleOptionStyle.color)
+        assertEquals(18f, TvSubtitleOptionStyle.size, 0f)
+    }
+
+    @Test fun replacementWindowPreventsDeferredHostFocus() {
+        assertFalse(shouldRestoreTvFocus(hostWindowFocused = false, hasValidFocus = false))
+        assertFalse(shouldRestoreTvFocus(hostWindowFocused = false, hasValidFocus = true))
+        assertFalse(shouldRestoreTvFocus(hostWindowFocused = true, hasValidFocus = true))
+        assertTrue(shouldRestoreTvFocus(hostWindowFocused = true, hasValidFocus = false))
     }
 
     @Test fun tvLabelsAndControlsUseReadableSizes() {

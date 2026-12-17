@@ -161,8 +161,9 @@ private fun AlertDialog.styleTelevisionDialog(window: Window, host: Activity, ma
                 it.parent === button.parent && it.isShown && it.isEnabled &&
                     it.bottom > button.top && it.top < button.bottom
             }.sortedBy { it.left }
-            val next = tvDialogNeighbor(row.indexOf(button), row.size, key == KeyEvent.KEYCODE_DPAD_RIGHT)
-            row.getOrNull(next)?.requestFocus() == true
+            moveTvDialogFocus(row.indexOf(button), row.size, key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                row[it].requestFocus()
+            }
         }
     }
     val opener = host.currentFocus
@@ -175,8 +176,10 @@ private fun AlertDialog.styleTelevisionDialog(window: Window, host: Activity, ma
         val root = host.window.decorView
         root.post {
             if (!root.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@post
+            // A replacement dialog may already own focus when this callback runs.
             val current = host.currentFocus
-            if (current != null && current.isShown && current.isEnabled) return@post
+            if (!shouldRestoreTvFocus(root.hasWindowFocus(), current != null && current.isShown && current.isEnabled))
+                return@post
             if (opener != null && opener.isAttachedToWindow && opener.isShown && opener.isEnabled &&
                 opener.requestFocus()) return@post
             root.requestFirstTvControl()
@@ -195,6 +198,16 @@ private fun View.requestFirstTvControl() {
 internal class TvDialogAction(role: Int) {
     val primary = role == AlertDialog.BUTTON_POSITIVE
     val ink = if (primary) TvPillColors.ink else OrbitStyle.text
+}
+
+internal fun shouldRestoreTvFocus(hostWindowFocused: Boolean, hasValidFocus: Boolean) =
+    hostWindowFocused && !hasValidFocus
+
+internal inline fun moveTvDialogFocus(index: Int, count: Int, right: Boolean, focus: (Int) -> Unit): Boolean {
+    if (index !in 0 until count) return false
+    val next = tvDialogNeighbor(index, count, right)
+    if (next >= 0) focus(next)
+    return true // Consume horizontal keys even at an edge or if the neighbor refuses focus.
 }
 
 internal fun tvDialogNeighbor(index: Int, count: Int, right: Boolean): Int {
