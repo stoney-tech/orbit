@@ -57,9 +57,16 @@ internal object OrbitMpvDiag {
 
     fun outcome(error: Throwable?): String = when (error) {
         null -> "ok"
-        is SocketTimeoutException -> "timeout(${error.javaClass.simpleName})"
-        is EOFException -> "eof(${error.javaClass.simpleName})"
-        else -> "connection-error(${error.javaClass.simpleName}${error.cause?.let { " cause=${it.javaClass.simpleName}" } ?: ""})"
+        is SocketTimeoutException -> "timeout(${error.javaClass.simpleName}${messageSuffix(error)})"
+        is EOFException -> "eof(${error.javaClass.simpleName}${messageSuffix(error)})"
+        else -> "connection-error(${error.javaClass.simpleName}${messageSuffix(error)}" +
+            "${error.cause?.let { " cause=${it.javaClass.simpleName}${messageSuffix(it)}" } ?: ""})"
+    }
+
+    /** Exception messages such as "socket not created", redacted and shortened; empty when there is no message. */
+    private fun messageSuffix(error: Throwable): String {
+        val message = error.message?.let(::redact)?.replace('\n', ' ')?.take(120).orEmpty()
+        return if (message.isBlank()) "" else ": $message"
     }
 
     /** Removes URLs and credential-like pairs from mpv log text before it reaches logcat. */

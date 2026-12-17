@@ -122,6 +122,10 @@ internal class FireTvMpvIpc(private val endpoint: File, private val main: Handle
         var connected = false
         if (OrbitMpvDiag.enabled) OrbitMpvDiag.log("ipc send cmd=[$label] attempt=$attempt t=$sentAt")
         try {
+            // Android 11 creates the LocalSocket descriptor on getOutputStream() or connect(). setSoTimeout()
+            // (applyDeadline) needs that descriptor, so acquire the output stream first; otherwise it throws
+            // "socket not created". The connect-retry path runs this same function on its fresh socket.
+            val writer = socket.outputStream.bufferedWriter(Charsets.UTF_8)
             applyDeadline(socket, deadline)
             try {
                 connectOnce(socket, label, sentAt)
@@ -133,7 +137,6 @@ internal class FireTvMpvIpc(private val endpoint: File, private val main: Handle
             if (OrbitMpvDiag.enabled) OrbitMpvDiag.log("ipc connect cmd=[$label] after=${SystemClock.elapsedRealtime() - sentAt}ms")
             applyDeadline(socket, deadline)
             if (!canDispatch()) throw CancellationException()
-            val writer = socket.outputStream.bufferedWriter(Charsets.UTF_8)
             socketIo(deadline) {
                 commands.forEachIndexed { index, command ->
                     writer.write(JSONObject().put("command", JSONArray(command)).put("request_id", index + 1).toString())

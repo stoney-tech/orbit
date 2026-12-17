@@ -27,9 +27,14 @@ class OrbitMpvDiagTest {
         assertEquals("ok", OrbitMpvDiag.outcome(null))
         assertEquals("timeout(SocketTimeoutException)", OrbitMpvDiag.outcome(SocketTimeoutException()))
         assertEquals("eof(EOFException)", OrbitMpvDiag.outcome(EOFException()))
-        assertEquals("connection-error(IOException)", OrbitMpvDiag.outcome(IOException("refused")))
-        assertEquals("connection-error(IOException cause=ErrnoExceptionFake)",
+        assertEquals("connection-error(IOException: refused)", OrbitMpvDiag.outcome(IOException("refused")))
+        assertEquals("connection-error(IOException: x cause=ErrnoExceptionFake)",
             OrbitMpvDiag.outcome(IOException("x", IllegalStateException()).let { IOException("x", ErrnoExceptionFake()) }))
+        assertEquals("connection-error(IOException: socket not created)", OrbitMpvDiag.outcome(IOException("socket not created")))
+        assertEquals("timeout(SocketTimeoutException)", OrbitMpvDiag.outcome(SocketTimeoutException()))
+        val leaky = OrbitMpvDiag.outcome(IOException("open https://cdn.example.invalid/v.mkv?token=SECRET failed"))
+        assertFalse(leaky.contains("example.invalid"))
+        assertFalse(leaky.contains("SECRET"))
     }
 
     private class ErrnoExceptionFake : IOException()
