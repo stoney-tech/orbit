@@ -18,6 +18,9 @@ internal class PlaybackMarkers(
     private var runtime = 0L
     private var furthest = 0L
     private var markers = emptyList<Marker>()
+    private var credits: Long? = null
+    fun creditsStart(): Long? = credits
+
     private var dispatched: Marker? = null
     private var automaticUsed = false
     private var remoteChecked = false
@@ -59,6 +62,7 @@ internal class PlaybackMarkers(
         scope?.cancel()
         scope = null
         markers = emptyList()
+        credits = null
         diagnostics = emptyList()
         runtime = player.playbackDuration
         checkedSeekable = player.markerSeekable
@@ -72,6 +76,7 @@ internal class PlaybackMarkers(
         remoteChecked = remoteChecked || remote
         val request = JSONObject().put("operation", "markers").put("context", context.json(runtime, seekable = true))
             .put("chapters", chapters)
+        if (activity.tvPlayerLayout) request.put("upNext", true)
         fun accept(reply: JSONObject?, finished: Boolean) {
             activity.runOnUiThread {
                 if (scope !== run || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
@@ -80,11 +85,15 @@ internal class PlaybackMarkers(
                 val codes = reply.optJSONArray("diagnostics") ?: JSONArray()
                 diagnostics = (0 until codes.length()).map { codes.optString(it) }
                 val rows = reply?.optJSONArray("markers") ?: JSONArray()
+                credits = null
                 markers = (0 until rows.length()).mapNotNull { i ->
                     val row = rows.optJSONObject(i) ?: return@mapNotNull null
                     val kind = row.optString("kind")
                     val start = row.optLong("start", -1)
                     val end = row.optLong("end", -1)
+                    // Only retain the start for Up Next. Never expose EOF as a seek target.
+                    if (activity.tvPlayerLayout && kind == "credits" && start >= runtime * .60 &&
+                        end <= runtime && end - start in 2_000L..240_000L) credits = start
                     if (kind in setOf("intro", "credits") && start >= 0 && end > start && end <= runtime - 1000L)
                         Marker(kind, start, end, row.optBoolean("automatic"), row.optString("source"),
                             row.optDouble("confidence").takeIf { it.isFinite() }) else null

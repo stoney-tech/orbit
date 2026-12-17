@@ -289,6 +289,24 @@ internal class PlaybackPanels(
         body.addView(feature("Auto next", "player-auto-next"), LinearLayout.LayoutParams(-2, -2))
         body.addView(feature("Automatically skip intros", "player-auto-skip-intros"), LinearLayout.LayoutParams(-2, -2))
         body.addView(feature("Look up episode markers", "player-episode-markers", true), LinearLayout.LayoutParams(-2, -2))
+        if (host.tvPlayerLayout) {
+            fun seconds(label: String, key: String, default: Int, values: List<Int>) {
+                fun title() = "$label · ${settings.getInt(key, default)}"
+                lateinit var button: Button
+                button = choice(title(), pill = true) {
+                    AlertDialog.Builder(host).setTitle(label)
+                        .setSingleChoiceItems(values.map { it.toString() }.toTypedArray(),
+                            values.indexOf(settings.getInt(key, default))) { dialog, index ->
+                            settings.edit().putInt(key, values[index]).apply()
+                            button.text = title()
+                            dialog.dismiss()
+                        }.setNegativeButton("Cancel", null).showOrbitDialog()
+                }
+                body.addView(button, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            }
+            seconds("Up Next countdown (seconds)", "player-up-next-countdown", 10, listOf(5, 10, 15, 20, 30))
+            seconds("Credits lead time when unknown (seconds)", "player-up-next-lead", 45, listOf(15, 30, 45, 60, 90))
+        }
         body.addView(text("Contains data from IntroDB (introdb.app), available under the ODbL.", 11))
         val tabs = row()
         body.addView(HorizontalScrollView(host).apply {
