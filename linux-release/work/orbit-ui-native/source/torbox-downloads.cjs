@@ -78,7 +78,10 @@ module.exports=function({app,win,torbox,orion,customSource,getPrimaryProvider=()
     if(!value||typeof value!=='object'||Array.isArray(value))return invalid();
     if(Object.hasOwn(value,'error')){
      if(typeof value.error!=='string'||!value.error.trim())return invalid();
-     return finish({stage:'error',message:safeText(value.error)},true);
+     const message=safeText(value.error);
+     const category=message==='Video unavailable. TorBox returned an invalid safety flag.'?'unavailable':
+      message==='TorBox flagged this download or file. It is unavailable.'?'flagged':null;
+     return finish({stage:'error',message,...(category?{category}:{})},true);
     }
     if(value.stage==='torbox-complete')return finish({stage:'complete'},true);
     if(value.stage==='torbox-queued')send(task,{stage:'queued'});
