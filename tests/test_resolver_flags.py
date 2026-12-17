@@ -17,7 +17,7 @@ class ResolverFlags(unittest.TestCase):
         self.reads = 0
         self.cached = True
         self.file = {'id': 0, 'name': 'Film.2021.mkv'}
-        self.item = {'id': 42, 'download_finished': True, 'files': [self.file]}
+        self.item = {'id': 42, 'download_finished': True, 'download_present': True, 'files': [self.file]}
         self.latest = self.item
         digest = 'a' * 40
         batch = [('urn:btih:' + digest, {'magnet': 'fixture'}, 'fixture')]
@@ -50,6 +50,18 @@ class ResolverFlags(unittest.TestCase):
                          if positive else 'Video unavailable. TorBox returned an invalid safety flag.')
         self.assertEqual(self.signs, [])
         self.assertNotIn('torbox-complete', [stage for stage, _ in self.events])
+
+    def test_pending_then_ready(self):
+        self.cached = False
+        self.latest = dict(self.item, download_state='completed')
+        self.item.update(download_finished=False, download_state='downloading')
+        with patch('time.sleep') as sleep:
+            self.resolve('queue')
+        sleep.assert_called_once()
+        self.assertEqual(self.reads, 2)
+        stages = [stage for stage, _ in self.events if stage.startswith('torbox-')]
+        self.assertEqual(stages[-3:], ['torbox-download', 'torbox-download', 'torbox-complete'])
+        self.assertEqual(self.signs, [])
 
     def test_flag_changed_during_picker(self):
         self.file['name'] = 'Film.mkv'
@@ -148,3 +160,44 @@ for stage in ('fetch', 'cached_queue', 'poll', 'deferred', 'deferred_queue'):
                              ('object', {}), ('array', [])]:
             setattr(ResolverFlags, f'test_{stage}_{field}_{label}',
                     flag_case(stage, field, value, label not in ('absent', 'null', 'false')))
+
+
+def readiness_case(stage, changes, message):
+    def check(self):
+        self.cached = stage != 'poll'
+        if stage.startswith('deferred'):
+            self.file['name'] = 'Film.mkv'
+            self.latest = dict(self.item)
+        for field, value in changes.items():
+            if value is ...:
+                del self.latest[field]
+            else:
+                self.latest[field] = value
+        mode = 'play' if stage.endswith('play') else 'queue'
+        with patch('time.sleep', side_effect=AssertionError('Unexpected retry')):
+            try:
+                self.resolve(mode)
+            except RuntimeError as error:
+                self.assertRegex(str(error), message)
+            else:
+                self.fail(f'Unexpected success: signs={self.signs}, events={self.events}')
+        self.assertEqual(self.signs, [])
+        self.assertNotIn('torbox-complete', [name for name, _ in self.events])
+    return check
+
+
+for stage in ('cached_play', 'cached_queue', 'deferred_play', 'deferred_queue', 'poll'):
+    for state in ('error', 'failed', 'dead', 'missingfiles', ' FAILED '):
+        setattr(ResolverFlags, f'test_{stage}_terminal_{state.strip()}',
+                readiness_case(stage, {'download_state': state}, 'could not download'))
+    if stage != 'poll':
+        for label, changes in [
+            ('unfinished', {'download_finished': False, 'download_state': 'complete'}),
+            ('missing_finished', {'download_finished': ...}),
+            ('not_present', {'download_present': False}),
+            ('missing_present', {'download_present': ...}),
+            ('malformed', {'download_finished': 'true', 'download_present': 1}),
+            ('airlocked', {'airlocked': True}),
+        ]:
+            setattr(ResolverFlags, f'test_{stage}_{label}',
+                    readiness_case(stage, changes, 'not available yet'))

@@ -29,9 +29,11 @@ def search(*args):
 
 def api(_, endpoint, **kwargs):
     if endpoint == 'checkcached':
-        return []
+        return [{'hash': digest}] if CACHED else []
     if endpoint == 'createtorrent':
         return {'torrent_id': 42}
+    if endpoint == 'requestdl':
+        return 'https://fixture.invalid/video'
     assert endpoint == 'myitem'
     return ITEM
 
@@ -43,7 +45,15 @@ for (const [build, dir] of Object.entries({
   release: path.join(native, 'source'),
 })) {
   const downloads = require(path.join(dir, 'torbox-downloads.cjs'));
-  for (const [label, item, expected] of [
+  for (const [label, item, expected, cached=false, message=/flagged.*unavailable/] of [
+    ...['error', 'failed', 'dead', 'missingfiles'].flatMap(state =>
+      [false, true].map(cached => [
+        (cached ? 'cached ' : 'polled ')+state,
+        "download_state='"+state+"', files=[dict(id=0, name='Film.2021.mkv')]",
+        'error', cached, /could not download/i,
+      ])),
+    ['cached unfinished', "download_finished=False, files=[dict(id=0, name='Film.2021.mkv')]",
+      'error', true, /not available yet/i],
     ['flagged download', 'is_infected=True', 'error'],
     ['flagged file', 'files=[dict(id=0, infected=True)]', 'error'],
     ['malformed download flag', 'is_infected=1', 'error'],
@@ -65,7 +75,8 @@ for (const [build, dir] of Object.entries({
     const worker = path.join(process.resourcesPath,'app.asar.unpacked/norbits');
     fs.cpSync(path.join(unpacked,'norbits'),worker,{recursive:true});
     fs.writeFileSync(path.join(worker,'norbits_torbox_search.py'),
-      fixture+'\nITEM = dict(id=42, download_finished=True, '+item+')\n');
+      fixture+'\nCACHED = '+(cached?'True':'False')+
+      '\nITEM = dict(id=42, download_finished=True, download_present=True)\nITEM.update('+item+')\n');
     const win = {isDestroyed:()=>false,webContents:{send(_,event){
       if (['complete','error'].includes(event.stage)) app.emit('result',event);
     }}};
@@ -74,12 +85,12 @@ for (const [build, dir] of Object.entries({
     await queue.start({id:1,title:'Film',year:2021});
     const [event] = await result;
     assert.equal(event.stage,expected);
-    if (expected === 'error') {
+    if (expected === 'error' && /^(malformed|flagged)/.test(label)) {
       const malformed = label.startsWith('malformed');
       assert.equal(event.message, malformed ? 'Video unavailable. TorBox returned an invalid safety flag.'
         : 'TorBox flagged this download or file. It is unavailable.');
       assert.equal(event.category, malformed ? 'unavailable' : 'flagged');
-    }
+    } else if (expected === 'error') assert.match(event.message,message);
     assert.doesNotMatch(JSON.stringify(event),/clean|virus.free|malware.free/i);
   });
 }
