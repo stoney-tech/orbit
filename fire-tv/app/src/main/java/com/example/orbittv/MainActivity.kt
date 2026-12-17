@@ -4029,8 +4029,11 @@ class MainActivity : Activity() {
     private fun iconLabelAction(label: String, icon: String, primary: Boolean = false, rounded: Boolean = false,
                                 click: () -> Unit) =
         action(label, primary, if (rounded) 24 else 11, click).apply {
-            val graphic = OrbitIcon(icon, dp(16),
-                if (primary && !television) OrbitStyle.accentActionText else OrbitStyle.text)
+            val graphic = OrbitIcon(icon, dp(16), when {
+                primary && television -> TvPillColors.ink
+                primary -> OrbitStyle.accentActionText
+                else -> OrbitStyle.text
+            })
             graphic.setBounds(0, 0, dp(16), dp(16))
             text = android.text.SpannableString("\uFFFC  $label").apply {
                 setSpan(android.text.style.ImageSpan(graphic, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
@@ -9411,6 +9414,7 @@ class MainActivity : Activity() {
         button.background = StateListDrawable().apply {
             // The foreground paints focus independently. Keep the pill beneath it.
             if (television) {
+                addState(savedWatchlistPressedState(), tvPressedAction(10, true))
                 addState(watchlistPillState(focused = true),
                     TvGlassSurfaces.activePill(this@MainActivity, 10, orbitGlassMaterial, liveAccent))
                 addState(watchlistPillState(focused = false),
@@ -9493,6 +9497,10 @@ class MainActivity : Activity() {
         }
     }
 }
+
+internal fun savedWatchlistPressedState() = intArrayOf(
+    android.R.attr.state_enabled, android.R.attr.state_selected, android.R.attr.state_pressed
+)
 
 internal fun torBoxSaveMessage(files: List<TorBoxFile>) =
     if (files.isEmpty()) "Added to TorBox. Refresh TorBox files once it is ready."

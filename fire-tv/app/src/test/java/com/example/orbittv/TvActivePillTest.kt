@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TvActivePillTest {
+    @Test fun watchlistPressRequiresEnabledSavedAndPressedRegardlessOfFocus() {
+        val required = savedWatchlistPressedState().toSet()
+        assertEquals(setOf(android.R.attr.state_enabled, android.R.attr.state_selected, android.R.attr.state_pressed), required)
+    }
+
     @Test fun savedWatchlistRetainsItsPillWithFocusButYieldsToPressAndDisable() {
         for (focused in listOf(false, true)) {
             val states = watchlistPillState(focused)
