@@ -259,6 +259,15 @@ private fun tvGlassOwner(context: Context): Context {
 /** Activity-local refresh on the UI thread. Neither an unattached surface nor its activity is retained. */
 internal object TvGlassSurfaces {
     private val emerald = WeakHashMap<Context, Boolean>()
+    private val presses = WeakHashMap<Context, WeakHashMap<GradientDrawable, TvPressColors>>()
+
+    // Existing rows must also change while previewing a theme, and revert on cancel.
+    fun trackPress(context: Context, drawable: GradientDrawable, selected: Boolean, original: Int) {
+        val owner = tvGlassOwner(context)
+        val colors = TvPressColors(selected, original)
+        presses.getOrPut(owner) { WeakHashMap() }[drawable] = colors
+        drawable.setColor(colors.resolve(defaultEmerald(owner)))
+    }
 
     fun defaultEmerald(context: Context): Boolean {
         val owner = tvGlassOwner(context)
@@ -273,6 +282,7 @@ internal object TvGlassSurfaces {
     private fun refreshDefault(owner: Context) {
         val enabled = defaultEmerald(owner)
         byContext[owner]?.forEach { it.defaultEmerald = enabled }
+        presses[owner]?.forEach { (drawable, colors) -> drawable.setColor(colors.resolve(enabled)) }
     }
 
     private val byContext = WeakHashMap<Context, MutableSet<TvGlassDrawable>>()

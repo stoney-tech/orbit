@@ -9388,8 +9388,12 @@ class MainActivity : Activity() {
             } else configureClickable(this, click)
         }
 
-    private fun tvPressedAction(radius: Int, emphasized: Boolean) =
-        pill(if (emphasized) 0xff294652.toInt() else 0xff23303c.toInt(), radius = radius)
+    private fun tvPressedAction(radius: Int, emphasized: Boolean): GradientDrawable {
+        val original = if (emphasized) 0xff294652.toInt() else 0xff23303c.toInt()
+        return pill(original, radius = radius).also {
+            TvGlassSurfaces.trackPress(this, it, emphasized, original)
+        }
+    }
 
     private fun tvActionFace(radius: Int, emphasized: Boolean) = StateListDrawable().apply {
         addState(intArrayOf(-android.R.attr.state_enabled), pill(0xff172126.toInt(), radius = radius))

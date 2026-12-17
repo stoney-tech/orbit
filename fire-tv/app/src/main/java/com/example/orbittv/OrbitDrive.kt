@@ -196,9 +196,13 @@ internal class DriveUi(
         }
     }
 
-    private fun pressedControl(luminous: Boolean, active: Boolean, fill: Int, radius: Int) =
-        shape(if (luminous) 0xff2b4f58.toInt() else ColorUtils.blendARGB(fill, fg, .13f), fg,
-            if (television) radius else 15)
+    private fun pressedControl(luminous: Boolean, active: Boolean, fill: Int, radius: Int): GradientDrawable {
+        val original = if (luminous) 0xff2b4f58.toInt() else ColorUtils.blendARGB(fill, fg, .13f)
+        return shape(original, fg, if (television) radius else 15).also {
+            if (TvPressColors.music(television, automotive, luminous))
+                TvGlassSurfaces.trackPress(context, it, active, original)
+        }
+    }
 
     private fun shape(color: Int, border: Int, radius: Int, thickness: Int = 1) = GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat()

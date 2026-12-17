@@ -158,7 +158,7 @@ internal class SettingsGlass(
         }
 
     private fun paintTvPress(pressed: GradientDrawable, selected: Boolean) {
-        pressed.setColor(0x5449838b)
+        TvGlassSurfaces.trackPress(context, pressed, selected, 0x5449838b)
     }
 
     private fun pressedSurface(selected: Boolean, outlined: Boolean = false): StateListDrawable {
