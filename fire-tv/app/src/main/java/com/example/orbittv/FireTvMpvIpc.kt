@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CancellationException
 import java.util.concurrent.RejectedExecutionException
@@ -24,13 +25,26 @@ internal class FireTvMpvIpc(private val endpoint: File, private val main: Handle
     @Volatile private var activeSocket: LocalSocket? = null
 
     /** A null result means IPC did not respond. Property-unavailable replies remain distinct. */
-    fun request(commands: List<List<Any>>, canDispatch: () -> Boolean = { true }, done: (List<JSONObject>?) -> Unit) {
+    fun request(commands: List<List<Any>>, canDispatch: () -> Boolean = { true },
+                retryTimeout: Boolean = false, done: (List<JSONObject>?) -> Unit) {
         if (closed) return
         val deadline = SystemClock.elapsedRealtime() + 1_500
         try {
             worker.execute {
                 if (closed || !canDispatch()) return@execute
-                val replies = runCatching { exchange(commands, deadline, canDispatch) }.getOrNull()
+                val replies = runCatching {
+                    retryStartupTimeout(retryTimeout) { retry ->
+                        if (closed || !canDispatch()) throw CancellationException()
+                        val until = if (retry) SystemClock.elapsedRealtime() + 1_500 else deadline
+                        try {
+                            exchange(commands, until, canDispatch)
+                        } catch (error: IOException) {
+                            // Android LocalSocket can report SO_TIMEOUT as a plain IOException.
+                            if (!closed && SystemClock.elapsedRealtime() >= until) throw SocketTimeoutException()
+                            throw error
+                        }
+                    }
+                }.getOrNull()
                 main.post { if (!closed) done(replies) }
             }
         } catch (_: RejectedExecutionException) {
@@ -72,7 +86,8 @@ internal class FireTvMpvIpc(private val endpoint: File, private val main: Handle
 
     private fun applyDeadline(socket: LocalSocket, deadline: Long) {
         val remaining = deadline - SystemClock.elapsedRealtime()
-        if (closed || remaining <= 0) throw IOException("Player control deadline expired")
+        if (closed) throw CancellationException()
+        if (remaining <= 0) throw SocketTimeoutException("Player control deadline expired")
         socket.soTimeout = remaining.toInt()
     }
 

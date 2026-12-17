@@ -1,0 +1,108 @@
+package com.example.orbittv
+
+import java.net.SocketTimeoutException
+import org.junit.Assert.*
+import org.junit.Test
+
+class FireTvStartupTest {
+    private val start = FireTvStartup()
+
+    @Test fun focusCanReturnBeforePreparationWithoutLosingPlay() {
+        start.focusLost(true)
+        start.focusLost(false)
+        assertTrue(start.focusReturned())
+        assertFalse(start.focusReturned())
+    }
+
+    @Test fun userPauseWinsOverLateFocusAndRetry() {
+        start.retryBlockedStart(0)
+        start.focusLost(true)
+        assertFalse(start.retrying)
+        start.userPause()
+        assertFalse(start.focusReturned())
+        start.focusLost(false)
+        assertFalse(start.focusReturned())
+    }
+
+    @Test fun duplicateRequestsDoNotExtendTheStartWindow() {
+        assertTrue(start.retryBlockedStart(100))
+        assertTrue(start.retryBlockedStart(4_099))
+        assertFalse(start.retryBlockedStart(4_100))
+        start.userPause()
+        assertFalse(start.retrying)
+        assertTrue(start.retryBlockedStart(8_000))
+        start.cancelRetry()
+        assertFalse(start.retrying)
+    }
+
+    @Test fun aRestartOrSeekAloneDoesNotConfirmPlayback() {
+        start.retryBlockedStart(0)
+        assertFalse(start.observeClock(100, 100, true))
+        assertFalse(start.observeClock(100, 101, false))
+        assertFalse(start.advanced)
+        assertTrue(start.observeClock(101, 102, true))
+        assertTrue(start.advanced)
+        assertFalse(start.retrying)
+        assertFalse(start.observeClock(102, 103, true))
+    }
+
+    @Test fun watchdogSurvivesPreparationAndEarlyBufferingUntilRealProgress() {
+        assertTrue(start.needsWatchdog(true, true, true))
+        assertTrue(start.needsWatchdog(true, true, false))
+        assertFalse(start.needsWatchdog(false, true, true))
+        assertFalse(start.needsWatchdog(true, false, true))
+        start.observeClock(0, 250, true)
+        assertFalse(start.needsWatchdog(true, true, false))
+        assertTrue(start.needsWatchdog(true, true, true))
+    }
+
+    @Test fun startupTimeoutCanSwitchSourcesEvenAfterPausedRestartButRejectionCannot() {
+        assertTrue(start.allowsFallback(timeout = true, nativeFailure = true, restarted = true))
+        assertFalse(start.allowsFallback(timeout = false, nativeFailure = true, restarted = false))
+        assertTrue(start.allowsFallback(timeout = false, nativeFailure = false, restarted = false))
+        start.observeClock(0, 250, true)
+        assertFalse(start.allowsFallback(timeout = true, nativeFailure = true, restarted = true))
+    }
+
+    @Test fun onlyNewBufferProgressExtendsTheDeadline() {
+        assertTrue(start.cacheAdvanced(5_000))
+        assertFalse(start.cacheAdvanced(5_000))
+        assertFalse(start.cacheAdvanced(0))
+        assertFalse(start.cacheAdvanced(5_999))
+        assertTrue(start.cacheAdvanced(6_000))
+    }
+
+    @Test fun metadataAndInitialSeekHaveSeparateSingleRetries() {
+        assertTrue(start.retryMetadata())
+        assertFalse(start.retryMetadata())
+        assertTrue(start.retryInitialSeek())
+        assertFalse(start.retryInitialSeek())
+    }
+
+    @Test fun ipcTimeoutGetsOneFreshAttempt() {
+        val attempts = mutableListOf<Boolean>()
+        val reply = retryStartupTimeout(true) { retry ->
+            attempts.add(retry)
+            if (!retry) throw SocketTimeoutException()
+            "success"
+        }
+        assertEquals("success", reply)
+        assertEquals(listOf(false, true), attempts)
+    }
+
+    @Test fun persistentTimeoutIsBoundedAndNormalControlsAreNotRetried() {
+        for (startup in listOf(true, false)) {
+            var attempts = 0
+            assertThrows(SocketTimeoutException::class.java) {
+                retryStartupTimeout(startup) { attempts++; throw SocketTimeoutException() }
+            }
+            assertEquals(if (startup) 2 else 1, attempts)
+        }
+    }
+
+    @Test fun explicitRejectionIsFinal() {
+        var attempts = 0
+        assertEquals("rejected", retryStartupTimeout(true) { attempts++; "rejected" })
+        assertEquals(1, attempts)
+    }
+}
