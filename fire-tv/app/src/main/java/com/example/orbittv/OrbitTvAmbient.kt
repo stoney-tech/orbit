@@ -79,35 +79,17 @@ internal class TvAmbientRenderer(
     private val destination = RectF()
     private val hsv = FloatArray(3)
     private val colloidMatrix = FloatArray(20).apply { this[18] = 1f }
-    // TvColorSettings.withPhase rounds to whole degrees. Keep at most one hue
-    // wheel for the active surface. Thumbnails only ever need their own palette.
-    private class Palette(
-        val primary: Int, val secondary: Int?, val follows: Boolean,
-        val start: Int, val middle: Int, val end: Int, val gradient: LinearGradient,
-        val key: Int, val reflection: Int, val first: PorterDuffColorFilter,
-        val second: PorterDuffColorFilter, val stars: Int, var lens: ColorMatrixColorFilter?,
-    ) {
-        fun matches(color: Int, other: Int?, accent: Boolean) =
-            primary == color && secondary == other && follows == accent
-    }
-
-    private val limit = if (thumbnail) 1 else 360
-    private val palettes = ArrayList<Palette>()
-    private var nextSlot = 0
-    private var current: Palette? = null
+    private var baseGradient: Shader? = null
     private var gradientWidth = 0f
     private var gradientHeight = 0f
     private var baseColor = 0
-    private val gradientStops = floatArrayOf(0f, .57f, 1f)
-
-    // Indexed traversal avoids iterator allocation when the accent changes.
-    private inline fun cached(matches: (Palette) -> Boolean): Palette? {
-        for (i in palettes.indices) {
-            val entry = palettes[i]
-            if (matches(entry)) return entry
-        }
-        return null
-    }
+    private var primaryColor = 0
+    private var firstLight: PorterDuffColorFilter? = null
+    private var secondLight: PorterDuffColorFilter? = null
+    private var colloidLight: ColorMatrixColorFilter? = null
+    private var keyTone = 0
+    private var returnTone = 0
+    private var starTone = 0
 
     fun draw(
         canvas: Canvas,
@@ -127,22 +109,12 @@ internal class TvAmbientRenderer(
             return
         }
         releaseVividArtwork()
-        if (base != baseColor || width != gradientWidth || height != gradientHeight) {
-            palettes.clear()
-            nextSlot = 0
-            current = null
-            gradientWidth = width
-            gradientHeight = height
-            baseColor = base
+        if (base != baseColor || primary != primaryColor || width != gradientWidth || height != gradientHeight ||
+            secondary != lastSecondary || followsAccent != followedAccent) {
+            updatePalette(width, height, base, primary, secondary, followsAccent)
         }
-        val palette = current?.takeIf { it.matches(primary, secondary, followsAccent) }
-            ?: cached { it.matches(primary, secondary, followsAccent) }
-            ?: preparePalette(width, height, base, primary, secondary, followsAccent)
-        current = palette
-        val firstLight = palette.first
-        val secondLight = palette.second
         paint.alpha = 255
-        paint.shader = palette.gradient
+        paint.shader = baseGradient
         canvas.drawRect(0f, 0f, width, height, paint)
         paint.shader = null
         val strength = intensity.coerceIn(0f, 1.5f)
@@ -160,8 +132,7 @@ internal class TvAmbientRenderer(
                     w * .97f, h * .65f, -42f + curl * 4f, secondLight, 232f * strength)
                 light(canvas, aurora, w * (.52f + curl * .041f), h * (.91f + drift * .056f),
                     w * 1.22f, h * .51f, -26f, firstLight, 184f * strength)
-                val lensPalette = palette.lens ?: buildColloidLight(palette.key, palette.reflection)
-                    .also { palette.lens = it }
+                val lensPalette = colloidLight ?: buildColloidLight().also { colloidLight = it }
                 light(canvas, colloid, w * (.91f + .017f * curl), h * (.76f + .026f * drift),
                     w * .30f, h * .32f, -24f, lensPalette, 171f * strength)
                 light(canvas, colloid, w * (.08f - .024f * drift), h * (.70f + .023f * curl),
@@ -189,7 +160,7 @@ internal class TvAmbientRenderer(
             TvAmbientStyle.STARFIELD -> {
                 light(canvas, cloud, w * .62f, h * .34f, w * 1.26f, h * 1.09f, -24f,
                     secondLight, 51f * strength)
-                paint.color = palette.stars
+                paint.color = starTone
                 for (star in stars) {
                     val x = (star.x + .02 * star.depth * sin(time * .21 + star.depth)).toFloat()
                     val y = (star.y + .020 * star.depth * cos(time * .19 + star.depth)).toFloat()
@@ -213,31 +184,33 @@ internal class TvAmbientRenderer(
         if (vivid.isInitialized()) vivid.value.releaseArtwork()
     }
 
-    private fun preparePalette(width: Float, height: Float, base: Int, primary: Int, secondary: Int?,
-                               followsAccent: Boolean): Palette {
+    private var lastSecondary: Int? = null
+    private var followedAccent = false
+
+    private fun updatePalette(width: Float, height: Float, base: Int, primary: Int, secondary: Int?, followsAccent: Boolean) {
+        gradientWidth = width
+        gradientHeight = height
+        baseColor = base
+        primaryColor = primary
+        lastSecondary = secondary
+        followedAccent = followsAccent
         val secondaryColor = secondary ?: if (followsAccent) blendARGB(primary, 0xff9149ee.toInt(), .82f)
             else blendARGB(primary, Color.WHITE, .27f)
         val ground = tvAmbientBase(base, primary.takeUnless { followsAccent }, secondary)
-        val start = blendARGB(ground, primary, .033f)
-        val middle = blendARGB(ground, Color.BLACK, .16f)
-        val end = blendARGB(ground, secondaryColor, .029f)
-        // Compare the exact rounded outputs of each operation independently.
-        // Matching gradient stops alone do not imply matching light colors.
-        val gradient = cached { it.start == start && it.middle == middle && it.end == end }?.gradient
-            ?: LinearGradient(0f, 0f, width, height, intArrayOf(start, middle, end), gradientStops, Shader.TileMode.CLAMP)
+        baseGradient = LinearGradient(0f, 0f, width, height,
+            intArrayOf(blendARGB(ground, primary, .033f), blendARGB(ground, Color.BLACK, .16f),
+                blendARGB(ground, secondaryColor, .029f)),
+            floatArrayOf(0f, .57f, 1f), Shader.TileMode.CLAMP)
         val key = lightTone(primary, followsAccent)
         val reflection = lightTone(secondaryColor, followsAccent)
-        val first = cached { it.key == key }?.first ?: PorterDuffColorFilter(key, PorterDuff.Mode.SRC_IN)
-        val second = cached { it.reflection == reflection }?.second
-            ?: PorterDuffColorFilter(reflection, PorterDuff.Mode.SRC_IN)
-        val lens = cached { it.key == key && it.reflection == reflection && it.lens != null }?.lens
-        val palette = Palette(primary, secondary, followsAccent, start, middle, end, gradient, key, reflection,
-            first, second, boundedLight(blendARGB(primary, Color.WHITE, .66f)), lens)
-        if (palettes.size < limit) palettes.add(palette) else {
-            palettes[nextSlot] = palette
-            nextSlot = (nextSlot + 1) % limit
+        firstLight = PorterDuffColorFilter(key, PorterDuff.Mode.SRC_IN)
+        secondLight = PorterDuffColorFilter(reflection, PorterDuff.Mode.SRC_IN)
+        if (keyTone != key || returnTone != reflection) {
+            keyTone = key
+            returnTone = reflection
+            colloidLight = null
         }
-        return palette
+        starTone = boundedLight(blendARGB(primary, Color.WHITE, .66f))
     }
 
     private fun lightTone(color: Int, followsAccent: Boolean): Int {
@@ -253,7 +226,7 @@ internal class TvAmbientRenderer(
         return blendARGB(color, Color.BLACK, 1f - (138f / peak).coerceAtMost(1f))
     }
 
-    private fun buildColloidLight(keyTone: Int, returnTone: Int): ColorMatrixColorFilter {
+    private fun buildColloidLight(): ColorMatrixColorFilter {
         // The mask's red and green channels hold key and reflected light. Its alpha carries
         // the silhouette, so each colloid shades and lights the background in one draw.
         colloidMatrix[0] = Color.red(keyTone) / 255f

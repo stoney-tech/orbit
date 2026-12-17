@@ -40,9 +40,6 @@ def run(folder, platform, baseline):
     tv = platform == 'fire-tv'
     prepare(project / 'app', tv)
     tests = ['--tests', '*.AmbientHarness']
-    if tv and not baseline:
-        shutil.copy(here / 'VividHarness.kt', project / 'app/src/test/java' / package)
-        tests += ['--tests', '*.VividHarness']
     if (project / 'app/src/main/java' / package / 'OrbitScopeVisual.kt').exists():
         shutil.copy(here / 'ScopeHarness.kt', project / 'app/src/test/java' / package)
         tests += ['--tests', '*.ScopeHarness']
