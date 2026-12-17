@@ -24,17 +24,43 @@ internal data class MediaEntry(
 
     fun video() = Movie(title = title, videoUrl = uri)
 
+    // A missing identity is a valid result. Each data-class copy starts unparsed.
+    private object UNPARSED
+    @Transient @Volatile private var cachedIdentity: Any? = UNPARSED
+
     fun playbackIdentity(): VideoIdentity? {
-        if (videoIdentity != null) return videoIdentity
-        val parsed = listOf(originalName, title).firstNotNullOfOrNull { value ->
-            fileIdentity(value)
-        } ?: return null
+        videoIdentity?.let { return it }
+        val cached = cachedIdentity
+        if (cached !== UNPARSED) return cached as VideoIdentity?
+        return synchronized(this) {
+            if (cachedIdentity === UNPARSED) cachedIdentity = parsePlaybackIdentity()
+            cachedIdentity as VideoIdentity?
+        }
+    }
+
+    private fun parsePlaybackIdentity(): VideoIdentity? {
+        val parsed = fileIdentity(originalName) ?: fileIdentity(title) ?: return null
         val imdb = parsed.imdb ?: seriesKey?.substringBefore(':')?.takeIf(imdbPattern::matches)
         return VideoIdentity(parsed.title, parsed.year, parsed.season, parsed.episode, imdb)
     }
 }
 
 internal data class MusicPlaylist(val id: String, val name: String, val tracks: List<String>)
+
+internal enum class ContinuationLookup { HIT, REPLACE, BYPASS }
+
+internal fun continuationLookup(
+    previousLibrary: List<MediaEntry>,
+    previousRequested: List<MediaEntry>,
+    stored: List<MediaEntry>,
+    requested: List<MediaEntry>,
+) = when {
+    previousLibrary !== stored -> ContinuationLookup.REPLACE
+    previousRequested == requested -> ContinuationLookup.HIT
+    // A point lookup needs its own grouping, but should leave the rail cached.
+    requested.size <= 1 && previousRequested.size > 1 -> ContinuationLookup.BYPASS
+    else -> ContinuationLookup.REPLACE
+}
 
 internal class OrbitLibrary(private val context: Context) {
     val preferences = context.getSharedPreferences("orbit_settings", Context.MODE_PRIVATE)
@@ -184,14 +210,17 @@ internal class OrbitLibrary(private val context: Context) {
     private fun continuationGroups(requested: List<MediaEntry>): Map<String, ContinuationGroup> {
         val stored = entries()
         val previous = continuationCache
-        if (previous?.library === stored && previous.requested === requested) return previous.groups
+        val lookup = previous?.let {
+            continuationLookup(it.library, it.requested, stored, requested)
+        }
+        if (previous != null && lookup == ContinuationLookup.HIT) return previous.groups
         val items = (stored.filterNot(MediaEntry::music) + requested).associateBy(MediaEntry::id).values.toList()
         val keys = continueWatchingKeys(items)
         val groups = items.groupBy { keys.getValue(it.id) }.flatMap { (key, members) ->
             val group = ContinuationGroup(key, members)
             members.map { it.id to group }
         }.toMap()
-        continuationCache = ContinuationCache(stored, requested, groups)
+        if (lookup != ContinuationLookup.BYPASS) continuationCache = ContinuationCache(stored, requested, groups)
         return groups
     }
 
