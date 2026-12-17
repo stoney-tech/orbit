@@ -2,6 +2,9 @@ package com.example.orbittv
 
 import java.net.SocketTimeoutException
 
+internal fun sourceSwitchPaused(failed: Boolean, wanted: Boolean, running: Boolean) =
+    if (BuildConfig.FIRE_TV && failed) !wanted else !running
+
 /** Main-thread decisions for a single Fire TV player. A restart event can arrive while paused. */
 internal class FireTvStartup {
     private var unpauseIssued = false

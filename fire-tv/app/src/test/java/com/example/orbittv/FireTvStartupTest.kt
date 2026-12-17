@@ -7,6 +7,18 @@ import org.junit.Test
 class FireTvStartupTest {
     private val start = FireTvStartup()
 
+    @Test fun failedSourcePreservesPlayIntentOnlyOnFireTv() {
+        assertEquals(!BuildConfig.FIRE_TV, sourceSwitchPaused(failed = true, wanted = true, running = false))
+        assertTrue(sourceSwitchPaused(failed = true, wanted = false, running = false))
+    }
+
+    @Test fun ordinarySourceSwitchUsesRunningStateRegardlessOfIntent() {
+        for (wanted in listOf(false, true)) {
+            assertTrue(sourceSwitchPaused(failed = false, wanted = wanted, running = false))
+            assertFalse(sourceSwitchPaused(failed = false, wanted = wanted, running = true))
+        }
+    }
+
     @Test fun focusCanReturnBeforePreparationWithoutLosingPlay() {
         start.focusLost(true)
         start.focusLost(false)

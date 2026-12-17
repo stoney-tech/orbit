@@ -966,7 +966,8 @@ class PlaybackActivity : FragmentActivity() {
                         val handoff = video?.takeIf { preservePlaybackSettings }?.let {
                             val sameFile = movie.sourceKey == playerMedia.currentSource
                             VideoHandoff(if (sameFile) it.playbackPosition else 0L, it.playbackDuration,
-                                !it.playbackRunning, it.speed)
+                                sourceSwitchPaused(it.playbackError != null, it.playbackWanted, it.playbackRunning),
+                                it.speed)
                         }
                         replaceVideo(movie.copy(handoff = handoff ?: movie.handoff))
                     }

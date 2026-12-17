@@ -103,6 +103,7 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         private set
     internal val markerChaptersReady get() = !BuildConfig.FIRE_TV || fireTvChaptersReady
     internal val markerSeekInProgress get() = seeking
+    internal val playbackWanted get() = wantsPlayback
     internal val videoAudioRequested get() =
         wantsPlayback && (!paused || !playbackPrepared || pausedSurfaceRestore != null ||
             (BuildConfig.FIRE_TV && (startup.retrying || waitingForInitialSeek))) && playbackError == null
