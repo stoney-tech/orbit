@@ -817,6 +817,12 @@ function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,bo
             } catch (failure) {
               reason=failure instanceof SourceSearchError?failure.reason:'source';
             }
+            // The configured search can outlive the job or be cancelled by worker shutdown.
+            if (lifetime.signal.aborted) return;
+            if (deadline.aborted) {
+              reason='limits';
+              candidates=[];
+            }
           }
         }
         await transport.control({action:'fail',id:job.id,reason,...(candidates.length?{candidates}:{})},lifetime.signal).catch(()=>{});

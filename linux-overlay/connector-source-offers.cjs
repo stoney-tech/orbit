@@ -43,7 +43,7 @@ def offers():
                 os.environ.get('NORBITS_TORZNAB_URL') or settings.get('url', ''))
     key = os.environ.get('NORBITS_TORZNAB_KEY', settings.get('api_key', ''))
     if not endpoint:
-        return []
+        return {'error': 'source-configuration'}
     address = urlsplit(endpoint)
     if not address.hostname or address.username or address.password:
         return {'error': 'source-configuration'}
