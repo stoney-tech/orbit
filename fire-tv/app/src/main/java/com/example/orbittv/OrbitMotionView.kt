@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.Trace
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -333,12 +334,22 @@ internal class OrbitMotionView(context: Context) : View(context) {
         if (!visualizerFullscreen) {
             if (tvStyle != null) {
                 val ambient = tvAmbient ?: TvAmbientRenderer(context, onReady = { invalidate() }).also { tvAmbient = it }
-                ambient.draw(canvas, width.toFloat(), height.toFloat(), tvStyle, tvBackgroundBase,
-                    tvBackgroundPrimary ?: color, tvBackgroundSecondary, tvBackgroundPrimary == null, intensity, backgroundPhase)
+                Trace.beginSection("Orbit:Backdrop")
+                try {
+                    ambient.draw(canvas, width.toFloat(), height.toFloat(), tvStyle, tvBackgroundBase,
+                        tvBackgroundPrimary ?: color, tvBackgroundSecondary, tvBackgroundPrimary == null, intensity, backgroundPhase)
+                } finally {
+                    Trace.endSection()
+                }
             } else if (backgroundEnabled) drawAmbient(canvas, color, if (ambientMotion) backgroundPhase else 0.0)
         }
         val visibleOrb = !visualizerFullscreen && drawInSlot(canvas, orbSlot) { width, height ->
-            orb.draw(canvas, width, height, color, seconds)
+            Trace.beginSection("Orbit:Orb")
+            try {
+                orb.draw(canvas, width, height, color, seconds)
+            } finally {
+                Trace.endSection()
+            }
         }
         val slot = visualizerSlot
         val mode = effectiveVisualizer
@@ -366,14 +377,19 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 // Once paused or silent for a while the scene is frozen and only polled for audio returning.
                 val elapsed = if (idle) 0f
                     else if (motion) wallDelta.coerceAtMost(.1f) else if (running) .067f else 0f
-                if (mode == MusicVisual.SCOPE) {
-                    // TV and phone share the approved particle-free Oscilloscope; inline draws over the now-playing page.
-                    val options = if (television && inlineTvScope) inlineTvScopeOptions else visualizerOptions
-                    // postInvalidateDelayed runs on the next vsync after the requested delay.
-                    val target = if (!television) 1f / 60f else if (inlineTvScope) .042f else .033f
-                    scopeVisual.draw(canvas, width, height, color, signal, elapsed, options,
-                        motion && scopeLive, television && inlineTvScope, target)
-                } else visualRenderer().draw(canvas, width, height, color, mode, signal, elapsed, visualizerOptions, motion, idle = idle)
+                Trace.beginSection("Orbit:Scope")
+                try {
+                    if (mode == MusicVisual.SCOPE) {
+                        // TV and phone share the approved particle-free Oscilloscope; inline draws over the now-playing page.
+                        val options = if (television && inlineTvScope) inlineTvScopeOptions else visualizerOptions
+                        // postInvalidateDelayed runs on the next vsync after the requested delay.
+                        val target = if (!television) 1f / 60f else if (inlineTvScope) .042f else .033f
+                        scopeVisual.draw(canvas, width, height, color, signal, elapsed, options,
+                            motion && scopeLive, television && inlineTvScope, target)
+                    } else visualRenderer().draw(canvas, width, height, color, mode, signal, elapsed, visualizerOptions, motion, idle = idle)
+                } finally {
+                    Trace.endSection()
+                }
             }
         }
         val active = canAnimate && visibleVisualizer &&
