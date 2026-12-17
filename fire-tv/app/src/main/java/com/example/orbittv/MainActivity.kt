@@ -8820,7 +8820,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshDownloadProgress() {
-        val items = downloads.all()
+        val items = if (television) downloads.all().filter { it.status == "complete" } else downloads.all()
         if (downloadStates != items.associate { it.key to it.status }) {
             val position = pageScroll?.scrollY ?: 0
             render()
