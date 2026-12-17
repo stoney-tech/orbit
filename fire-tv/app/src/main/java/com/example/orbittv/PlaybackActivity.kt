@@ -969,15 +969,26 @@ class PlaybackActivity : FragmentActivity() {
                     val recovery = FireTvFailureRecovery.recoveryMessage(fallbackError, sourceSwitch, it)
                     if (it is ChooseFile) {
                         val choice = it
+                        val cancelRecovery = FireTvFailureRecovery.chooseFileCancelRecovery(
+                            fallbackError, sourceSwitch, fragment?.playbackError)
+                        var pickerHandled = false
+                        fun cancelPicker() {
+                            if (!BuildConfig.FIRE_TV || pickerHandled || cancelRecovery == null) return
+                            pickerHandled = true
+                            showPlaybackFailure(cancelRecovery)
+                        }
                         AlertDialog.Builder(this).setTitle("Choose a file")
                             .setItems(choice.files.map { file -> file.entry.originalName.ifBlank { file.entry.title } }.toTypedArray()) { _, index ->
+                                pickerHandled = true
                                 val retry = sourceSwitch?.takeIf { it.recovering }
                                 openResolved("Opening source…", sourceSwitch = retry) { request ->
                                     val file = PlaybackLookup(applicationContext, request).open(choice.target, choice.files[index])
                                     retry?.resolved(file) ?: Movie(title = choice.target.title, videoUrl = file.uri, resumeSource = file.entry.uri,
                                         identity = choice.target, releaseName = file.entry.originalName)
                                 }
-                            }.setNegativeButton("Cancel", null).showOrbitDialog()
+                            }.setNegativeButton("Cancel") { _, _ -> cancelPicker() }
+                            .setOnCancelListener { cancelPicker() }
+                            .showOrbitDialog()
                     } else if (recovery != null) showPlaybackFailure(recovery)
                     else if (!automatic) AlertDialog.Builder(this)
                         .setMessage((it as? ProviderFailure)?.message ?: "Orbit could not open this source.")
