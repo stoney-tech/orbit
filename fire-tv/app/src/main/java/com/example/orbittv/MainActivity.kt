@@ -8754,7 +8754,7 @@ class MainActivity : Activity() {
                 glass.option(this, label, location) { chooseDownloadFolder(key, label, it) }
             }
         }
-        val items = downloads.all().filter { !television || it.status == "complete" }
+        val items = downloadsShown(television, downloads.all())
         val labels = mutableMapOf<String, TextView>()
         downloadLabels = labels
         downloadStates = items.associate { it.key to it.status }
@@ -8820,7 +8820,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshDownloadProgress() {
-        val items = downloads.all()
+        val items = downloadsShown(television, downloads.all())
         if (downloadStates != items.associate { it.key to it.status }) {
             val position = pageScroll?.scrollY ?: 0
             render()
@@ -9475,3 +9475,6 @@ class MainActivity : Activity() {
 internal fun torBoxSaveMessage(files: List<TorBoxFile>) =
     if (files.isEmpty()) "Added to TorBox. Refresh TorBox files once it is ready."
     else "Available in your TorBox library."
+
+internal fun downloadsShown(television: Boolean, items: List<OrbitDownload>) =
+    items.filter { !television || it.status == "complete" }
