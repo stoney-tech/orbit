@@ -20,18 +20,19 @@ class VividArtworkLoaderTest {
     private val a = TvVividScene.VELVET_NEBULA
     private val b = TvVividScene.AURORA_SILK
     private val missing = TvVividScene.RAINLIGHT
-    private val loader = VividArtworkLoader(worker, ui::addLast) { scene ->
+    private var releases = 0
+    private val loader = VividArtworkLoader(worker, ui::addLast, { releases++ }) { scene ->
         reads.add(scene)
         scene.takeUnless { it == missing }
     }
     private var callbacks = 0
-    private fun request(scene: TvVividScene) = loader.request(scene) { callbacks++ }
+    private fun request(scene: TvVividScene) = loader.requestResult(scene) { if (it != null) callbacks++ }
     private fun decode() = worker.queue.remove().run()
     private fun deliver() = ui.removeFirst().run()
 
     @Test fun rejectedSceneRetriesOnNextDraw() {
         worker.execute {}
-        loader.request(a) { fail("rejected callback") }
+        loader.requestResult(a) { fail("rejected callback") }
         assertTrue(reads.isEmpty())
         decode() // free the queue
         request(a)
@@ -42,9 +43,27 @@ class VividArtworkLoaderTest {
         assertEquals(1, callbacks)
     }
 
+    @Test fun rejectionOfCoalescedLoadReleasesOwnerAndAllowsRetry() {
+        request(a)
+        request(b)
+        decode()
+        worker.execute {}
+        deliver()
+        assertEquals(1, releases)
+        assertNull(loader.desired)
+        assertNull(loader.image)
+        assertEquals(0, callbacks)
+        decode()
+        request(b)
+        decode()
+        deliver()
+        assertEquals(b, loader.image)
+        assertEquals(1, callbacks)
+    }
+
     @Test fun latestSceneWinsAndIntermediateRequestIsSkipped() {
-        loader.request(a) { fail("stale callback") }
-        loader.request(missing) { fail("intermediate callback") }
+        loader.requestResult(a) { fail("stale callback") }
+        loader.requestResult(missing) { fail("intermediate callback") }
         request(b)
         decode()
         deliver()
@@ -72,9 +91,11 @@ class VividArtworkLoaderTest {
     }
 
     @Test fun missingArtworkDoesNotRetryEveryDraw() {
-        request(missing)
+        var completed = false
+        loader.requestResult(missing) { assertNull(it); completed = true }
         decode()
         deliver()
+        assertTrue(completed)
         repeat(120) { request(missing) }
         assertNull(loader.image)
         assertEquals(0, callbacks)
@@ -100,7 +121,7 @@ class VividArtworkLoaderTest {
     }
 
     @Test fun lateResultCannotReplaceOrCancelReloadAfterRelease() {
-        loader.request(a) { fail("released callback") }
+        loader.requestResult(a) { fail("released callback") }
         decode()
         loader.release()
         request(a)
