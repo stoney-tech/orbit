@@ -156,12 +156,12 @@ internal class OrbitMotionView(context: Context) : View(context) {
         visualizerError?.let { (it.parent as? FrameLayout)?.removeView(it) }
         xboxSurface = null
         visualizerError = null
-        if (slot != null && mode == MusicVisual.XBOX) {
+        if (slot != null && !mode.usesCanvas) {
             val surface = WebsiteXboxSurface(context, compactGraphics) { failed ->
                 if (xboxSurface === failed) {
                     slot.removeView(failed)
                     xboxSurface = null
-                    showGraphicsError(slot, MusicVisual.XBOX)
+                    showGraphicsError(slot, effectiveVisualizer)
                 }
             }
             xboxSurface = surface
@@ -273,7 +273,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
     private val gate = VisualizerIdle()
     private val pollAudio = object : Runnable {
         override fun run() {
-            if (!running || !screenOn || !visibleToUser || !visualActive || !gate.idle || activeMode == MusicVisual.XBOX ||
+            if (!running || !screenOn || !visibleToUser || !visualActive || !gate.idle || activeMode?.usesCanvas != true ||
                 windowVisibility != VISIBLE || !isShown) return
             if (visualizerSlot?.getGlobalVisibleRect(visible) != true) {
                 invalidate()
@@ -286,7 +286,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
     }
 
     private fun scheduleIdle(mode: MusicVisual) {
-        if (mode == MusicVisual.XBOX) postInvalidateDelayed(idleXboxFrameMs)
+        if (!mode.usesCanvas) postInvalidateDelayed(idleXboxFrameMs)
         else if (handler?.hasCallbacks(pollAudio) != true) postDelayed(pollAudio, idlePollMs)
     }
 
@@ -345,7 +345,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
         val usingTvScope = television && mode == MusicVisual.SCOPE
         var scopeLive = false
         val visibleVisualizer = when (mode) {
-            MusicVisual.XBOX -> {
+            MusicVisual.XBOX, MusicVisual.TUBES -> {
                 val surface = xboxSurface
                 val showing = surface != null && slot?.isShown == true && slot.getGlobalVisibleRect(visible)
                 if (showing && canAnimate) {
@@ -377,7 +377,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
             }
         }
         val active = canAnimate && visibleVisualizer &&
-            (mode != MusicVisual.XBOX || motion)
+            (mode.usesCanvas || motion)
         if (active != visualActive || (active && activeMode != mode)) {
             visualActive = active
             activeMode = mode
@@ -395,8 +395,8 @@ internal class OrbitMotionView(context: Context) : View(context) {
         if (active) {
             // Scope shares this draw with the TV background. Keep the live music page
             // from driving that whole surface at display refresh rate.
-            if (idle && (motion || mode != MusicVisual.XBOX)) {
-                // Paused or silent: Xbox keeps its slow ambient drift at about 30 fps, 2D scenes just poll for audio.
+            if (idle && (motion || mode.usesCanvas)) {
+                // Paused or silent: Xbox and Tubes keep their slow ambient drift at about 30 fps, 2D scenes just poll for audio.
                 scheduleIdle(mode)
             } else if (usingTvScope) {
                 postInvalidateDelayed(when {
@@ -406,7 +406,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 })
             } else if (motion) {
                 postInvalidateOnAnimation()
-            } else if (mode != MusicVisual.XBOX) {
+            } else if (mode.usesCanvas) {
                 postInvalidateDelayed(80)
             }
         } else if (motion && visibleOrb && (compactGraphics || lowDecoration)) {
