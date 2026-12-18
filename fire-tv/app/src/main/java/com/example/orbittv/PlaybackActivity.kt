@@ -925,25 +925,22 @@ class PlaybackActivity : FragmentActivity() {
 
     internal fun switchSource(source: PlayerSource) {
         val current = media ?: return
-        openResolved("Opening source…", preservePlaybackSettings = true) { scope ->
+        val switch = FireTvFailureRecovery.SourceSwitch(current, playerMedia.currentSource,
+            source.entry.uri, fragment?.playbackError != null)
+        openResolved("Opening source…", sourceSwitch = switch) { scope ->
             val opened = if (source.cachedReference) {
                 val identity = playerMedia.identity ?: throw ProviderFailure("This cached reference needs a verified title.")
                 PlaybackLookup(applicationContext, scope).openCachedMagnet(identity, source.entry.uri)
             } else OpenedVideo(source.entry, playerMedia.resolve(source.entry, scope))
-            val previous = playerMedia.currentSource
-            val alternatives = listOf(PlaybackSourceOption(previous, current.releaseName.orEmpty(),
-                resolutionTag(current.releaseName.orEmpty()))) + current.sourceOptions.filter { it.locator != source.entry.uri }
-            current.copy(videoUrl = opened.uri, sourceKey = opened.entry.uri, releaseName = opened.entry.originalName,
-                sourceOptions = alternatives.distinctBy { it.locator }.take(20), resumeSource = current.resumeSource ?: previous,
-                startupFallbackTried = true)
+            switch.resolved(opened)
         }
     }
 
     private fun openResolved(
         message: String,
         automatic: Boolean = false,
-        preservePlaybackSettings: Boolean = false,
-        failureAction: (() -> Unit)? = null,
+        sourceSwitch: FireTvFailureRecovery.SourceSwitch? = null,
+        fallbackError: String? = null,
         resolve: (RequestScope) -> Movie?,
     ) {
         val scope = RequestScope()
@@ -962,27 +959,26 @@ class PlaybackActivity : FragmentActivity() {
                 episodeRequest = null
                 result.onSuccess { movie ->
                     if (movie != null) {
-                        val video = fragment
-                        val handoff = video?.takeIf { preservePlaybackSettings }?.let {
-                            val sameFile = movie.sourceKey == playerMedia.currentSource
-                            VideoHandoff(if (sameFile) it.playbackPosition else 0L, it.playbackDuration,
-                                sourceSwitchPaused(it.playbackError != null, it.playbackWanted, it.playbackRunning),
-                                it.speed)
+                        val handoff = fragment?.let {
+                            sourceSwitch?.handoff(movie, it.playbackPosition, it.playbackDuration, it.speed,
+                                it.playbackError != null, it.playbackWanted, it.playbackRunning)
                         }
                         replaceVideo(movie.copy(handoff = handoff ?: movie.handoff))
                     }
                 }.onFailure {
+                    val recovery = FireTvFailureRecovery.recoveryMessage(fallbackError, sourceSwitch, it)
                     if (it is ChooseFile) {
                         val choice = it
                         AlertDialog.Builder(this).setTitle("Choose a file")
                             .setItems(choice.files.map { file -> file.entry.originalName.ifBlank { file.entry.title } }.toTypedArray()) { _, index ->
-                                openResolved("Opening source…") { request ->
+                                val retry = sourceSwitch?.takeIf { it.recovering }
+                                openResolved("Opening source…", sourceSwitch = retry) { request ->
                                     val file = PlaybackLookup(applicationContext, request).open(choice.target, choice.files[index])
-                                    Movie(title = choice.target.title, videoUrl = file.uri, resumeSource = file.entry.uri,
+                                    retry?.resolved(file) ?: Movie(title = choice.target.title, videoUrl = file.uri, resumeSource = file.entry.uri,
                                         identity = choice.target, releaseName = file.entry.originalName)
                                 }
                             }.setNegativeButton("Cancel", null).showOrbitDialog()
-                    } else if (failureAction != null) failureAction()
+                    } else if (recovery != null) showPlaybackFailure(recovery)
                     else if (!automatic) AlertDialog.Builder(this)
                         .setMessage((it as? ProviderFailure)?.message ?: "Orbit could not open this source.")
                         .setPositiveButton("Close", null).showOrbitDialog()
@@ -1185,20 +1181,14 @@ class PlaybackActivity : FragmentActivity() {
         revealControls()
         val current = media
         val target = playerMedia.identity
-        if (player.allowsSourceFallback &&
-            (!player.playbackStarted || (BuildConfig.FIRE_TV && player.timedOutBeforeUnpause)) &&
-            current != null && target != null && !current.startupFallbackTried) {
-            // A ready alternative was already verified by source selection. Never add a new reference here.
-            val alternative = playerMedia.savedSourceOptions(target).firstOrNull {
-                !it.cachedReference && it.entry.uri != playerMedia.currentSource
+        if (current != null && target != null) {
+            val fallback = FireTvFailureRecovery.fallback(current, playerMedia.currentSource,
+                player.allowsSourceFallback, player.playbackStarted, player.timedOutBeforeUnpause, player.speed) {
+                playerMedia.savedSourceOptions(target)
             }
-            if (alternative != null) {
-                val handoff = VideoHandoff(0L, 0L, current.handoff?.paused == true, player.speed)
-                openResolved("Opening another verified source…", failureAction = { showPlaybackFailure(error) }) { scope ->
-                    val resolved = playerMedia.resolve(alternative.entry, scope)
-                    current.copy(videoUrl = resolved, sourceKey = alternative.entry.uri,
-                        resumeSource = alternative.entry.uri, releaseName = alternative.entry.originalName,
-                        handoff = handoff, startupFallbackTried = true)
+            if (fallback != null) {
+                openResolved("Opening another verified source…", fallbackError = error) { scope ->
+                    fallback.movie.copy(videoUrl = playerMedia.resolve(fallback.entry, scope))
                 }
                 return
             }
@@ -1216,10 +1206,9 @@ class PlaybackActivity : FragmentActivity() {
 
     private fun retryVideo() {
         val current = media ?: return
-        val movie = current.copy(handoff = fragment?.takeIf {
-            it.playbackPrepared && (BuildConfig.FIRE_TV || !it.markerSeekInProgress)
-        }?.let {
-            VideoHandoff(it.playbackPosition, it.playbackDuration, paused = false, it.speed)
+        val movie = current.copy(handoff = fragment?.let {
+            FireTvFailureRecovery.retryHandoff(current, it.playbackPrepared, it.markerSeekInProgress,
+                it.playbackPosition, it.playbackDuration, it.speed)
         } ?: current.handoff)
         val ref = TorBoxRef.parse(playerMedia.currentSource)
         if (ref == null) {
