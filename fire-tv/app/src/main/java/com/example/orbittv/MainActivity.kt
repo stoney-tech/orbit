@@ -274,6 +274,8 @@ class MainActivity : Activity() {
     private var torGroup = TorBoxGroup.TORRENTS
     private var torPage = 0
     private var torLibrary: TorBoxPage? = null
+    private var torPacks = emptyList<TorBoxPack>()
+    private var torPosters: TorBoxPosters? = null
     private var torLibraryError = ""
     private var catalogueSearchResult: CatalogueTitleSearchResult? = null
     private val recentCatalogue = LinkedHashMap<String, CatalogueItem>()
@@ -936,6 +938,7 @@ class MainActivity : Activity() {
         if (television) tvMusic.close()
         audio?.forget(audioChanged)
         unbindService(audioConnection)
+        torPosters?.cancel()
         mediaArtwork.close()
         importer.shutdown()
         musicRequest?.cancel()
@@ -1102,6 +1105,7 @@ class MainActivity : Activity() {
 
     private fun show(destination: String) {
         val next = normalizeDestination(mode, destination)
+        if (page == "torbox" && next != page) cancelTorPosters()
         if (television && next == "connections" && next != page) tvConnectionsReturn = mode to page
         if (television && next == "downloads" && next != page) tvDownloadsReturn = mode to page
         if (drivingLayout && (next == "visualizer" || next in driveVideoPages ||
@@ -6581,12 +6585,26 @@ class MainActivity : Activity() {
         browseTorBox()
     }
 
+    private fun cancelTorPosters() {
+        torPosters?.cancel()
+        torPosters = null
+    }
+
     private fun browseTorBox() {
+        cancelTorPosters()
+        torPacks = emptyList()
         torLibrary = null
         torLibraryError = ""
         render()
-        requestProviders({ _, provider -> provider.browse(torGroup, torPage) }) { result ->
-            torLibrary = result.getOrNull()
+        val group = torGroup
+        val number = torPage
+        requestProviders({ scope, provider ->
+            val response = provider.browse(group, number)
+            scope.check()
+            response to if (television) TorBoxPresentation.groups(response.files) else emptyList()
+        }) { result ->
+            torLibrary = result.getOrNull()?.first
+            torPacks = result.getOrNull()?.second.orEmpty()
             torLibraryError = result.exceptionOrNull()?.let(::failureMessage).orEmpty()
             render()
         }
@@ -6601,10 +6619,17 @@ class MainActivity : Activity() {
             addView(text("TorBox videos", 24, true))
         })
         body.addView(row().apply {
+            if (television) setPadding(0, dp(8), 0, dp(10))
             TorBoxGroup.entries.forEach { group -> addView(action(group.label, group == torGroup) {
                 torGroup = group
                 torPage = 0
                 browseTorBox()
+            }.apply {
+                if (television) {
+                    minimumHeight = dp(52)
+                    isSelected = group == torGroup
+                    if (isSelected) tvPreferredFocus = this
+                }
             }, weighted()) }
         })
         val result = torLibrary
@@ -6617,6 +6642,10 @@ class MainActivity : Activity() {
         } else {
             if (result.files.isEmpty()) paragraph(result.videos.issueFor { true }
                 ?: result.videos.downloadIssue ?: "No ready video files on this page.")
+            if (television) {
+                tvTorBoxLibrary(result)
+                return
+            }
             result.files.groupBy { it.folder.ifBlank { "Files" } }.forEach { (folder, entries) ->
                 heading(folder, 18)
                 entries.forEach { torFileButton(body, it) }
@@ -6625,6 +6654,42 @@ class MainActivity : Activity() {
             if (result.hasMore) body.addView(action("Next page") { torPage++; browseTorBox() })
             body.addView(action("Refresh") { browseTorBox() })
         }
+    }
+
+    private fun tvTorBoxLibrary(result: TorBoxPage) {
+        val cards = TorBoxTvCards(this, body, reducedMotion)
+        val posters = torPosters ?: TorBoxPosters.page(applicationContext, providerExecutor, streamCache,
+            recentCatalogue.values.toList(), networkAvailable()).also { torPosters = it }
+        for (pack in torPacks) {
+            val compact = pack.rows.size > 1
+            if (compact) cards.header(pack)
+            for (item in pack.rows) {
+                // Display identity is never passed into registration, details or playback.
+                val status = text("", 14).apply { visibility = View.GONE }
+                val play = iconLabelAction("Play", OrbitStyle.play, primary = true) {
+                    openPlayable(registerTorBoxFile(item.file, null), status)
+                }
+                cards.add(item, compact, play, { openVideo(registerTorBoxFile(item.file, null)) }) { image, width ->
+                    pendingVisible[image] = {
+                        posters.request(item) { match ->
+                            runOnUiThread {
+                                if (torPosters !== posters || isFinishing || isDestroyed || !image.isAttachedToWindow)
+                                    return@runOnUiThread
+                                val url = catalogueImageUrl(match, true, width) ?: return@runOnUiThread
+                                if (image.getGlobalVisibleRect(visibleBounds)) bindCatalogueImage(image, url, false, false)
+                                else pendingVisible[image] = { bindCatalogueImage(image, url, false, false) }
+                            }
+                        }
+                    }
+                }
+                body.addView(status)
+            }
+        }
+        cards.footer(buildList {
+            if (torPage > 0) add(action("Previous page") { torPage--; browseTorBox() })
+            if (result.hasMore) add(action("Next page") { torPage++; browseTorBox() })
+            add(action("Refresh") { browseTorBox() })
+        })
     }
 
     private fun torFileButton(container: LinearLayout, file: TorBoxFile, identity: TitleIdentity? = null,
@@ -6845,21 +6910,24 @@ class MainActivity : Activity() {
     private fun catalogueArtwork(url: String?, contain: Boolean = false): ImageView {
         val image = artworkView(OrbitStyle.film)
         if (url == null) return image
-        pendingVisible[image] = {
-            val loader = com.bumptech.glide.Glide.with(this)
-            val request = loader.load(url).diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.ALL)
-                .placeholder(OrbitIcon(OrbitStyle.film, dp(26), muted)).dontAnimate()
-            if (contain) request.fitCenter().into(image.apply { scaleType = ImageView.ScaleType.FIT_CENTER })
-            else request.centerCrop().into(image)
-            image.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(view: View) = Unit
-                override fun onViewDetachedFromWindow(view: View) {
-                    loader.clear(image)
-                    view.removeOnAttachStateChangeListener(this)
-                }
-            })
-        }
+        pendingVisible[image] = { bindCatalogueImage(image, url, contain, true) }
         return image
+    }
+
+    private fun bindCatalogueImage(image: ImageView, url: String, contain: Boolean, placeholder: Boolean) {
+        val loader = com.bumptech.glide.Glide.with(this)
+        val request = loader.load(url).diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.ALL)
+            .dontAnimate()
+        if (placeholder) request.placeholder(OrbitIcon(OrbitStyle.film, dp(26), muted))
+        if (contain) request.fitCenter().into(image.apply { scaleType = ImageView.ScaleType.FIT_CENTER })
+        else request.centerCrop().into(image)
+        image.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) {
+                loader.clear(image)
+                view.removeOnAttachStateChangeListener(this)
+            }
+        })
     }
 
     private fun loadVisibleContent() {
