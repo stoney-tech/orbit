@@ -33,13 +33,22 @@ internal class OrbitTvSettingsScroll(context: Context) : ScrollView(context) {
         isFocusable = false
         isFillViewport = true
         clipToPadding = false
+        setPadding(0, 0, 0, (OrbitTvLayout.settingsBottomDp * resources.displayMetrics.density + .5f).toInt())
     }
 
     override fun requestChildFocus(child: View, focused: View) {
         super.requestChildFocus(child, focused)
         val margin = (10 * resources.displayMetrics.density).toInt()
-        focused.doOnLayout {
-            if (it.isFocused) it.requestRectangleOnScreen(Rect(0, -margin, it.width, it.height + margin), true)
+        doOnLayout {
+            if (!focused.isFocused) return@doOnLayout
+            val bounds = Rect(0, -margin, focused.width, focused.height + margin)
+            focused.requestRectangleOnScreen(bounds, true)
+            if (child.getFocusables(FOCUS_DOWN).lastOrNull() === focused) {
+                focused.getDrawingRect(bounds)
+                offsetDescendantRectToMyCoords(focused, bounds)
+                val end = OrbitTvLayout.settingsEndScroll(child.bottom, height, paddingBottom, bounds.top, margin)
+                if (end > scrollY) scrollTo(0, end)
+            }
         }
     }
 }

@@ -1859,9 +1859,22 @@ class MainActivity : Activity() {
             bar.addView(it, LinearLayout.LayoutParams(-1, -2))
         } else null
         val fullSeek = timeline.takeIf { television }
-        bar.setOnApplyWindowInsetsListener { view, insets ->
+        // Inset the glass bounds themselves, leaving the visualizer stage edge to edge.
+        val barHost = if (television) FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            addView(bar, FrameLayout.LayoutParams(-1, -2))
+        } else bar
+        barHost.setOnApplyWindowInsetsListener { view, insets ->
             val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            view.setPadding(dp(12) + safe.left, dp(8), dp(12) + safe.right, dp(8) + safe.bottom)
+            if (television) {
+                val tv = orbitTvSafeInsets(safe)
+                val gap = dp(OrbitTvLayout.transportGapDp)
+                view.setPadding(OrbitTvLayout.transportInset(tv.left, gap), 0,
+                    OrbitTvLayout.transportInset(tv.right, gap), OrbitTvLayout.transportInset(tv.bottom, gap))
+            } else {
+                view.setPadding(dp(12) + safe.left, dp(8), dp(12) + safe.right, dp(8) + safe.bottom)
+            }
             insets
         }
         val track = row().apply { gravity = Gravity.CENTER_VERTICAL }
@@ -1895,7 +1908,7 @@ class MainActivity : Activity() {
             footer.addView(controls, LinearLayout.LayoutParams(0, -2, 1f))
             bar.addView(footer, LinearLayout.LayoutParams(-1, -2))
         }
-        root.foreground.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        root.foreground.addView(barHost, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         root.playbackSurface(bar)
         root.opticalBackdrop = visualPrefs.mode.usesCanvas
         fun visibility(view: View, visible: Boolean, keepSpace: Boolean = false) {
@@ -2101,7 +2114,7 @@ class MainActivity : Activity() {
             }
         }
         fullscreenRefresh?.invoke()
-        bar.requestApplyInsets()
+        barHost.requestApplyInsets()
     }
 
     private fun rememberDriveSearch(value: String) {
@@ -2862,7 +2875,7 @@ class MainActivity : Activity() {
             bottomMargin = tvSafeInsets.bottom + dp(8)
         })
         root.menus.visibility = View.VISIBLE
-        root.menus.setBackgroundColor(0x98000000.toInt())
+        root.menus.setBackgroundColor(OrbitTvLayout.navigationScrim)
         root.menus.setOnClickListener { closeTvDock() }
         root.menus.isFocusable = false
         dock.findViewWithTag<View>("tv-dock:${tvDockDestination()}")?.apply {
