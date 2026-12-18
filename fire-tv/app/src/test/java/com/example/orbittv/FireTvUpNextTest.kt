@@ -112,16 +112,47 @@ class FireTvUpNextTest {
         assertSame(local, preferredNext(show, local, episode(1, 5, CatalogueEpisode(5, "Future", false))))
     }
 
-    private fun recreate() = FireTvUpNext(state.dismissed, state.advancing, state.verifiedEnd, state.elapsed)
+    @Test fun failedAdvanceReleasesOnceAndCannotRetriggerAtCountdownOrEof() {
+        state.countdown(0, 10, true, true)
+        assertEquals(0, state.countdown(10_000, 10, true, true))
+        assertTrue(state.claimAdvance())
+        state.releaseAdvance()
+        state.releaseAdvance()
+        assertFalse(state.advancing)
+        assertTrue(state.dismissed)
+        assertNull(state.countdown(11_000, 10, true, true))
+        state.reachedEnd()
+        assertFalse(state.claimAtEnd(cardEligible = false))
+        assertFalse(state.claimAdvance())
+    }
 
-    @Test fun recreationKeepsAdvanceClaimAcrossCountdownAndEof() {
+    @Test fun failedEofAdvanceStaysDismissedAndUnrelatedCancellationIsInert() {
+        state.releaseAdvance()
+        assertFalse(state.dismissed)
+        state.reachedEnd()
+        assertTrue(state.claimAtEnd(cardEligible = false))
+        state.releaseAdvance()
+        assertFalse(state.advancing)
+        assertFalse(state.claimAtEnd(cardEligible = false))
+        assertNull(state.countdown(0, 10, true, true))
+    }
+
+    private fun recreate() = FireTvUpNext(state.dismissed, state.verifiedEnd, state.elapsed)
+
+    @Test fun recreationDropsInFlightClaimAndRetainsEpisodeState() {
+        state.countdown(0, 10, true, true)
+        state.countdown(3_000, 10, true, true)
+        state.reachedEnd()
         assertTrue(state.claimAdvance())
         val restored = recreate()
-        assertTrue(restored.advancing)
-        assertNull(restored.countdown(0, 10, true, true))
-        restored.reachedEnd()
-        assertFalse(restored.claimAtEnd(cardEligible = false))
+        assertFalse(restored.advancing)
+        assertFalse(restored.dismissed)
+        assertTrue(restored.verifiedEnd)
+        assertEquals(3_000L, restored.elapsed)
+        assertTrue(restored.claimAdvance())
         assertFalse(restored.claimAdvance())
+        state.releaseAdvance()
+        assertTrue(recreate().dismissed)
     }
 
     @Test fun recreationRetainsVerifiedEndTimeAndCancellation() {

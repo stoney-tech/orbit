@@ -30,13 +30,13 @@ internal fun preferredNext(show: VideoIdentity, known: PlayerEpisode?, candidate
     }
 }
 
-/** Card actions and verified EOF share a single advance across activity recreation. */
+/** Only episode state survives recreation. The advance belongs to the active request. */
 internal class FireTvUpNext(
-    dismissed: Boolean = false, advancing: Boolean = false, verifiedEnd: Boolean = false, elapsed: Long = 0L,
+    dismissed: Boolean = false, verifiedEnd: Boolean = false, elapsed: Long = 0L,
 ) {
     var dismissed = dismissed
         private set
-    var advancing = advancing
+    var advancing = false
         private set
     var verifiedEnd = verifiedEnd
         private set
@@ -50,6 +50,13 @@ internal class FireTvUpNext(
         if (dismissed || advancing) return false
         advancing = true
         return true
+    }
+
+    fun releaseAdvance() {
+        if (!advancing) return
+        // A failed advance must not immediately retry on the next tick or at EOF.
+        advancing = false
+        dismissed = true
     }
 
     fun reachedEnd() { verifiedEnd = true }
