@@ -43,6 +43,11 @@ internal object FireTvFailureRecovery {
     ) = if (prepared && (BuildConfig.FIRE_TV || !markerSeekInProgress))
         VideoHandoff(position, duration, paused = false, speed) else current.handoff
 
+    fun chooseFileCancelRecovery(fallbackError: String?, switch: SourceSwitch?, currentError: String?): String? =
+        fallbackError ?: if (switch?.recovering == true)
+            currentError?.takeIf { it.isNotBlank() } ?: "Orbit could not open this source."
+        else null
+
     // Automatic fallback reports the original failure. A failed manual replacement can be retried.
     fun recoveryMessage(fallbackError: String?, switch: SourceSwitch?, error: Throwable): String? =
         fallbackError ?: if (switch?.recovering == true)

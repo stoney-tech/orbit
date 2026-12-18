@@ -91,6 +91,32 @@ class FireTvFailureRecoveryTest {
         }
     }
 
+    @Test fun cancelFileChoiceRestoresPlaybackErrorOnlyOnFireTv() {
+        val switch = FireTvFailureRecovery.SourceSwitch(current, "old", "first", failed = true)
+        assertEquals(if (BuildConfig.FIRE_TV) "Playback failed" else null,
+            recovery.chooseFileCancelRecovery(null, switch, "Playback failed"))
+    }
+
+    @Test fun cancelFileChoiceUsesSafeMessageForMissingOrBlankError() {
+        val switch = FireTvFailureRecovery.SourceSwitch(current, "old", "first", failed = true)
+        for (error in listOf(null, "", "   ")) {
+            assertEquals(if (BuildConfig.FIRE_TV) "Orbit could not open this source." else null,
+                recovery.chooseFileCancelRecovery(null, switch, error))
+        }
+    }
+
+    @Test fun cancelFileChoicePreservesAutomaticFallbackError() {
+        val switch = FireTvFailureRecovery.SourceSwitch(current, "old", "first", failed = true)
+        assertEquals("Startup failed", recovery.chooseFileCancelRecovery("Startup failed", null, null))
+        assertEquals("Startup failed", recovery.chooseFileCancelRecovery("Startup failed", switch, "Later error"))
+    }
+
+    @Test fun cancelOrdinaryFileChoiceJustDismisses() {
+        val switch = FireTvFailureRecovery.SourceSwitch(current, "old", "first", failed = false)
+        assertNull(recovery.chooseFileCancelRecovery(null, switch, "Unrelated error"))
+        assertNull(recovery.chooseFileCancelRecovery(null, null, null))
+    }
+
     @Test fun retryUnpausesPreparedPlayerAndOtherwiseKeepsOriginalHandoff() {
         fun retry(prepared: Boolean, seeking: Boolean) =
             recovery.retryHandoff(current, prepared, seeking, 600L, 5000L, 1.5)
