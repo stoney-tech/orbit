@@ -12,8 +12,42 @@ site_source="$(pwd)/shared-app-inputs"
 python3 scripts/stage-android-download-input.py /path/to/yt-dlp
 python3 scripts/stage-android-native.py /path/to/app-default-universal-release.apk fire-tv
 (cd fire-tv && ./gradlew -PorbitWebsite="$site_source" \
-  :app:assembleFireTvRelease :app:testFireTvDebugUnitTest :app:testMobileDebugUnitTest)
+  -PorbitRequireVividAssets=true :app:assembleFireTvRelease :app:testFireTvDebugUnitTest :app:testMobileDebugUnitTest)
 ```
+
+## Private Vivid artwork for candidates and releases
+
+Before the Gradle command above, supply Sean’s approved folder directly with
+`-PorbitVividAssetsDir=/absolute/path/to/vivid-tv`, export
+`ORBIT_VIVID_ASSETS_DIR=/absolute/path/to/vivid-tv`, or stage a local copy using
+one of the following commands from the repository root. The Gradle property takes
+precedence over the environment variable, then the ignored local directory.
+Both direct folders and parents containing a `vivid-tv/` subdirectory work.
+
+```sh
+python3 fire-tv/scripts/stage-vivid-assets.py /path/to/vivid-tv
+# Alternatively, recover just the eleven entries from an authorized APK.
+python3 fire-tv/scripts/stage-vivid-assets.py /path/to/owner.apk
+```
+
+The helper validates [the ordered manifest](fire-tv/scripts/vivid-assets.txt)
+before copying into `fire-tv/app/local-vivid-assets/vivid-tv/`. Keep external
+sources outside the checkout. Never commit or publicly redistribute these files
+or APKs containing them pending clearance. Do not put them in main source assets.
+
+Always pass `-PorbitRequireVividAssets=true` for candidate and release builds.
+For debug candidates use `:app:assembleFireTvDebug` in place of the release task.
+`:app:verifyFireTvVividAssets` checks the inputs alone. Strict mode, an explicit
+source, or local staging enables both input validation and automatic verification
+of every assembled Fire TV APK. Each file must be present, nonempty and have a
+RIFF/WebP signature. Public builds without staging or the flag retain procedural
+fallbacks. Mobile does not receive these assets.
+
+Check a signed candidate again with
+`python3 fire-tv/scripts/stage-vivid-assets.py --check /path/to/signed.apk`.
+Header checks cannot prove decodability or tile order. On a Fire Stick inspect all
+ten 128×72 previews in the 640×144 atlas and their matching full scenes, including
+after switching scenes, leaving browse and returning.
 
 The release target writes the unsigned APK under `fire-tv/app/build/outputs/apk/fireTv/release/`. This source packet and functional host tests cover the build. Public release also requires the complete corresponding source and notices for the linked downloader and native components, a verified official signature, and qualification of the exact signed APK on supported Fire OS hardware. Keep any local development APK isolated from an installed owner profile.
 
