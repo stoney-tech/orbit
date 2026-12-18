@@ -8,7 +8,7 @@ const {once} = require('node:events');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {promisify} = require('node:util');
 const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch,yearlessChoice} = require('./connector-video-match.cjs');
-const {configuredSourceOffers,exactSourceCandidates} = require('./connector-source-offers.cjs');
+const {configuredSourceOffers,exactSourceCandidates,SourceSearchError} = require('./connector-source-offers.cjs');
 const {resolutionTag,height} = require('./source-quality.cjs');
 
 const run = promisify(execFile);
@@ -806,13 +806,17 @@ function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,bo
       await transport.control({action:'finish',id:job.id},signal);
     } catch (error) {
       if (!lifetime.signal.aborted) {
-        const reason=deadline.aborted?'limits':input?.failure??(error instanceof RelayFailure?error.reason:stage);
+        let reason=deadline.aborted?'limits':input?.failure??(error instanceof RelayFailure?error.reason:stage);
         let candidates=[];
         if (reason==='not-found' && job.searchConfiguredSources===true && job.reference===undefined && job.source===undefined) {
           const lookup=playbackLookup(job.lookup);
           if (lookup) {
-            const found=await Promise.resolve().then(()=>findConfiguredOffers(lookup,signal)).catch(()=>[]);
-            candidates=exactSourceCandidates(found,lookup).filter(candidate=>!containsCredential(candidate.name,claimToken));
+            try {
+              const found=await findConfiguredOffers(lookup,signal);
+              candidates=exactSourceCandidates(found,lookup).filter(candidate=>!containsCredential(candidate.name,claimToken));
+            } catch (failure) {
+              reason=failure instanceof SourceSearchError?failure.reason:'source';
+            }
           }
         }
         await transport.control({action:'fail',id:job.id,reason,...(candidates.length?{candidates}:{})},lifetime.signal).catch(()=>{});

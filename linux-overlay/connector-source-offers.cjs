@@ -13,6 +13,8 @@ const validQuality=/^(?:360|480|720|1080|1440|2160)p$/;
 // resolver is deliberately not called because it can add even cached items.
 const searchProgram=String.raw`
 import json, os, re, sys
+from urllib.error import HTTPError, URLError
+from xml.etree import ElementTree
 from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
@@ -24,20 +26,33 @@ sys.path.insert(0, sys.argv[1])
 import norbits_torrent_search as indexer
 from orbit_torrent import eligible
 
+# Validate the envelope in this isolated search process. The indexer otherwise
+# treats a well-formed HTML error page as a feed with no matching items.
+class SearchFeed:
+    @staticmethod
+    def fromstring(raw):
+        root = ElementTree.fromstring(raw)
+        if root.tag != 'rss' or root.find('channel') is None:
+            raise ValueError()
+        return root
+
 def offers():
     lookup = json.loads(sys.stdin.buffer.read(4096))
     settings = indexer.indexer_config()
     endpoint = (os.environ.get('NORBITS_PIRATEBAY_TORZNAB_URL') or
                 os.environ.get('NORBITS_TORZNAB_URL') or settings.get('url', ''))
     key = os.environ.get('NORBITS_TORZNAB_KEY', settings.get('api_key', ''))
+    if not endpoint:
+        return []
     address = urlsplit(endpoint)
     if not address.hostname or address.username or address.password:
-        return []
+        return {'error': 'source-configuration'}
     if address.scheme != 'https' and (address.scheme != 'http' or address.hostname not in ('127.0.0.1', '::1', 'localhost')):
-        return []
+        return {'error': 'source-configuration'}
 
     # Request the exact configured origin and never forward the key on redirects.
     indexer.urlopen = build_opener(ProxyHandler({}), NoRedirect()).open
+    indexer.ElementTree = SearchFeed
     indexer.MAX_RESPONSE = 2 * 1024 * 1024
     year, season, episode = (lookup.get(field) or 0 for field in ('year', 'season', 'episode'))
     for title in dict.fromkeys(value for value in (lookup['title'], lookup.get('originalTitle')) if value):
@@ -67,10 +82,20 @@ def offers():
     return []
 
 try:
-    print(json.dumps(offers()))
+    result = offers()
+except HTTPError as error:
+    if 300 <= error.code < 400:
+        result = []  # Redirects remain blocked.
+    else:
+        result = {'error': 'source-auth' if error.code in (401, 403) else 'source'}
+except (TimeoutError, URLError) as error:
+    result = {'error': 'source-timeout' if isinstance(getattr(error, 'reason', error), TimeoutError) else 'source'}
+except (ElementTree.ParseError, ValueError, TypeError, KeyError):
+    result = {'error': 'source-malformed'}
 except Exception:
-    # Errors from indexers can contain private URLs, query keys, and release names.
-    print('[]')
+    result = {'error': 'source'}
+# Never forward exception text, response bodies or request URLs.
+print(json.dumps(result))
 `;
 
 function exactSourceCandidates(entries,lookup) {
@@ -94,6 +119,13 @@ function exactSourceCandidates(entries,lookup) {
   return [...results.values()];
 }
 
+class SourceSearchError extends Error {
+  constructor(reason) {
+    super(reason);
+    this.reason=reason;
+  }
+}
+
 async function configuredSourceOffers(value,requestSignal,{env=process.env}={}) {
   const lookup=playbackLookup(value);
   if (!lookup) return [];
@@ -107,10 +139,17 @@ async function configuredSourceOffers(value,requestSignal,{env=process.env}={}) 
     query.child.stdin.on('error',()=>{});
     query.child.stdin.end(JSON.stringify(lookup));
     const {stdout}=await query;
-    return exactSourceCandidates(JSON.parse(stdout),lookup);
-  } catch {
-    return [];
+    const result=JSON.parse(stdout);
+    if (Array.isArray(result)) return exactSourceCandidates(result,lookup);
+    const reason=['source-auth','source-malformed','source-timeout','source-configuration','source'].includes(result?.error)
+      ? result.error : 'source-malformed';
+    throw new SourceSearchError(reason);
+  } catch (error) {
+    if (requestSignal?.aborted) return [];
+    if (timeout.aborted) throw new SourceSearchError('source-timeout');
+    if (error instanceof SourceSearchError) throw error;
+    throw new SourceSearchError(error instanceof SyntaxError?'source-malformed':'source');
   }
 }
 
-module.exports={configuredSourceOffers,exactSourceCandidates};
+module.exports={configuredSourceOffers,exactSourceCandidates,SourceSearchError};
