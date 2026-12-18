@@ -107,8 +107,8 @@ androidComponents.beforeVariants(androidComponents.selector().withFlavor("screen
 androidComponents.onVariants(androidComponents.selector().withFlavor("screen" to "fireTv").withBuildType("release")) { variant ->
     variant.buildConfigFields?.put("PUBLIC_BETA", BuildConfigField("boolean", "true", "Show third-party license notices."))
     for (output in variant.outputs) {
-        output.versionCode.set(28)
-        output.versionName.set("1.9.17-firetv-preview.51")
+        output.versionCode.set(29)
+        output.versionName.set("1.9.17-firetv-preview.52")
     }
 }
 
