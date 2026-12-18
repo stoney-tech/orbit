@@ -20,6 +20,13 @@ import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
+internal fun TvColorSettings.isDefaultEmerald(material: GlassMaterial) =
+    theme == TvTheme.EMERALD && customAccent == null && !rgbEnabled && material.mode == GlassAppearance.NEUTRAL
+
+internal fun emeraldFaceBase(defaultEmerald: Boolean, vividFace: Boolean, emphasized: Boolean, role: GlassRole): Int? =
+    if (defaultEmerald && vividFace && !emphasized && role != GlassRole.PLAYBACK && role != GlassRole.CAPTION)
+        0xff233933.toInt() else null
+
 /** API 30 transmitting face and directional reflection. View content stays sharp. */
 internal class TvGlassDrawable(
     private val density: Float,
@@ -51,7 +58,21 @@ internal class TvGlassDrawable(
     private var teal = 0
     private var violet = 0
     private var edgeDirty = true
+    var rimExempt = false
+        set(value) {
+            if (field == value) return
+            field = value
+            edgeDirty = true
+            invalidateSelf()
+        }
     private var vividBrowse = false
+    var defaultEmerald = false
+        set(value) {
+            if (field == value) return
+            field = value
+            paintFace()
+            invalidateSelf()
+        }
 
     init {
         cornerRadius = role.radius * density
@@ -60,6 +81,15 @@ internal class TvGlassDrawable(
     }
 
     fun refresh(material: GlassMaterial, accent: Int) {
+        // Artwork edges keep their own reflection strength and palette.
+        if (edgeOnly) {
+            if (appliedMaterial.reducedTransparency != material.reducedTransparency) {
+                appliedMaterial = appliedMaterial.copy(reducedTransparency = material.reducedTransparency)
+                edgeDirty = true
+                invalidateSelf()
+            }
+            return
+        }
         val color = if (liveTint) accent else OrbitStyle.accent
         if (material == appliedMaterial && (appliedAccent == color || material.tvTintStrength == 0f)) return
         appliedMaterial = material
@@ -82,10 +112,12 @@ internal class TvGlassDrawable(
             role == GlassRole.PLAYBACK -> .30f
             else -> .20f
         }
-        val lightInk = blendARGB(blendARGB(material.mode.tint, 0xff164b49.toInt(), .38f), appliedAccent, accentWash)
-        val deepInk = blendARGB(blendARGB(0xff080e1c.toInt(), material.mode.tint, .27f), appliedAccent,
+        val emerald = emeraldFaceBase(defaultEmerald, vividFace, emphasized, role)
+        val lightInk = blendARGB(emerald ?: blendARGB(material.mode.tint, 0xff164b49.toInt(), .38f),
+            appliedAccent, accentWash)
+        val deepInk = blendARGB(emerald ?: blendARGB(0xff080e1c.toInt(), material.mode.tint, .27f), appliedAccent,
             strength * if (emphasized) .28f else .08f)
-        val violetInk = blendARGB(deepInk, 0xff382752.toInt(), if (layered) .43f else .16f)
+        val violetInk = if (emerald != null) deepInk else blendARGB(deepInk, 0xff382752.toInt(), if (layered) .43f else .16f)
         val highlight = blendARGB(lightInk, 0xffdbfcf7.toInt(),
             (if (emphasized) .16f else .055f) + material.light * .075f)
         val baseOpacity = material.surfaceOpacity(role)
@@ -142,6 +174,10 @@ internal class TvGlassDrawable(
         if (edgeDirty) {
             val material = appliedMaterial
             val vividEdge = vividBrowse && !material.reducedTransparency
+            val white = whiteBrowseRim(defaultEmerald, vividEdge, emphasized, role, rimExempt)
+            val rimTint = if (white) Color.WHITE else tint
+            val rimTeal = if (white) Color.WHITE else teal
+            val rimViolet = if (white) Color.WHITE else violet
             val light = if (material.reducedTransparency) 68f else when {
                 vividEdge && edgeOnly -> 43f + material.edge * 42f
                 vividEdge && emphasized -> 166f + material.edge * 76f
@@ -157,19 +193,19 @@ internal class TvGlassDrawable(
             val bottom = bounds.bottom.toFloat()
             val middleReflection = if (vividEdge) .14f else .20f
             rim.shader = LinearGradient(left, top, right, bottom,
-                intArrayOf(setAlphaComponent(tint, (light * .65f).roundToInt()),
-                    setAlphaComponent(teal, light.roundToInt()),
-                    setAlphaComponent(tint, (light * middleReflection).roundToInt()),
-                    setAlphaComponent(violet, (light * .86f).roundToInt()),
-                    setAlphaComponent(violet, (light * .54f).roundToInt())),
+                intArrayOf(setAlphaComponent(rimTint, (light * .65f).roundToInt()),
+                    setAlphaComponent(rimTeal, light.roundToInt()),
+                    setAlphaComponent(rimTint, (light * middleReflection).roundToInt()),
+                    setAlphaComponent(rimViolet, (light * .86f).roundToInt()),
+                    setAlphaComponent(rimViolet, (light * .54f).roundToInt())),
                 if (vividEdge) floatArrayOf(0f, .15f, .55f, .89f, 1f) else floatArrayOf(0f, .18f, .58f, .91f, 1f),
                 Shader.TileMode.CLAMP)
             if (layered && !material.reducedTransparency) {
                 val keyReflection = if (vividEdge) .43f else .32f
                 val returnReflection = if (vividEdge) .34f else .26f
                 shoulder.shader = LinearGradient(left, top, right, bottom,
-                    intArrayOf(Color.TRANSPARENT, setAlphaComponent(teal, (light * keyReflection).roundToInt()),
-                        Color.TRANSPARENT, setAlphaComponent(violet, (light * returnReflection).roundToInt())),
+                    intArrayOf(Color.TRANSPARENT, setAlphaComponent(rimTeal, (light * keyReflection).roundToInt()),
+                        Color.TRANSPARENT, setAlphaComponent(rimViolet, (light * returnReflection).roundToInt())),
                     floatArrayOf(0f, .17f, .51f, 1f), Shader.TileMode.CLAMP)
             } else shoulder.shader = null
             edgeDirty = false
@@ -187,6 +223,10 @@ internal class TvGlassDrawable(
     }
 }
 
+internal fun whiteBrowseRim(defaultEmerald: Boolean, vividEdge: Boolean, emphasized: Boolean,
+                            role: GlassRole, rimExempt: Boolean) =
+    defaultEmerald && vividEdge && !emphasized && role != GlassRole.PLAYBACK && !rimExempt
+
 /** A single bottom fade protects captions while leaving the top of the artwork untouched. */
 internal fun orbitTvArtworkScrim(context: Context, radius: Int) = GradientDrawable().apply {
     orientation = GradientDrawable.Orientation.TOP_BOTTOM
@@ -200,7 +240,11 @@ internal fun orbitTvArtworkScrim(context: Context, radius: Int) = GradientDrawab
 internal fun orbitTvArtworkEdge(context: Context, radius: Int): GradientDrawable =
     TvGlassDrawable(context.resources.displayMetrics.density, GlassRole.CARD, GlassMaterial(), OrbitStyle.accent,
         liveTint = false, edgeOnly = true).apply {
-        if (tvGlassOwner(context) is MainActivity) useVividBrowse()
+        val owner = tvGlassOwner(context)
+        if (owner is MainActivity) {
+            TvGlassSurfaces.register(owner, this)
+            refresh(owner.orbitGlassMaterial, OrbitStyle.accent)
+        }
         cornerRadius = radius * context.resources.displayMetrics.density
     }
 
@@ -214,18 +258,77 @@ private fun tvGlassOwner(context: Context): Context {
 
 /** Activity-local refresh on the UI thread. Neither an unattached surface nor its activity is retained. */
 internal object TvGlassSurfaces {
+    private val emerald = WeakHashMap<Context, Boolean>()
+    private val presses = WeakHashMap<Context, WeakHashMap<GradientDrawable, TvPressColors>>()
+
+    // Existing rows must also change while previewing a theme, and revert on cancel.
+    fun trackPress(context: Context, drawable: GradientDrawable, selected: Boolean, original: Int) {
+        val owner = tvGlassOwner(context)
+        val colors = TvPressColors(selected, original)
+        presses.getOrPut(owner) { WeakHashMap() }[drawable] = colors
+        drawable.setColor(colors.resolve(defaultEmerald(owner)))
+    }
+
+    fun defaultEmerald(context: Context): Boolean {
+        val owner = tvGlassOwner(context)
+        return emerald[owner] == true && !highContrast(owner)
+    }
+
+    fun setDefaultEmerald(context: Context, enabled: Boolean) {
+        val owner = tvGlassOwner(context)
+        if (emerald.put(owner, enabled) != enabled) refreshDefault(owner)
+    }
+
+    private fun refreshDefault(owner: Context) {
+        val enabled = defaultEmerald(owner)
+        byContext[owner]?.forEach { it.defaultEmerald = enabled }
+        presses[owner]?.forEach { (drawable, colors) -> drawable.setColor(colors.resolve(enabled)) }
+    }
+
     private val byContext = WeakHashMap<Context, MutableSet<TvGlassDrawable>>()
+    private val contrast = WeakHashMap<Context, Boolean>()
+
+    fun highContrast(context: Context): Boolean {
+        val owner = tvGlassOwner(context)
+        if (owner !in contrast) readContrast(owner)
+        return contrast[owner] == true
+    }
+
+    fun readContrast(context: Context) {
+        val owner = tvGlassOwner(context)
+        val high = android.provider.Settings.Secure.getInt(owner.contentResolver,
+            "high_text_contrast_enabled", 0) != 0
+        if (contrast.put(owner, high) != high) refreshDefault(owner)
+    }
+
+    private val pills = WeakHashMap<Context, MutableSet<TvActivePill>>()
+
+    fun activePill(context: Context, radius: Int, material: GlassMaterial, accent: Int): TvActivePill {
+        val owner = tvGlassOwner(context)
+        val pill = TvActivePill(context.resources.displayMetrics.density, radius, accent,
+            material.reducedTransparency || highContrast(owner))
+        pills.getOrPut(owner) { Collections.newSetFromMap(WeakHashMap()) }.add(pill)
+        return pill
+    }
+
     private val focusPalettes = WeakHashMap<Context, TvFocusPalette>()
 
     fun register(context: Context, drawable: TvGlassDrawable) {
-        if (tvGlassOwner(context) is MainActivity) drawable.useVividBrowse()
-        val surfaces = byContext.getOrPut(context) { Collections.newSetFromMap(WeakHashMap()) }
+        val owner = tvGlassOwner(context)
+        if (owner is MainActivity) drawable.useVividBrowse()
+        drawable.defaultEmerald = defaultEmerald(owner)
+        val surfaces = byContext.getOrPut(owner) { Collections.newSetFromMap(WeakHashMap()) }
         surfaces.add(drawable)
     }
 
     fun refresh(context: Context, material: GlassMaterial, accent: Int) {
         updateFocusAccent(context, accent)
-        byContext[context]?.forEach { surface ->
+        val owner = tvGlassOwner(context)
+        pills[owner]?.let { active ->
+            val flat = material.reducedTransparency || highContrast(owner)
+            active.forEach { it.refresh(accent, flat) }
+        }
+        byContext[owner]?.forEach { surface ->
             if (surface.callback != null) surface.refresh(material, accent)
         }
     }

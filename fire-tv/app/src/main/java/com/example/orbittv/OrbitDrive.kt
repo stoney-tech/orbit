@@ -138,6 +138,7 @@ internal class DriveUi(
         val radius = if (pill) 28 else if (vertical) 21 else 13
         val fill = if (primary) accent else if (selected) ColorUtils.blendARGB(glass, accent, .23f) else if (quiet) Color.TRANSPARENT else glass
         val luminous = television && (primary || selected || !quiet)
+        val active = TvPillColors.music(television, automotive, primary, selected)
         val default = if (luminous) {
             val material = (context as? MainActivity)?.orbitGlassMaterial ?: GlassMaterial()
             material.fallbackSurface(context, GlassRole.CONTROL, accent,
@@ -148,12 +149,13 @@ internal class DriveUi(
         background = StateListDrawable().apply {
             if (!television) addState(intArrayOf(android.R.attr.state_focused), shape(fill, fg, 15, 2))
             addState(intArrayOf(android.R.attr.state_pressed),
-                shape(if (luminous) 0xff2b4f58.toInt() else ColorUtils.blendARGB(fill, fg, .13f), fg,
-                    if (television) radius else 15))
+                pressedControl(luminous, primary || selected, fill, radius))
+            if (active) addState(intArrayOf(android.R.attr.state_enabled),
+                TvGlassSurfaces.activePill(context, radius, (context as? MainActivity)?.orbitGlassMaterial ?: GlassMaterial(), accent))
             addState(intArrayOf(), default)
         }
         if (television) showOrbitTvFocus(radius)
-        val tone = if (primary && !television) OrbitStyle.onAccent(accent) else fg
+        val tone = if (active) TvPillColors.ink else if (primary && !television) OrbitStyle.onAccent(accent) else fg
         val graphic = icon?.let { OrbitIcon(it, dp(if (vertical) 26 else 23), tone) }
         graphic?.let {
             val measure = dp(if (tile) 48 else if (vertical) 32 else 24)
@@ -162,7 +164,7 @@ internal class DriveUi(
                 scaleType = ImageView.ScaleType.CENTER
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 if (tile) background = shape(ColorUtils.blendARGB(glass, accent, .20f), 0x38ffffff, 15)
-                if (tile) it.tint(ColorUtils.blendARGB(fg, accent, .4f))
+                if (tile && !active) it.tint(ColorUtils.blendARGB(fg, accent, .4f))
             }, LinearLayout.LayoutParams(measure, measure).apply { if (tile) bottomMargin = dp(4) })
         }
         val title = label(value, if (vertical) 13 else 15, true).apply {
@@ -183,7 +185,7 @@ internal class DriveUi(
                 default.setStroke(dp(1), color)
             }
             if (tile) {
-                graphic?.tint(ColorUtils.blendARGB(fg, color, .4f))
+                if (!active) graphic?.tint(ColorUtils.blendARGB(fg, color, .4f))
                 (getChildAt(0)?.background as? GradientDrawable)?.setColor(ColorUtils.blendARGB(glass, color, .20f))
             }
             if (primary && !television) {
@@ -191,6 +193,14 @@ internal class DriveUi(
                 title.setTextColor(foreground)
                 graphic?.tint(foreground)
             }
+        }
+    }
+
+    private fun pressedControl(luminous: Boolean, active: Boolean, fill: Int, radius: Int): GradientDrawable {
+        val original = if (luminous) 0xff2b4f58.toInt() else ColorUtils.blendARGB(fill, fg, .13f)
+        return shape(original, fg, if (television) radius else 15).also {
+            if (TvPressColors.music(television, automotive, luminous))
+                TvGlassSurfaces.trackPress(context, it, active, original)
         }
     }
 
