@@ -166,7 +166,11 @@ internal class OrbitAudioService : Service() {
                 when (change) {
                     AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnFocus) {
                         resumeOnFocus = false
-                        resumeActive()
+                        val screen = video
+                        if (BuildConfig.FIRE_TV && screen != null) {
+                            resumeOnReconnect = false
+                            screen.resumeFromAudioFocus()
+                        } else resumeActive()
                     }
                     AudioManager.AUDIOFOCUS_LOSS -> pauseActive()
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
