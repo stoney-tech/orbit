@@ -58,6 +58,11 @@ class PlaybackActivity : FragmentActivity() {
     private val playerMedia by lazy { PlayerMedia(applicationContext, requireNotNull(media)) }
     private var nextButton: ImageButton? = null
     private var nextEpisode: PlayerEpisode? = null
+    private var upNext = FireTvUpNext()
+    private var upNextCard: FireTvUpNextCard? = null
+    private var catalogueRequest: RequestScope? = null
+    private var checkedCatalogue = false
+    private var localNextPending = false
     private var openingMessage = "Opening video…"
     private var askedToRetry = false
     private var volumeOpen = false
@@ -178,7 +183,11 @@ class PlaybackActivity : FragmentActivity() {
         }
         panels = PlaybackPanels(this, chrome, playerMedia, { fragment }) { open ->
             tracksOpen = open
-            if (open) clearTvSeekReadout()
+            if (open) {
+                clearTvSeekReadout()
+                upNext.suspendClock()
+                upNextCard?.hide(root)
+            }
             revealControls()
         }
         val identity = playerMedia.identity
@@ -237,7 +246,7 @@ class PlaybackActivity : FragmentActivity() {
         top.addView(tracksButton)
         if (identity?.episode != null && identity.season != null) {
             nextButton = control("Next episode", OrbitStyle.next) {
-                nextEpisode?.let(::openEpisode)
+                nextEpisode?.let { openEpisode(it) }
             }.apply {
                 visibility = View.GONE
                 if (tvPlayerLayout) (layoutParams as LinearLayout.LayoutParams).marginStart = dp(5)
@@ -430,8 +439,17 @@ class PlaybackActivity : FragmentActivity() {
             setOnClickListener {
                 val player = fragment ?: return@setOnClickListener
                 visibleMarker?.let { markers.skip(player, it) }
+                if (tvPlayerLayout) returnMarkerFocus()
                 visibility = View.GONE
-                if (tvPlayerLayout && timeline.isEnabled) timeline.requestFocus()
+            }
+        }
+        if (tvPlayerLayout && nextButton != null) {
+            savedInstanceState?.let {
+                upNext = FireTvUpNext(it.getBoolean("up-next-dismissed"),
+                    it.getBoolean("up-next-ended"), it.getLong("up-next-elapsed"))
+            }
+            upNextCard = FireTvUpNextCard(this, ::advanceUpNext, ::cancelUpNext).also {
+                root.addView(it, FrameLayout.LayoutParams(dp(316), -2, Gravity.BOTTOM or Gravity.END))
             }
         }
         val skipPosition = FrameLayout.LayoutParams(-2, dp(48),
@@ -442,6 +460,13 @@ class PlaybackActivity : FragmentActivity() {
             } else skipPosition.topMargin = chrome.paddingTop + dp(76)
             skipPosition.marginEnd = maxOf(chrome.paddingLeft, chrome.paddingRight) + dp(16)
             skipMarkerButton.layoutParams = skipPosition
+            upNextCard?.let { card ->
+                val layout = card.layoutParams as FrameLayout.LayoutParams
+                layout.bottomMargin = skipPosition.bottomMargin
+                layout.marginEnd = skipPosition.marginEnd
+                layout.width = minOf(dp(316), (resources.displayMetrics.widthPixels - 2 * layout.marginEnd).coerceAtLeast(1))
+                card.layoutParams = layout
+            }
         }
         root.addView(skipMarkerButton, skipPosition)
         if (tvPlayerLayout) bottom.addOnLayoutChangeListener { _, _, topEdge, _, bottomEdge, _, oldTop, _, oldBottom ->
@@ -476,12 +501,16 @@ class PlaybackActivity : FragmentActivity() {
             supportFragmentManager.beginTransaction().replace(R.id.video_container, PlaybackVideoFragment()).commit()
         }
         mediaControlsBound = bindService(Intent(this, OrbitAudioService::class.java), mediaConnection, Context.BIND_AUTO_CREATE)
+        localNextPending = upNextCard != null
         if (nextButton != null) episodeWorker.execute {
-            val next = findNext { playerMedia.episodes(it) }
+            val next = runCatching { findNext { playerMedia.episodes(it) } }.getOrNull()
             runOnUiThread {
-                if (next == null || nextEpisode != null || isFinishing || isDestroyed) return@runOnUiThread
-                nextEpisode = next
-                nextButton?.visibility = View.VISIBLE
+                localNextPending = false
+                if (next == null || isFinishing || isDestroyed) return@runOnUiThread
+                if (!tvPlayerLayout && nextEpisode != null) return@runOnUiThread
+                val show = playerMedia.identity ?: return@runOnUiThread
+                nextEpisode = if (tvPlayerLayout) preferredNext(show, nextEpisode, next) else next
+                if (nextEpisode != null) nextButton?.visibility = View.VISIBLE
             }
         }
     }
@@ -498,7 +527,17 @@ class PlaybackActivity : FragmentActivity() {
         else if (chrome.visibility == View.VISIBLE) scheduleControlHide()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (upNextCard != null) {
+            outState.putBoolean("up-next-dismissed", upNext.dismissed)
+            outState.putBoolean("up-next-ended", upNext.verifiedEnd)
+            outState.putLong("up-next-elapsed", upNext.elapsed)
+        }
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onPause() {
+        upNext.suspendClock()
         root.removeCallbacks(ticker)
         root.removeCallbacks(hide)
         root.removeCallbacks(hideTransportFeedback)
@@ -516,7 +555,8 @@ class PlaybackActivity : FragmentActivity() {
         if (::markers.isInitialized) markers.close()
         if (::panels.isInitialized) panels.destroy()
         pluginHistory?.close()
-        episodeRequest?.cancel()
+        cancelEpisodeRequest()
+        catalogueRequest?.cancel()
         episodeWorker.shutdownNow()
         mediaControls?.releaseVideo(this)
         if (mediaControlsBound) unbindService(mediaConnection)
@@ -595,6 +635,31 @@ class PlaybackActivity : FragmentActivity() {
                 return true
             }
         }
+        val card = upNextCard?.takeIf { it.isShown }
+        if (card != null && (card.hasFocus() || hidden)) {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (tap) (if (key == KeyEvent.KEYCODE_DPAD_LEFT) card.playNow else card.cancelButton).requestFocus()
+                return true
+            }
+            if (select) {
+                if (tap) {
+                    tvRevealPress = RemotePress(key, event.deviceId, event.downTime)
+                    (if (card.cancelButton.hasFocus()) card.cancelButton else card.playNow).performClick()
+                }
+                return true
+            }
+            if (!hidden && key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (tap) timeline.requestFocus()
+                return true
+            }
+        }
+        if (hiddenIntroSelect(hidden, select, skipMarkerButton.isShown, visibleMarker?.kind)) {
+            if (tap) {
+                tvRevealPress = RemotePress(key, event.deviceId, event.downTime)
+                skipMarkerButton.performClick()
+            }
+            return true
+        }
         if (hidden && (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)) {
             if (down && !resolvingEpisode && fragment?.playbackError == null) {
                 seekTvStep(backward = key == KeyEvent.KEYCODE_DPAD_LEFT)
@@ -602,7 +667,7 @@ class PlaybackActivity : FragmentActivity() {
             return true
         }
         if (hidden || (!tracksOpen && currentFocus === root && select)) {
-            if (select || key == KeyEvent.KEYCODE_DPAD_UP) {
+            if (select || key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (tap) {
                     // The reveal owns this gesture, including its repeats and release.
                     tvRevealPress = RemotePress(key, event.deviceId, event.downTime)
@@ -610,7 +675,7 @@ class PlaybackActivity : FragmentActivity() {
                 }
                 return true
             }
-            return key == KeyEvent.KEYCODE_DPAD_DOWN
+            return false
         }
         // Keep the standard focused-view click for a fresh Select on a visible control.
         if (select && down && event.repeatCount > 0) return true
@@ -625,7 +690,7 @@ class PlaybackActivity : FragmentActivity() {
         val up = key == KeyEvent.KEYCODE_DPAD_UP
         val target = when {
             focused === timeline -> if (up) {
-                if (skipMarkerButton.isShown) skipMarkerButton else tvTrackMenuButton()
+                card?.playNow ?: if (skipMarkerButton.isShown) skipMarkerButton else tvTrackMenuButton()
             } else transportButton
             focused === transportButton && up -> if (timeline.isEnabled) timeline else tvTrackMenuButton()
             focused === skipMarkerButton && up -> tvTrackMenuButton()
@@ -714,9 +779,11 @@ class PlaybackActivity : FragmentActivity() {
         val length = player.playbackDuration
         val position = player.playbackPosition
         visibleMarker = markers.update(player, tracksOpen || resolvingEpisode || seeking)
-        val showMarker = visibleMarker != null && (!television || chrome.visibility == View.VISIBLE)
+        if (tvPlayerLayout) updateUpNext(player)
+        val showMarker = visibleMarker != null && upNextCard?.isShown != true &&
+            (!television || chrome.visibility == View.VISIBLE || (tvPlayerLayout && visibleMarker?.kind == "intro"))
         if (!showMarker && tvPlayerLayout && skipMarkerButton.hasFocus()) {
-            if (!timeline.isEnabled || !timeline.requestFocus()) transportButton?.requestFocus()
+            returnMarkerFocus()
         }
         skipMarkerButton.visibility = if (showMarker) View.VISIBLE else View.GONE
         visibleMarker?.let { updateLabel(skipMarkerButton, if (it.kind == "intro") "Skip intro" else "Skip credits") }
@@ -863,8 +930,8 @@ class PlaybackActivity : FragmentActivity() {
         if (season == show.season) {
             val next = entries.firstOrNull { it.playable && it.currentNumber > (show.episode ?: 0) }
             if (next != null) {
-                nextEpisode = next
-                nextButton?.visibility = View.VISIBLE
+                nextEpisode = if (tvPlayerLayout) preferredNext(show, nextEpisode, next) else next
+                if (nextEpisode != null) nextButton?.visibility = View.VISIBLE
             }
         }
     }
@@ -878,21 +945,107 @@ class PlaybackActivity : FragmentActivity() {
         }.firstOrNull()
     }
 
+    private fun findNextWithMetadata(scope: RequestScope) = findNext { season ->
+        val metadata = runCatching { playerMedia.seasonMetadata(season, scope) }.getOrDefault(emptyList())
+        scope.check()
+        playerMedia.episodes(season, metadata)
+    }
+
+    // Fill gaps in the local episode list with the existing EOF catalogue lookup.
+    // No media is resolved until the viewer or the countdown requests it.
+    private fun checkNextCatalogue() {
+        if (checkedCatalogue) return
+        checkedCatalogue = true
+        val show = playerMedia.identity ?: return
+        val local = nextEpisode
+        if (local != null && local.identity.season == show.season &&
+            local.currentNumber == (show.episode ?: 0) + 1) return
+        if (!playerMedia.canLoadMetadata()) return
+        val scope = RequestScope()
+        catalogueRequest = scope
+        episodeWorker.execute {
+            val next = runCatching { findNextWithMetadata(scope) }.getOrNull()
+            runOnUiThread {
+                if (scope !== catalogueRequest || isFinishing || isDestroyed) return@runOnUiThread
+                catalogueRequest = null
+                if (next != null) {
+                    nextEpisode = preferredNext(show, nextEpisode, next)
+                    if (nextEpisode != null) nextButton?.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+
+    private fun updateUpNext(player: PlaybackVideoFragment) {
+        val card = upNextCard ?: return
+        if (upNext.dismissed || upNext.advancing) return
+        // After recreation a completed episode may have a paused, zero-position
+        // fragment because completion cleared its resume point. Only a seek/replay leaves EOF.
+        if (upNext.verifiedEnd && (tvSeekTarget != null ||
+            (player.playbackRunning && player.playbackPosition < player.playbackDuration))) {
+            upNext.leftEnd()
+        }
+        if (!player.playbackPrepared || player.playbackError != null || resolvingEpisode ||
+            seeking || player.markerSeekInProgress || tracksOpen || isFinishing) {
+            card.hide(root)
+            upNext.suspendClock()
+            return
+        }
+        val start = creditsStartMs(player.playbackDuration, player.markerSeekable, markers.creditsStart(),
+            styling.getInt("player-up-next-lead", 45))
+        val position = if (upNext.verifiedEnd) player.playbackDuration else player.playbackPosition
+        if (start != null && position >= start - 30_000L) checkNextCatalogue()
+        val next = nextEpisode
+        val pending = localNextPending || catalogueRequest != null
+        if (start == null || next == null || pending || position < start) {
+            card.hide(root)
+            if (start != null && position < start) upNext.resetClock() else upNext.suspendClock()
+            if (upNext.verifiedEnd && styling.getBoolean("player-auto-next", false) &&
+                upNext.claimAtEnd(cardEligible = start != null && next != null, lookupPending = pending)) {
+                openNextAtEnd(advance = upNext)
+            }
+            return
+        }
+        val remaining = upNext.countdown(SystemClock.elapsedRealtime(), styling.getInt("player-up-next-countdown", 10),
+            styling.getBoolean("player-auto-next", false),
+            hasWindowFocus() && (upNext.verifiedEnd || (player.playbackRunning && !player.playbackBuffering)))
+        if (remaining == 0) advanceUpNext()
+        else card.show(next, remaining, chrome.visibility != View.VISIBLE && !chrome.hasFocus())
+    }
+
+    private fun cancelUpNext() {
+        upNext.cancel()
+        upNextCard?.hide(root)
+    }
+
+    private fun advanceUpNext() {
+        val next = nextEpisode ?: return
+        val player = fragment ?: return
+        if (resolvingEpisode || isFinishing || isDestroyed || player.playbackError != null || !upNext.claimAdvance()) return
+        player.saveBeforeExit(significant = true)
+        openEpisode(next, advance = upNext)
+    }
+
     internal fun episodeCompleted() {
+        // The foreground ticker decides eligibility once any temporary blockers clear.
+        if (upNextCard != null) {
+            upNext.reachedEnd()
+            return
+        }
         if (!styling.getBoolean("player-auto-next", false) || playerMedia.identity?.episode == null ||
             resolvingEpisode || isFinishing || isDestroyed) return
-        openResolved("Opening next episode…", automatic = true) { scope ->
-            val next = findNext { season ->
-                val metadata = runCatching { playerMedia.seasonMetadata(season, scope) }.getOrDefault(emptyList())
-                scope.check()
-                playerMedia.episodes(season, metadata)
-            } ?: return@openResolved null
+        openNextAtEnd()
+    }
+
+    private fun openNextAtEnd(advance: FireTvUpNext? = null) {
+        openResolved("Opening next episode…", automatic = true, advance = advance) { scope ->
+            val next = findNextWithMetadata(scope) ?: return@openResolved null
             resolveEpisode(next, scope)
         }
     }
 
-    internal fun openEpisode(episode: PlayerEpisode) {
-        openResolved("Finding source…") { scope ->
+    internal fun openEpisode(episode: PlayerEpisode, advance: FireTvUpNext? = null) {
+        openResolved("Finding source…", advance = advance) { scope ->
             resolveEpisode(episode, scope) ?: throw ProviderFailure("No playable copy of this episode was found in your library.")
         }
     }
@@ -930,15 +1083,30 @@ class PlaybackActivity : FragmentActivity() {
         }
     }
 
+    private fun cancelEpisodeRequest() {
+        val request = episodeRequest ?: return
+        episodeRequest = null
+        request.cancel()
+        upNext.releaseAdvance()
+    }
+
     private fun openResolved(
         message: String,
         automatic: Boolean = false,
         preservePlaybackSettings: Boolean = false,
         failureAction: (() -> Unit)? = null,
+        advance: FireTvUpNext? = null,
         resolve: (RequestScope) -> Movie?,
     ) {
+        upNext.suspendClock()
+        upNextCard?.hide(root)
+        if (catalogueRequest != null) {
+            catalogueRequest?.cancel()
+            catalogueRequest = null
+            checkedCatalogue = false
+        }
         val scope = RequestScope()
-        episodeRequest?.cancel()
+        cancelEpisodeRequest()
         episodeRequest = scope
         resolvingEpisode = true
         openingMessage = message
@@ -960,18 +1128,31 @@ class PlaybackActivity : FragmentActivity() {
                                 !it.playbackRunning, it.speed)
                         }
                         replaceVideo(movie.copy(handoff = handoff ?: movie.handoff))
-                    }
+                    } else advance?.releaseAdvance()
                 }.onFailure {
+                    if (it !is ChooseFile) advance?.releaseAdvance()
                     if (it is ChooseFile) {
                         val choice = it
+                        var pickerHandled = false
+                        fun cancelChoice() {
+                            if (pickerHandled) return
+                            pickerHandled = true
+                            advance?.releaseAdvance()
+                        }
                         AlertDialog.Builder(this).setTitle("Choose a file")
                             .setItems(choice.files.map { file -> file.entry.originalName.ifBlank { file.entry.title } }.toTypedArray()) { _, index ->
-                                openResolved("Opening source…") { request ->
+                                // Selection dismisses the picker but transfers its claim to the file open.
+                                if (pickerHandled) return@setItems
+                                pickerHandled = true
+                                openResolved("Opening source…", advance = advance) { request ->
                                     val file = PlaybackLookup(applicationContext, request).open(choice.target, choice.files[index])
                                     Movie(title = choice.target.title, videoUrl = file.uri, resumeSource = file.entry.uri,
                                         identity = choice.target, releaseName = file.entry.originalName)
                                 }
-                            }.setNegativeButton("Cancel", null).showOrbitDialog()
+                            }.setNegativeButton("Cancel") { _, _ -> cancelChoice() }
+                            .setOnCancelListener { cancelChoice() }
+                            .setOnDismissListener { cancelChoice() }
+                            .showOrbitDialog()
                     } else if (failureAction != null) failureAction()
                     else if (!automatic) AlertDialog.Builder(this)
                         .setMessage((it as? ProviderFailure)?.message ?: "Orbit could not open this source.")
@@ -1000,12 +1181,20 @@ class PlaybackActivity : FragmentActivity() {
         if (canAutoHideControls()) root.postDelayed(hide, 3000)
     }
 
+    private fun returnMarkerFocus() {
+        if (chrome.visibility != View.VISIBLE) root.requestFocus()
+        else if (!timeline.isEnabled || !timeline.requestFocus()) {
+            if (transportButton?.requestFocus() != true) root.requestFocus()
+        }
+    }
+
     private fun hideControls() {
         root.removeCallbacks(hide)
         if (television && (chrome.hasFocus() || skipMarkerButton.hasFocus())) root.requestFocus()
         chrome.visibility = View.INVISIBLE
         clearTvSeekReadout()
-        if (television) skipMarkerButton.visibility = View.GONE
+        if (television && !(tvPlayerLayout && visibleMarker?.kind == "intro")) skipMarkerButton.visibility = View.GONE
+        upNextCard?.takeIf { it.isShown && !it.hasFocus() }?.playNow?.requestFocus()
         fragment?.placeSubtitlesAboveControls(false)
     }
 
@@ -1152,6 +1341,8 @@ class PlaybackActivity : FragmentActivity() {
     private fun exitOrFinish() {
         if (panels.open) {
             panels.close()
+        } else if (upNextCard?.isShown == true) {
+            cancelUpNext()
         } else if (volumeOpen) {
             collapseVolumeControl()
             if (television) scheduleControlHide()
@@ -1215,7 +1406,7 @@ class PlaybackActivity : FragmentActivity() {
             return
         }
         val scope = RequestScope()
-        episodeRequest?.cancel()
+        cancelEpisodeRequest()
         episodeRequest = scope
         resolvingEpisode = true
         revealControls()
