@@ -1,7 +1,8 @@
 """Orion secondary release search. Credentials only travel in an HTTPS POST body."""
 import json,re
 from urllib.parse import urlencode,parse_qsl,urlsplit
-from urllib.request import Request,urlopen
+from urllib.request import Request
+from norbits_torbox import urlopen
 from norbits_torrent_search import rank_release
 
 class OrionError(Exception):pass

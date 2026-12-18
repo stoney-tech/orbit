@@ -7,7 +7,8 @@ import json
 import re
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from norbits_torbox import urlopen
 from norbits_torrent_search import rank_release
 
 BASE = 'https://search-api.torbox.app'
@@ -30,6 +31,7 @@ def search(token, request):
             raise ValueError('TorBox search response was too large.')
         result = json.loads(raw)
     except HTTPError as error:
+        error.close()
         if error.code in (404, 418):
             return []
         raise RuntimeError('TorBox search is unavailable; trying the next source.') from None

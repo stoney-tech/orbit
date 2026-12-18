@@ -2,16 +2,35 @@
 import json, re, uuid
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 BASE = 'https://api.torbox.app/v1/api/torrents/'
 VIDEO = ('.mp4', '.mkv', '.m4v', '.webm', '.avi', '.mov')
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def urlopen(request, *, timeout):
+    # Keep provider credentials on the original request, even for relative redirects.
+    return build_opener(NoRedirect()).open(request, timeout=timeout)
+
 
 def api(token, endpoint, *, query=None, body=None, content_type=None):
     headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/json', 'User-Agent': 'OrbitMedia/1.0'}
     if content_type: headers['Content-Type'] = content_type
     url = BASE + endpoint + (('?' + urlencode(query)) if query else '')
-    with urlopen(Request(url, data=body, headers=headers), timeout=7) as response:
+    try:
+        response = urlopen(Request(url, data=body, headers=headers), timeout=7)
+    except HTTPError as error:
+        # Only signing can return a redirect as data. sign_file validates the URL.
+        location = error.headers.get('Location') if error.headers else None
+        error.close()
+        if endpoint == 'requestdl' and error.code in (302, 303, 307, 308) and location:
+            return location
+        raise
+    with response:
         raw = response.read(4*1024*1024+1)
     if len(raw)>4*1024*1024: raise ValueError('TorBox response too large')
     obj = json.loads(raw)

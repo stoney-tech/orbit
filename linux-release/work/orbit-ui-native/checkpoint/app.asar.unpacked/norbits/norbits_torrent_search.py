@@ -6,10 +6,14 @@ import os
 import re
 import sys
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen as public_open
 from xml.etree import ElementTree
-
 from pathlib import Path
+
+from norbits_torbox import urlopen as authenticated_open
+
+# The connector injects its own no-proxy, no-redirect opener here.
+urlopen = None
 
 
 def indexer_config():
@@ -65,7 +69,8 @@ def search(endpoint, api_key, query, preferred_height=1080, *, title_query=None)
     params.update(t='search', q=query, apikey=api_key)
     url = urlunsplit(parsed._replace(query=urlencode(params), fragment=''))
     request = Request(url, headers={'User-Agent': 'NorbitsAutoStream/1.0'})
-    with urlopen(request, timeout=45) as response:
+    open_request = urlopen or (authenticated_open if api_key else public_open)
+    with open_request(request, timeout=45) as response:
         raw = response.read(MAX_RESPONSE + 1)
     if len(raw) > MAX_RESPONSE:
         raise ValueError('Indexer response exceeds 8 MiB.')
