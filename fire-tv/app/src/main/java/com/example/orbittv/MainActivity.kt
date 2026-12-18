@@ -4,6 +4,7 @@ import org.json.JSONObject
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -376,7 +377,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Android dispatches document-picker results through this callback.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == 915) {
+        if (requestCode == DocumentPicker.CATALOGUE.requestCode) {
             val uri = data?.data?.takeIf { resultCode == RESULT_OK } ?: return
             requestProviders({ _, providers ->
                 val label = OrbitLibrary.displayName(contentResolver, uri)
@@ -393,7 +394,7 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (requestCode == 914) {
+        if (requestCode == DocumentPicker.COOKIES.requestCode) {
             if (resultCode != RESULT_OK || data?.data == null) return
             val uri = data.data ?: return
             requestProviders({ _, provider ->
@@ -410,7 +411,7 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (requestCode == 913) {
+        if (requestCode == DocumentPicker.FOLDER.requestCode) {
             val name = directoryPreference
             directoryPreference = null
             val uri = data?.data
@@ -428,7 +429,8 @@ class MainActivity : Activity() {
             return
         }
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 1 || resultCode != RESULT_OK || data == null) return
+        val contentMedia = requestCode == DocumentPicker.CONTENT_MEDIA_RESULT
+        if ((!contentMedia && requestCode != 1) || resultCode != RESULT_OK || data == null) return
         val clip = data.clipData
         val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri }
             else listOfNotNull(data.data)
@@ -459,6 +461,12 @@ class MainActivity : Activity() {
             if (added.isNotEmpty()) library.add(added)
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
+                // GET_CONTENT often grants only temporary access. Never save an unusable library entry.
+                if (contentMedia && added.isEmpty()) {
+                    showPickerRecovery(DocumentPicker.forMedia(music),
+                        "The file picker did not grant lasting access to these files.")
+                    return@runOnUiThread
+                }
                 importedItems = library.entries()
                 if (page != "setup") show(if (music) "library" else "home")
                 else render()
@@ -8048,8 +8056,7 @@ class MainActivity : Activity() {
             if (last > 0) addView(glass.label("Last authenticated request · " +
                 android.text.format.DateFormat.getMediumDateFormat(this@MainActivity).format(last), 13, color = muted))
             addView(glass.command(if (configured) "Replace cookies.txt" else "Import cookies.txt", OrbitStyle.library) {
-                @Suppress("DEPRECATION")
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 914)
+                launchPicker(DocumentPicker.COOKIES)
             })
             if (configured) {
                 addView(glass.command("Test authentication", SettingsGlass.connections) { testYoutubeAuthentication() })
@@ -8139,7 +8146,7 @@ class MainActivity : Activity() {
         val dialog = discoveryDialog(OptionalDiscovery.LOCAL_TORZNAB, content)
         content.addView(action("Import Torznab RSS catalogue") {
             dialog.dismiss()
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 915)
+            launchPicker(DocumentPicker.CATALOGUE)
         })
         LocalDiscoverySource.entries.forEach { source ->
             content.addView(action(source.label) {
@@ -8712,10 +8719,7 @@ class MainActivity : Activity() {
 
     private fun chooseDownloadFolder(key: String, label: String, anchor: View? = null) {
         fun choose() {
-            directoryPreference = key
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 913)
+            directoryPreference = if (launchPicker(DocumentPicker.FOLDER)) key else null
         }
         fun reset() {
             settings.edit().remove(key).apply()
@@ -9247,13 +9251,66 @@ class MainActivity : Activity() {
         player.play(entries, index)
     }
 
-    @Suppress("DEPRECATION")
     private fun pick(music: Boolean) {
-        pickerMusic = music
-        val documents = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(if (music) "audio/*" else "video/*")
-            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        startActivityForResult(documents, 1)
+        if (launchPicker(DocumentPicker.forMedia(music))) pickerMusic = music
+    }
+
+    private fun launchPicker(picker: DocumentPicker): Boolean {
+        val launched = picker.launch { action ->
+            val intent = when (action) {
+                PickerAction.OPEN_TREE -> Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                PickerAction.OPEN_DOCUMENT -> Intent(Intent.ACTION_OPEN_DOCUMENT)
+                PickerAction.GET_CONTENT -> Intent(Intent.ACTION_GET_CONTENT)
+            }
+            picker.mimeType?.let { type ->
+                intent.addCategory(Intent.CATEGORY_OPENABLE).setType(type)
+                if (picker.media) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+            tryStartPicker(intent, picker.codeFor(action))
+        }
+        if (!launched) showPickerRecovery(picker)
+        return launched
+    }
+
+    @Suppress("DEPRECATION")
+    private fun tryStartPicker(intent: Intent, code: Int): Boolean {
+        return try {
+            if (intent.resolveActivity(packageManager) == null) return false
+            startActivityForResult(intent, code)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    private fun showPickerRecovery(picker: DocumentPicker, reason: String? = null) {
+        val device = when {
+            television && packageManager.hasSystemFeature("amazon.hardware.fire_tv") -> "This Fire TV"
+            television -> "This TV"
+            else -> "This device"
+        }
+        val message = reason ?: if (picker == DocumentPicker.FOLDER) "$device has no available folder picker."
+            else "$device has no available system file picker."
+        val guidance = when (picker) {
+            DocumentPicker.MUSIC -> "Pair a computer in Settings → Library → Music Sync to add music."
+            DocumentPicker.VIDEOS -> "Connect a video source in Settings → Providers → Connections."
+            DocumentPicker.FOLDER -> "Keep the current folder or select Use Orbit storage."
+            DocumentPicker.COOKIES -> "A file picker is required to import cookies.txt. Your settings are unchanged."
+            DocumentPicker.CATALOGUE -> "You can subscribe to an RSS feed instead of importing a catalogue."
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (picker == DocumentPicker.FOLDER) "Folder picker unavailable" else "Unable to open files")
+            .setMessage("$message\n\n$guidance")
+            .setNegativeButton("Close", null)
+        picker.recoveryPage?.let { page ->
+            val label = if (picker == DocumentPicker.MUSIC) "Music Sync" else "Connections"
+            dialog.setPositiveButton(label) { _, _ -> show(page) }
+        }
+        dialog.showOrbitDialog()
     }
 
     private fun heading(value: String, size: Int = 29) {
