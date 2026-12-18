@@ -621,6 +621,10 @@ class MainActivity : Activity() {
         motion.videoActive = false
         motion.running = true
         musicSync.preferences.registerOnSharedPreferenceChangeListener(musicSyncChanges)
+        if (television) {
+            TvGlassSurfaces.readContrast(this)
+            TvGlassSurfaces.refresh(this, orbitGlassMaterial, liveAccent)
+        }
         if (television) tvMusic.start()
         watching.setForeground(true, watchingChanged)
         refreshSyncedMusic()
@@ -4025,8 +4029,11 @@ class MainActivity : Activity() {
     private fun iconLabelAction(label: String, icon: String, primary: Boolean = false, rounded: Boolean = false,
                                 click: () -> Unit) =
         action(label, primary, if (rounded) 24 else 11, click).apply {
-            val graphic = OrbitIcon(icon, dp(16),
-                if (primary && !television) OrbitStyle.accentActionText else OrbitStyle.text)
+            val graphic = OrbitIcon(icon, dp(16), when {
+                primary && television -> TvPillColors.ink
+                primary -> OrbitStyle.accentActionText
+                else -> OrbitStyle.text
+            })
             graphic.setBounds(0, 0, dp(16), dp(16))
             text = android.text.SpannableString("\uFFFC  $label").apply {
                 setSpan(android.text.style.ImageSpan(graphic, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
@@ -6203,6 +6210,7 @@ class MainActivity : Activity() {
         root.reducedMotion = reducedMotion
         root.backdrop = tvAmbientBase(background, colors.backgroundPrimary, colors.backgroundSecondary)
         root.material = glassPrefs.material().copy(tvTintStrength = colors.tintStrength / 100f)
+        TvGlassSurfaces.setDefaultEmerald(this, colors.isDefaultEmerald(root.material))
         val color = tvAppearance.accent(android.os.SystemClock.elapsedRealtime(),
             !reducedMotion && android.animation.ValueAnimator.areAnimatorsEnabled())
         if (liveAccent != color || root.accent != color) publishLiveColor(color)
@@ -8994,6 +9002,7 @@ class MainActivity : Activity() {
             bar.removeAllViews()
             if (television) {
                 bar.pinTvGlass(GlassRole.DOCK)
+                (bar.background as? TvGlassDrawable)?.rimExempt = true
                 bar.setPadding(dp(8), dp(2), dp(8), dp(6))
             }
             bar.addView(row().apply {
@@ -9344,7 +9353,7 @@ class MainActivity : Activity() {
         setPadding(dp(9), dp(5), dp(9), dp(5))
         setTextColor(ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-            intArrayOf(muted, if (selected && !television) OrbitStyle.accentActionText else OrbitStyle.text)
+            intArrayOf(muted, if (!selected) OrbitStyle.text else if (television) TvPillColors.ink else OrbitStyle.accentActionText)
         ))
         textSize = if (television) orbitTvTextSize(14) else 14f
         background = if (television) tvActionFace(radius, selected)
@@ -9364,7 +9373,7 @@ class MainActivity : Activity() {
     private fun iconAction(label: String, vector: String, selected: Boolean = false, click: () -> Unit) =
         android.widget.ImageButton(this).apply {
             contentDescription = label
-            val icon = OrbitIcon(vector, dp(21), if (selected && !television) OrbitStyle.accentActionText else OrbitStyle.text)
+            val icon = OrbitIcon(vector, dp(21), if (!selected) OrbitStyle.text else if (television) TvPillColors.ink else OrbitStyle.accentActionText)
             setImageDrawable(icon)
             scaleType = ImageView.ScaleType.CENTER
             minimumWidth = dp(45)
@@ -9382,18 +9391,35 @@ class MainActivity : Activity() {
             } else configureClickable(this, click)
         }
 
+    private fun tvPressedAction(radius: Int, emphasized: Boolean): GradientDrawable {
+        val original = if (emphasized) 0xff294652.toInt() else 0xff23303c.toInt()
+        return pill(original, radius = radius).also {
+            TvGlassSurfaces.trackPress(this, it, emphasized, original)
+        }
+    }
+
     private fun tvActionFace(radius: Int, emphasized: Boolean) = StateListDrawable().apply {
         addState(intArrayOf(-android.R.attr.state_enabled), pill(0xff172126.toInt(), radius = radius))
         addState(intArrayOf(android.R.attr.state_pressed),
-            pill(if (emphasized) 0xff294652.toInt() else 0xff23303c.toInt(), radius = radius))
-        addState(intArrayOf(), orbitGlassMaterial.fallbackSurface(this@MainActivity, GlassRole.CONTROL,
-            liveAccent, emphasized = emphasized, liveTint = emphasized).apply { cornerRadius = dp(radius).toFloat() })
+            tvPressedAction(radius, emphasized))
+        addState(intArrayOf(), if (emphasized)
+            TvGlassSurfaces.activePill(this@MainActivity, radius, orbitGlassMaterial, liveAccent)
+        else orbitGlassMaterial.fallbackSurface(this@MainActivity, GlassRole.CONTROL,
+            liveAccent, liveTint = false).apply { cornerRadius = dp(radius).toFloat() })
     }
 
     private fun watchlistButton(saved: Boolean, toggle: () -> Boolean): android.widget.ImageButton {
         val button = iconAction("Watchlist", OrbitStyle.bookmark) {}
         val active = pill(navTint(liveAccent), liveAccent, 10)
         button.background = StateListDrawable().apply {
+            // The foreground paints focus independently. Keep the pill beneath it.
+            if (television) {
+                addState(savedWatchlistPressedState(), tvPressedAction(10, true))
+                addState(watchlistPillState(focused = true),
+                    TvGlassSurfaces.activePill(this@MainActivity, 10, orbitGlassMaterial, liveAccent))
+                addState(watchlistPillState(focused = false),
+                    TvGlassSurfaces.activePill(this@MainActivity, 10, orbitGlassMaterial, liveAccent))
+            }
             addState(intArrayOf(android.R.attr.state_focused), pill(OrbitStyle.raised, OrbitStyle.text, 10))
             addState(intArrayOf(android.R.attr.state_pressed), pill(OrbitStyle.raised, liveAccent, 10))
             addState(intArrayOf(android.R.attr.state_selected), active)
@@ -9402,7 +9428,7 @@ class MainActivity : Activity() {
         fun paint(color: Int) {
             active.setColor(navTint(color))
             active.setStroke(dp(1), color)
-            (button.drawable as OrbitIcon).tint(if (button.isSelected) OrbitGlass.readableAccent(color) else OrbitStyle.text)
+            (button.drawable as OrbitIcon).tint(if (!button.isSelected) OrbitStyle.text else if (television) TvPillColors.ink else OrbitGlass.readableAccent(color))
         }
         fun select(value: Boolean) {
             button.isSelected = value
@@ -9471,6 +9497,10 @@ class MainActivity : Activity() {
         }
     }
 }
+
+internal fun savedWatchlistPressedState() = intArrayOf(
+    android.R.attr.state_enabled, android.R.attr.state_selected, android.R.attr.state_pressed
+)
 
 internal fun torBoxSaveMessage(files: List<TorBoxFile>) =
     if (files.isEmpty()) "Added to TorBox. Refresh TorBox files once it is ready."
