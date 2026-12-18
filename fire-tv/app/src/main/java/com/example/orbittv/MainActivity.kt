@@ -4585,8 +4585,9 @@ class MainActivity : Activity() {
             progress.visibility = if (next?.progress == null) View.GONE else View.VISIBLE
             progress.progress = ((next?.progress ?: 0f) * 100).toInt().coerceIn(0, 100)
             if (next?.poster != null) {
+                val placeholder = OrbitIcon(OrbitStyle.film, dp(26), muted)
                 loader.load(next.poster).diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.ALL)
-                    .placeholder(OrbitIcon(OrbitStyle.film, dp(26), muted)).centerCrop().dontAnimate()
+                    .placeholder(placeholder).error(placeholder).centerCrop().dontAnimate()
                     .into(com.bumptech.glide.request.target.DrawableImageViewTarget(cover).clearOnDetach())
             } else next?.artwork?.let { mediaArtwork.load(cover, it) }
         }
@@ -6847,8 +6848,9 @@ class MainActivity : Activity() {
         if (url == null) return image
         pendingVisible[image] = {
             val loader = com.bumptech.glide.Glide.with(this)
+            val placeholder = OrbitIcon(OrbitStyle.film, dp(26), muted)
             val request = loader.load(url).diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.ALL)
-                .placeholder(OrbitIcon(OrbitStyle.film, dp(26), muted)).dontAnimate()
+                .placeholder(placeholder).error(placeholder).dontAnimate()
             if (contain) request.fitCenter().into(image.apply { scaleType = ImageView.ScaleType.FIT_CENTER })
             else request.centerCrop().into(image)
             image.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
