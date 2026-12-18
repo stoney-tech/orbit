@@ -11,7 +11,9 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import androidx.core.graphics.ColorUtils.blendARGB
+import java.lang.ref.WeakReference
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.FutureTask
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -71,8 +73,8 @@ private fun vividChannel(channel: Int, exposure: Double): Int {
 }
 
 /** Native Canvas backdrops with one static artwork image and separately animated light forms. */
-internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean, onReady: (() -> Unit)?) {
-    private val art = TvVividArtwork(context?.applicationContext, onReady)
+internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean, private val onReady: (() -> Unit)?) {
+    private val art = TvVividArtwork(context?.applicationContext)
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bounds = RectF()
     private val source = Rect()
@@ -96,7 +98,7 @@ internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean
         if (strength <= 0f) return
         val clip = canvas.save()
         canvas.clipRect(0f, 0f, width, height)
-        if (!thumbnail) art.request(next)
+        if (!thumbnail) art.request(next, onReady)
         val bitmap = art.image
         val artwork = bitmap ?: art.preview
         if (artwork != null) {
@@ -145,45 +147,22 @@ internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean
     }
 }
 
-/** One retained full image per visible renderer. Queued changes coalesce to the latest choice. */
-private class TvVividArtwork(private val context: Context?, private val onReady: (() -> Unit)?) {
-    private var desired: TvVividScene? = null
-    private var pending = false
-    var image: Bitmap? = null
-        private set
+/** Owned by the view. Window visibility and detach already release the artwork. */
+private class TvVividArtwork(private val context: Context?) {
+    private val loader = context?.let { app ->
+        VividArtworkLoader(Shared.worker, { Shared.main.post(it) }) { scene ->
+            Shared.read(app, "${scene.id}.webp")
+        }
+    }
+    val image: Bitmap? get() = loader?.image
     val preview: Bitmap? get() = context?.let(Shared::atlas)
 
-    fun request(scene: TvVividScene) {
-        if (scene == desired) return
-        desired = scene
-        image = null
-        if (!pending) loadDesired()
+    fun request(scene: TvVividScene, onReady: (() -> Unit)?) {
+        loader?.request(scene, onReady)
     }
 
     fun release() {
-        desired = null
-        image = null
-    }
-
-    private fun loadDesired() {
-        val scene = desired ?: return
-        val app = context ?: return
-        pending = true
-        try {
-            Shared.worker.execute {
-                val loaded = Shared.read(app, "${scene.id}.webp")
-                Shared.main.post {
-                    pending = false
-                    if (scene == desired) {
-                        image = loaded
-                        if (loaded != null) onReady?.invoke()
-                    } else loadDesired()
-                }
-            }
-        } catch (_: RejectedExecutionException) {
-            pending = false
-            // The same artwork still renders from the shared small atlas.
-        }
+        loader?.release()
     }
 
     private object Shared {
@@ -205,5 +184,74 @@ private class TvVividArtwork(private val context: Context?, private val onReady:
         fun read(context: Context, name: String): Bitmap? = runCatching {
             context.assets.open("vivid-tv/$name").use { file -> BitmapFactory.decodeStream(file) }
         }.getOrNull()
+    }
+}
+
+/** State belongs to the UI thread. Only the decode runs on the worker. */
+internal class VividArtworkLoader<T : Any>(
+    private val worker: ThreadPoolExecutor,
+    private val post: (Runnable) -> Unit,
+    private val read: (TvVividScene) -> T?,
+) {
+    private var desired: TvVividScene? = null
+    private var ready: (() -> Unit)? = null
+    private var pending: FutureTask<Unit>? = null
+    private var generation = 0L
+    private var superseded = false
+    var image: T? = null
+        private set
+
+    fun request(scene: TvVividScene, onReady: (() -> Unit)?) {
+        if (scene == desired) return
+        desired = scene
+        ready = onReady
+        image = null
+        // Coalesce changes, including A -> B -> A, without accepting the old A.
+        if (pending == null) load(scene) else superseded = true
+    }
+
+    fun release() {
+        desired = null
+        ready = null
+        image = null
+        pending?.let {
+            generation++
+            it.cancel(true)
+            worker.remove(it)
+            pending = null
+        }
+    }
+
+    private fun load(scene: TvVividScene) {
+        superseded = false
+        val token = ++generation
+        // An in-flight decode and a posted result must not retain the view.
+        val owner = WeakReference(this)
+        val decode = read
+        val dispatch = post
+        val task = FutureTask<Unit> {
+            val loaded = decode(scene)
+            dispatch(Runnable { owner.get()?.complete(token, loaded) })
+        }
+        pending = task
+        try {
+            worker.execute(task)
+        } catch (_: RejectedExecutionException) {
+            // Only rejection permits another draw of the same scene to retry.
+            release()
+        }
+    }
+
+    private fun complete(token: Long, loaded: T?) {
+        if (token != generation) return
+        pending = null
+        if (superseded) {
+            load(checkNotNull(desired))
+            return
+        }
+        image = loaded
+        val callback = ready
+        ready = null
+        if (loaded != null) callback?.invoke()
     }
 }
