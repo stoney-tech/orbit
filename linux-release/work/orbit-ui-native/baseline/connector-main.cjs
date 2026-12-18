@@ -32,13 +32,17 @@ app.whenReady().then(async()=>{
  let library,access,address;
  if(libraryMode){let sources=option('--library-folder')?[option('--library-folder')]:[];
   if(!sources.length)try{const settings=JSON.parse(await fs.readFile(path.join(app.getPath('appData'),'orbit-media','settings.json'),'utf8'));if(path.isAbsolute(settings.mediaFolder))sources.push(settings.mediaFolder);}catch{}
-  service=await require('./connector-library.cjs')({folder:path.join(folder,'library'),sources,tools:path.join(app.isPackaged?process.resourcesPath:__dirname,'tools')});protocol.handle('orbit-track',req=>service.stream(req));if(libraryTest)await service.scan();else service.scan().then(report=>console.log('Library ready:',report.indexed,'tracks,',report.enriched,'metadata records')).catch(error=>console.error('Library scan:',error.message));
+  service=await require('./connector-library.cjs')({folder:path.join(folder,'library'),sources,tools:path.join(app.isPackaged?process.resourcesPath:__dirname,'tools')});protocol.handle('orbit-track',req=>service.stream(req));if(libraryTest)await service.scan();else service.scan().then(report=>console.log('Library ready:',report.indexed,'tracks,',report.enriched,'metadata records')).catch(()=>console.error('Library scan failed.'));
  }else {library=new Library(':memory:');const authorization=new DeviceAuthorization(library.db);access=authorization.complete({code:authorization.start().code,name:'Local connector',secure:true});server=createMediaServer({port:0,library,authorization});address=await server.start();}
  const localPage=qa&&!libraryTest&&!localQA?'connector-test.html':'connector-remote.html';
  win=new BrowserWindow({width:1000,height:850,minWidth:420,minHeight:650,show:!qa&&!managed,backgroundColor:'#080d18',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'connector-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false,autoplayPolicy:remote?'no-user-gesture-required':'document-user-activation-required'}});
  const trusted=event=>event.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame&&((qa||remote)?event.senderFrame.url===require('node:url').pathToFileURL(path.join(__dirname,localPage)).href:new URL(event.senderFrame.url).origin===SITE&&new URL(event.senderFrame.url).pathname==='/connect');
  const protect=handler=>(event,...args)=>{if(!trusted(event))throw Error('Untrusted connector');return handler(...args);};
- let reports=[],reportWrites=Promise.resolve();ipcMain.handle('connector-report',protect(value=>{if(!value||!['authorization','ready','offer','answer','connection','error'].includes(value.phase))return false;const report={time:new Date().toISOString(),phase:value.phase,message:String(value.message||'').slice(0,240),sessionId:/^[a-f0-9-]{36}$/.test(value.sessionId||'')?value.sessionId:null};reports=[...reports.slice(-19),report];const snapshot=JSON.stringify({latest:report,recent:reports});reportWrites=reportWrites.catch(()=>{}).then(async()=>{const file=path.join(folder,'connection-diagnostics.json');await fs.writeFile(file+'.tmp',snapshot);await fs.rename(file+'.tmp',file);});return true;}));
+ let reports=[],reportWrites=Promise.resolve();
+ const reportMessages=new Set(['Processing offer','Answer accepted','PC authorized; library ready',
+  'A connection candidate could not be delivered','The signaling server did not accept the answer',
+  'new','connecting','connected','disconnected','failed','closed']);
+ ipcMain.handle('connector-report',protect(value=>{if(!value||!['authorization','ready','offer','answer','connection','error'].includes(value.phase))return false;const report={time:new Date().toISOString(),phase:value.phase,message:reportMessages.has(value.message)?value.message:(value.phase==='error'?'Connection failed.':value.phase),sessionId:typeof value.sessionId==='string'&&/^[a-f0-9-]{36}$/.test(value.sessionId||'')?value.sessionId:null};reports=[...reports.slice(-19),report];const snapshot=JSON.stringify({latest:report,recent:reports});reportWrites=reportWrites.catch(()=>{}).then(async()=>{const file=path.join(folder,'connection-diagnostics.json');await fs.writeFile(file+'.tmp',snapshot);await fs.rename(file+'.tmp',file);});return true;}));
  session.defaultSession.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',(event,url)=>{if(!url.startsWith(SITE+'/connect'))event.preventDefault();});
  ipcMain.handle('connector-select',protect(async()=>{
   if(libraryMode)throw Error('Use the indexed library');
@@ -64,7 +68,7 @@ app.whenReady().then(async()=>{
   });
   videoWorker.start();
  }
-}).catch(error=>{console.error(error);app.exit(1);});
+}).catch(()=>{console.error('PC connector startup failed.');app.exit(1);});
 let shutdown=false;
 if(videoEnabled){process.once('SIGTERM',()=>app.quit());process.once('SIGINT',()=>app.quit());}
 app.on('window-all-closed',()=>app.quit());app.on('before-quit',event=>{if(shutdown)return;event.preventDefault();shutdown=true;if(power!==null){powerSaveBlocker.stop(power);power=null;}Promise.allSettled([videoWorker?.stop(),server?.stop(),service?.close()]).finally(()=>app.quit());});

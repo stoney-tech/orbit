@@ -3,6 +3,11 @@ const path=require('node:path');
 const fs=require('node:fs');
 const {randomUUID}=require('node:crypto');
 const {createQualitySession}=require('./source-quality.cjs');
+const {providerMessage}=require('./torbox-downloads.cjs');
+const stages=new Set(['search','search-warm','search-complete','search-unavailable','search-incomplete','search-unconfigured',
+ 'orion-query-window','torbox-check','torbox-unavailable','choose-file','candidate-unavailable','verification-limit',
+ 'selected','stream-ready','starting-player','first-frame','buffering','video-info','retry','vpn-ready']);
+const sources=new Set(['TorBox','TorBox library','Torznab','Orion','Custom source','Indexer']);
 module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,watchInterval=3000,torbox,orion,customSource,resolveOwned,quality,pickFile}){
  let current=null,prepared=null,warming=null,starting=null,closing=false;
  const workers=new Set(),stopping=new WeakSet();
@@ -32,8 +37,18 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
  function emit(session,data){if(!closing&&!win.isDestroyed())win.webContents.send('orbit-mpv-event',{...data,id:session.id});}
  function stage(session,data){
   if(closing||current!==session||session.cancelled)return;
-  const {elapsed:stageSeconds,...details}=data;
-  const event={...details,elapsed:Math.round((Date.now()-session.startedAt)/10)/100,...(stageSeconds===undefined?{}:{stageSeconds})};
+  // Status is both renderer-visible and persisted. Never spread worker payloads.
+  const event={stage:stages.has(data.stage)?data.stage:'unknown',elapsed:Math.round((Date.now()-session.startedAt)/10)/100};
+  if(Number.isFinite(data.elapsed))event.stageSeconds=data.elapsed;
+  for(const key of ['count','probeSeconds','downloadKiBps','peers','width','height','percent'])
+   if(Number.isFinite(data[key]))event[key]=data[key];
+  for(const key of ['cached','ready','buffering'])
+   if(typeof data[key]==='boolean')event[key]=data[key];
+  if(sources.has(data.source))event.source=data.source;
+  if(data.resolution===null||Number.isFinite(data.resolution))event.resolution=data.resolution;
+  if(typeof data.resolution==='string'&&/^(?:[0-9]{3,4}[pi]|4K|8K|SD|HD)$/i.test(data.resolution))event.resolution=data.resolution;
+  if(['file-name','cache-file-name','listing-name','unknown'].includes(data.resolutionEvidence))event.resolutionEvidence=data.resolutionEvidence;
+  if(data.delivery==='unmeasured')event.delivery=data.delivery;
   if(!win.isDestroyed())win.webContents.send('orbit-torrent-status',event);
   if(session.logPath)fs.appendFile(session.logPath,JSON.stringify({run:session.id,...event})+'\n',{mode:0o600},()=>{});
  }
@@ -118,7 +133,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
       }
       if(value.stage){stage(session,value);continue;}
       if(value.release){release=value.release;session.excluded.add(release);stage(session,{stage:value.failed?'candidate-unavailable':'selected',source:value.source,resolution:value.resolution,probeSeconds:value.probeSeconds,downloadKiBps:value.downloadKiBps,peers:value.peers});continue;}
-      if(value.error)return done(Error(value.error));
+      if(value.error)return done(Error(providerMessage(value.error)));
       const url=new URL(value.url);
       const local=url.protocol==='http:'&&url.hostname==='127.0.0.1'&&url.pathname==='/video';
       const provider=value.provider==='torbox'&&url.protocol==='https:'&&!url.username&&!url.password;
@@ -157,7 +172,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
      try{
       const reply=JSON.parse(line);
       if(reply.stage)stage(session,reply);
-      else if(reply.error)return done(Error(reply.error));
+      else if(reply.error)return done(Error(providerMessage(reply.error)));
       else return done(null,reply);
      }catch{return done(Error('Invalid discovery response.'));}
     }

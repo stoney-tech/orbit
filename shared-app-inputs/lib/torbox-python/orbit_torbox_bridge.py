@@ -73,7 +73,8 @@ def reply(raw):
             raise ValueError('Response too large')
     except (OSError, http.client.HTTPException) as error:
         output = json.dumps({'problem': network_problem(error)}).encode()
-    except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
+    except Exception:
+        # Keep unexpected provider exceptions out of stderr and the framed reply.
         output = b'{"problem":"INCOMPATIBLE"}'
     sys.stdout.buffer.write(struct.pack('!I', len(output)))
     sys.stdout.buffer.write(output)

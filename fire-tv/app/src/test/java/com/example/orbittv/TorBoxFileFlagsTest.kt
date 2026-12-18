@@ -10,6 +10,42 @@ class TorBoxFileFlagsTest {
         listOf(JSONObject("""{"id":42,"download_finished":true,"is_infected":$infected,"files":[$files]}""")),
         TorBoxGroup.TORRENTS, account)
 
+    private fun safetyFailure(field: String, raw: String): ProviderFailure {
+        val item = JSONObject("""{"id":42,"download_finished":true,"files":[{"id":1,"name":"Film.mp4"}]}""")
+        val row = if (field == "is_infected") item else item.getJSONArray("files").getJSONObject(0)
+        row.put(field, JSONObject("""{"value":$raw}""").get("value"))
+        val result = DirectProviders.torBoxVideos(listOf(item), TorBoxGroup.TORRENTS, account)
+        return assertThrows(ProviderFailure::class.java) { result.available() }
+    }
+
+    private fun invalidSafety(field: String) {
+        for (raw in listOf("\"true\"", "\"false\"", "1", "0", "{}", "[]")) {
+            val failure = safetyFailure(field, raw)
+            assertEquals(ProviderProblem.FILE, failure.problem)
+            assertEquals("Video unavailable. TorBox returned an invalid safety flag.", failure.message)
+            assertEquals("File unavailable", savedProviderDiagnostic(failure.problem.savedDiagnostic()))
+        }
+    }
+
+    @Test fun malformedDownloadIsUnavailable() = invalidSafety("is_infected")
+    @Test fun malformedFileIsUnavailable() = invalidSafety("infected")
+
+    @Test fun positiveDownloadAndFileRemainFlagged() {
+        for (field in listOf("is_infected", "infected")) {
+            val failure = safetyFailure(field, "true")
+            assertEquals(ProviderProblem.FLAGGED, failure.problem)
+            assertEquals(flaggedMessage, failure.message)
+            assertEquals("File flagged by TorBox", failure.problem.savedDiagnostic())
+        }
+    }
+
+    @Test fun invalidSafetyMessageFromLegacyFlaggedFailureIsNeutral() {
+        val message = "Video unavailable. TorBox returned an invalid safety flag."
+        val failure = ProviderFailure(message, problem = ProviderProblem.FLAGGED)
+        assertEquals(ProviderProblem.FILE, failure.problem)
+        assertEquals("File unavailable", failure.problem.savedDiagnostic())
+    }
+
     @Test fun mixedPackKeepsOnlyCleanVideo() {
         val result = videos("""{"id":1,"name":"First.mkv","infected":true},
             {"id":2,"name":"Second.mkv","zipped":true},{"id":3,"name":"Third.mkv"}""")

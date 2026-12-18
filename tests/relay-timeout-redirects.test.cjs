@@ -28,6 +28,11 @@ for (const [name,dir] of Object.entries({
     if (fs.existsSync(src)) fs.copyFileSync(src,path.join(folder,file));
   }
   const {resolveOwnedFile,openInput,createVideoWorker}=require(path.join(folder,'connector-video.cjs'));
+  test(name+' library transport errors omit the request target',async()=>{
+    await assert.rejects(resolveOwnedFile(ref,key,async()=>{
+      throw Error('GET /search?apikey='+key);
+    },signal),error=>error.problem==='network' && !error.message.includes(key));
+  });
   const sign=reply=>resolveOwnedFile(ref,key,async (url,options)=>{
     if (url.pathname.endsWith('/myitem')) return Response.json({success:true,
       data:{id:42,download_finished:true,files:[{id:2,name:'Movie.mp4'}]}});

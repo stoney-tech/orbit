@@ -1340,7 +1340,7 @@ internal class DirectProviders(
 
     private fun recordFailure(id: String, failure: ProviderFailure): ProviderFailure {
         settings.edit().putBoolean("failed-current:$id", true)
-            .putString("error:$id", failure.message).putString("problem:$id", failure.problem.name).apply()
+            .putString("error:$id", failure.problem.savedDiagnostic()).putString("problem:$id", failure.problem.name).apply()
         return failure
     }
 
@@ -1380,7 +1380,7 @@ internal class DirectProviders(
 
     private fun readStatus(id: String, configured: Boolean, enabled: Boolean) = ProviderStatus(
         configured, enabled, settings.getLong("last:$id", 0), settings.getLong("latency:$id", 0),
-        settings.getString("error:$id", null),
+        settings.getString("error:$id", null)?.let(::savedProviderDiagnostic),
         ProviderProblem.entries.firstOrNull { it.name == settings.getString("problem:$id", "") },
         settings.getBoolean("failed-current:$id", false),
     )

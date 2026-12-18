@@ -77,7 +77,16 @@ def eligible(items, excluded, year, is_episode, title, season=0, episode=0):
         found.append((key, item))
     return found
 
+DOWNLOAD_STATES = {
+    'downloading', 'queued', 'checking', 'completed', 'cached', 'paused',
+    'uploading', 'stalled', 'seeding', 'processing', 'downloading_metadata', 'metadl',
+    'checkingresume', 'allocating', 'error', 'failed', 'dead', 'missingfiles',
+}
+
+
 def progress(stage, **details):
+    if stage == 'torbox-download' and details.get('state') not in DOWNLOAD_STATES:
+        details['state'] = 'unknown'
     print(json.dumps({'stage':stage, **details}), flush=True)
 
 class MissingIndexer(RuntimeError):
@@ -344,6 +353,45 @@ def resolve_request(request, token, cache, picker=None):
     raise RuntimeError('No matching cached TorBox release was found for this title or episode.')
 
 
+# Only Orbit-authored messages may cross the diagnostic boundary. Transport
+# exceptions can include request targets and headers even in their first line.
+ERROR_CATEGORIES = {
+    'TorBox rejected the credentials.': 'authentication',
+    'Connect TorBox in Settings → Connections before playing.': 'configuration',
+    'No external source is configured.': 'configuration',
+    'No matching releases were found.': 'no-match',
+    'No matching cached TorBox release was found for this title or episode.': 'cache-miss',
+    'TorBox file is not available yet.': 'pending',
+    'Could not reach TorBox.': 'network',
+    'TorBox returned an invalid item.': 'invalid-response',
+    'TorBox is unavailable.': 'unavailable',
+    'TorBox could not check cached releases. Check your connection and account.': 'unavailable',
+    'TorBox could not open the selected file.': 'unavailable',
+    'TorBox did not return a playable file.': 'unavailable',
+    'TorBox could not queue or download this release. Check your account and connection.': 'queue',
+    'Video unavailable. TorBox returned an invalid safety flag.': 'unavailable',
+    'TorBox flagged this download or file. It is unavailable.': 'flagged',
+    'TorBox could not download this release.': 'queue',
+    'The provider request timed out.': 'timeout',
+    'The provider could not be reached.': 'network',
+}
+
+
+def diagnostic_error(exc):
+    if isinstance(exc, ChooseFile):
+        return {'category': 'choose-file', 'error': 'Choose a file.'}
+    message = exc.args[0] if exc.args and type(exc.args[0]) is str else ''
+    if isinstance(exc, TimeoutError):
+        message = 'The provider request timed out.'
+    elif isinstance(exc, OSError):
+        message = 'The provider could not be reached.'
+    if message in ERROR_CATEGORIES:
+        return {'category': ERROR_CATEGORIES[message], 'error': message}
+    if re.fullmatch(r'Search unavailable: (?:TorBox|Orion|Torznab)(?:, (?:TorBox|Orion|Torznab)){0,2}\.', message):
+        return {'category': 'unavailable', 'error': message}
+    return {'category': 'provider', 'error': 'The provider request failed.'}
+
+
 if __name__ == "__main__":
     try:
         request = json.loads(sys.stdin.readline())
@@ -360,5 +408,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     except Exception as exc:
-        print(json.dumps({'error': str(exc)[:300]}), flush=True)
+        print(json.dumps(diagnostic_error(exc)), flush=True)
         sys.exit(1)

@@ -33,7 +33,7 @@ internal class AndroidDiscovery(
     fun setAutoRefresh(enabled: Boolean) = settings.edit().putBoolean("local-discovery-auto-refresh", enabled).apply()
 
     fun lastSuccess(source: LocalDiscoverySource) = settings.getLong(key(source, "last"), 0)
-    fun lastError(source: LocalDiscoverySource) = settings.getString(key(source, "error"), null)
+    fun lastError(source: LocalDiscoverySource) = settings.getString(key(source, "error"), null)?.let(::savedProviderDiagnostic)
     fun lastProblem(source: LocalDiscoverySource) = ProviderProblem.entries.firstOrNull {
         it.name == settings.getString(key(source, "problem"), null)
     }
@@ -151,7 +151,7 @@ internal class AndroidDiscovery(
                 failure.problem != ProviderProblem.RATE_LIMIT) 15 * 60_000L else source.intervalMs
             val now = System.currentTimeMillis()
             settings.edit().putLong(key(source, "next"), now + retry.coerceIn(source.intervalMs, Long.MAX_VALUE - now))
-                .putString(key(source, "error"), failure.message).putString(key(source, "problem"), failure.problem.name).apply()
+                .putString(key(source, "error"), failure.problem.savedDiagnostic()).putString(key(source, "problem"), failure.problem.name).apply()
             throw failure
         } finally {
             detach?.invoke()
