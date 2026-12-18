@@ -2767,6 +2767,7 @@ class MainActivity : Activity() {
         "settings", "connections", "youtube", "music-sync", "downloads", "torbox" -> "settings"
         "queue", "now-playing" -> "now-playing"
         "search" -> "search"
+        "plugin-library", "plugin-title" -> "plugin-library"
         "history", "watchlist" -> "watchlist"
         "movies", "series", "categories" -> page
         "tv-collection" -> tvCollection?.origin ?: "home"
@@ -2777,12 +2778,17 @@ class MainActivity : Activity() {
     }
 
     private fun openTvDestination(destination: String) {
-        if (page == destination) {
+        val resetLibrary = destination == "plugin-library" && pluginSelection != null
+        if (page == destination && !resetLibrary) {
             if (!closeTvDock()) tvContent?.let(::restoreTvContent)
             return
         }
         tvPrimaryEntry = true
         when (destination) {
+            "plugin-library" -> {
+                pluginSelection = null
+                show("plugin-library")
+            }
             "settings" -> showSettings(SettingsSection.GENERAL)
             "search" -> {
                 openSearch()
@@ -2816,19 +2822,7 @@ class MainActivity : Activity() {
                 tag = "tv-section:$section"
             }
         }
-        val destinations = if (mode == "music") listOf(
-            Triple("Library", OrbitStyle.library, "library"),
-            Triple("Search", OrbitStyle.search, "search"),
-            Triple("Now Playing", OrbitStyle.play, "now-playing"),
-        ) else listOf(
-            Triple("Library", OrbitStyle.library, "home"),
-            Triple("Search", OrbitStyle.search, "search"),
-            Triple("Movies", OrbitStyle.film, "movies"),
-            Triple("Series", OrbitStyle.film, "series"),
-            Triple("Categories", OrbitStyle.library, "categories"),
-            Triple("Watchlist", OrbitStyle.bookmark, "watchlist"),
-        )
-        val entries = destinations.map { (label, icon, destination) ->
+        val entries = tvDockDestinations(mode).map { (label, icon, destination) ->
             glass.command(label, icon, selected = current == destination) { openTvDestination(destination) }.apply {
                 tag = "tv-dock:$destination"
             }
