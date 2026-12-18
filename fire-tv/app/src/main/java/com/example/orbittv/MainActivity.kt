@@ -99,8 +99,18 @@ class MainActivity : Activity() {
     private var streamAvailability: StreamAvailability? = null
     private var streamAvailabilityLoading = false
     private var streamSettingsRevision = 0
-    private val refreshStreamDashboard = Runnable { if (mode == "stream" && page == "home") render() }
     private val loadStreamDashboard = Runnable { loadVisibleStreamDashboard() }
+    private var renderedTvHome: TvHomeSnapshot? = null
+    private val refreshStreamDashboard = Runnable {
+        if (mode != "stream" || page != "home") return@Runnable
+        if (!television || needsTvHomeRender(renderedTvHome, tvHomeSnapshot())) {
+            render()
+        } else {
+            // Keep renderPage's follow-up work (e.g. category loading) without replacing the views.
+            root.removeCallbacks(loadStreamDashboard)
+            root.postDelayed(loadStreamDashboard, 180)
+        }
+    }
     private var homeCategories = emptyList<CatalogueGenre>()
     private var homeCategoriesPersonalized = false
     private var homeImdbRatings = emptyMap<CatalogueItem, Double>()
@@ -2301,6 +2311,8 @@ class MainActivity : Activity() {
     private var headerLayout: View.OnLayoutChangeListener? = null
 
     private fun renderPage() {
+        // Every page rebuild replaces the body, even when the shell is retained.
+        renderedTvHome = null
         val previousRoute = renderedRoute
         val fullWidthSearch = television && isTvSearchFlow(page)
         val animateSearch = television && previousRoute != null && !previousRoute.startsWith("music/setup") &&
@@ -3168,6 +3180,48 @@ class MainActivity : Activity() {
         cards.forEach { it.nextFocusUpId = viewAll.id }
     }
 
+    private fun homeHeroTitles() =
+        (homeFeatured + homeTitles + homeSeries).distinctBy(CatalogueItem::route).take(5)
+
+    private fun homeEmptyMessage(availability: StreamAvailability?, tmdb: Boolean) = when {
+        homeCatalogueError.isNotBlank() -> homeCatalogueError
+        availability == null || tmdb && homeCatalogueScope != null -> "Loading titles…"
+        tmdb && availability?.online == false -> "Connect to the internet to load titles."
+        tmdb -> "No titles available."
+        else -> "Open a video on this device or connect a catalogue to browse titles."
+    }
+
+    private fun homeWatchlist() =
+        savedCatalogueTitles(watching.visible().filter { it.identity.listEntry && it.status == "saved" })
+
+    private fun tvHomeSnapshot(
+        entries: List<MediaEntry> = videoEntries(),
+        recent: List<MediaEntry> = continuingTitles(),
+        featured: List<CatalogueItem> = homeHeroTitles(),
+    ): TvHomeSnapshot {
+        val hero = if (recent.isEmpty() && featured.isNotEmpty()) featured[featuredIndex.coerceIn(featured.indices)] else null
+        val local = entries.firstOrNull()?.takeIf { recent.isEmpty() && hero == null }
+        val empty = recent.isEmpty() && hero == null && local == null
+        val tmdb = streamAvailability?.tmdb == true
+        val chart = netflixRanks.orEmpty()
+        val ranked = homeChartRanks(chart, netflixChartSeries)
+        return TvHomeSnapshot(
+            featured = hero, localHero = local, localArtwork = local?.let { videoCatalogueArt[it.id] },
+            movies = homeTitles, series = homeSeries, trending = homeFeatured,
+            categories = homeCategories, personalized = homeCategories.isNotEmpty() && homeCategoriesPersonalized,
+            ratings = homeImdbRatings.toList(),
+            netflix = ranked.map { it to netflixMatches[it]?.singleOrNull() },
+            netflixSeriesTab = netflixChartSeries.takeIf { hasHomeChartTabs(chart) },
+            continuing = recent.map { entry ->
+                TvHomeSnapshot.ContinueCard(entry, tvKnownTitle(entry), library.progress(entry) / 1000,
+                    library.progressFraction(entry)?.let { (it.coerceIn(0f, 1f) * 100).toInt() })
+            },
+            watchlist = renderedTvHome?.watchlist?.let { homeWatchlist().take(8) },
+            emptyMessage = if (empty) homeEmptyMessage(streamAvailability, tmdb) else null,
+            browseTitles = empty && tmdb,
+        )
+    }
+
     private fun streamHome() {
         if (!television) body.addView(iconLabelAction("Media sources", SettingsGlass.connections) {
             pluginSelection = null
@@ -3175,7 +3229,8 @@ class MainActivity : Activity() {
         })
         val entries = videoEntries()
         val recent = if (television) continuingTitles() else library.continueWatching(entries)
-        val featured = (homeFeatured + homeTitles + homeSeries).distinctBy(CatalogueItem::route).take(5)
+        val featured = homeHeroTitles()
+        if (television) renderedTvHome = tvHomeSnapshot(entries, recent, featured)
         val local = recent.firstOrNull() ?: entries.firstOrNull()
         val availability = streamAvailability
         val tmdb = availability?.tmdb == true
@@ -3203,13 +3258,7 @@ class MainActivity : Activity() {
             else -> {
                 val panel = surfacePanel()
                 panel.addView(text("Your movie and TV library", 15, true))
-                panel.addView(text(when {
-                    homeCatalogueError.isNotBlank() -> homeCatalogueError
-                    availability == null || tmdb && homeCatalogueScope != null -> "Loading titles…"
-                    tmdb && availability?.online == false -> "Connect to the internet to load titles."
-                    tmdb -> "No titles available."
-                    else -> "Open a video on this device or connect a catalogue to browse titles."
-                }, 15))
+                panel.addView(text(homeEmptyMessage(availability, tmdb), 15))
                 panel.addView(action(if (tmdb) "Browse titles" else "Open settings") {
                     if (tmdb) openDiscovery(false) else show("connections")
                 })
@@ -3279,7 +3328,8 @@ class MainActivity : Activity() {
             catalogueStrip(homeFeatured, railKey = "trending")
         }
         if (television) rows.addLast {
-            val saved = savedCatalogueTitles(watching.visible().filter { it.identity.listEntry && it.status == "saved" })
+            val saved = homeWatchlist()
+            renderedTvHome = renderedTvHome?.copy(watchlist = saved.take(8))
             if (saved.isNotEmpty()) {
                 tvShelfHeading("Watchlist", "watchlist") {
                     openTvCollection("watchlist", "Watchlist", items = saved.map(::tvTitleCard))
@@ -3828,7 +3878,7 @@ class MainActivity : Activity() {
 
     private fun netflixChartRow() {
         val chart = netflixRanks.orEmpty()
-        val ranked = chart.filter { it.series == netflixChartSeries }.ifEmpty { chart }
+        val ranked = homeChartRanks(chart, netflixChartSeries)
         if (television) tvShelfHeading("Netflix Top 10", "netflix") {
             val entries = ranked.map { rank ->
                 val item = netflixMatches[rank]?.singleOrNull()
@@ -3840,7 +3890,7 @@ class MainActivity : Activity() {
         } else heading("Netflix Top 10", 20)
         val date = ranked.first().week.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))
         body.addView(text("United States · Week ending $date", 13).apply { setTextColor(muted) })
-        val hasTypeControls = chart.any(NetflixRank::series) && chart.any { !it.series }
+        val hasTypeControls = hasHomeChartTabs(chart)
         if (hasTypeControls) body.addView(row().apply {
             addView(action("Movies", !netflixChartSeries) { netflixChartSeries = false; render() })
             addView(action("TV Shows", netflixChartSeries) { netflixChartSeries = true; render() })
