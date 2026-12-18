@@ -31,3 +31,7 @@ local.properties
 *.sqlite*
 *.log
 __pycache__/
+
+# Private Fire TV reference rasters (pending redistribution clearance).
+/fire-tv/app/local-vivid-assets/
+/fire-tv/**/vivid-tv/

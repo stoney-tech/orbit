@@ -1,7 +1,11 @@
 package com.example.orbittv
 
 import android.content.SharedPreferences
+import java.io.File
 import java.lang.reflect.Proxy
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
@@ -12,6 +16,96 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TvVividBackdropTest {
+    private val manifest = File("../scripts/vivid-assets.txt").readLines()
+    private val loader = File("src/main/java/com/example/orbittv/TvVividBackdrop.kt").readText()
+
+    @Test fun manifestMatchesTheAtlasOrderAndFullSizeAssetPaths() {
+        assertEquals(TvVividScene.entries.map { "${it.id}.webp" } + "thumbnails.webp", manifest)
+        assertEquals(11, manifest.distinct().size)
+        // Guard the runtime contract without initializing Android's Looper or BitmapFactory.
+        assertTrue(loader.contains("context.assets.open(\"vivid-tv/\$name\")"))
+        assertTrue(loader.contains("Shared.read(app, \"\${scene.id}.webp\")"))
+        assertTrue(loader.contains("read(context, \"thumbnails.webp\")"))
+    }
+
+    @Test fun atlasTilesCoverTwoRowsOfFiveAndMissingImagesLeaveTheGroundAndLights() {
+        assertTrue(loader.contains("val x = (next.ordinal % 5) * 128"))
+        assertTrue(loader.contains("val y = (next.ordinal / 5) * 72"))
+        assertTrue(loader.contains("source.set(x, y, x + 128, y + 72)"))
+        val tiles = TvVividScene.entries.map {
+            val x = it.ordinal % 5 * 128
+            val y = it.ordinal / 5 * 72
+            assertTrue(x >= 0 && x + 128 <= 640 && y >= 0 && y + 72 <= 144)
+            x to y
+        }
+        assertEquals(10, tiles.distinct().size)
+        assertTrue(loader.contains("if (!thumbnail) art.request(next)"))
+        assertTrue(loader.contains("val artwork = bitmap ?: art.preview"))
+        assertTrue(loader.contains("if (artwork != null)"))
+        assertTrue(loader.contains("if (!thumbnail) light.draw("))
+        assertTrue(loader.substringAfter("fun read(context: Context, name: String)").contains("}.getOrNull()"))
+    }
+
+    private fun stage(source: File, output: File, error: String? = null) {
+        val process = ProcessBuilder("python3", "../scripts/stage-vivid-assets.py",
+            source.path, "--output", output.path).redirectErrorStream(true).start()
+        val message = process.inputStream.bufferedReader().use { it.readText() }
+        val status = process.waitFor()
+        if (error == null) assertEquals(message, 0, status)
+        else {
+            assertNotEquals(0, status)
+            assertTrue(message, message.contains(error))
+        }
+    }
+
+    @Test fun stagingValidatesTheFullPackBeforeCopyingOnlyCanonicalNames() {
+        val temp = Files.createTempDirectory("vivid-pack-").toFile()
+        try {
+            val root = temp.resolve("source")
+            val dir = root.resolve("vivid-tv").apply { mkdirs() }
+            val output = temp.resolve("output")
+            val header = "RIFF\u0004\u0000\u0000\u0000WEBP".toByteArray()
+            for (name in manifest.dropLast(1)) dir.resolve(name).writeBytes(header)
+            val atlas = dir.resolve("thumbnails.webp")
+            stage(root, output, "missing Vivid asset")
+            atlas.writeBytes(byteArrayOf())
+            stage(dir, output, "empty Vivid asset")
+            atlas.writeText("RIFF1234JPEG")
+            stage(dir, output, "invalid WebP header")
+            assertTrue(!output.exists())
+            atlas.writeBytes(header)
+            dir.resolve("extra.webp").writeBytes(header)
+            stage(root, output)
+            assertEquals(manifest.sorted(), output.resolve("vivid-tv").list()!!.sorted())
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test fun apkRecoveryChecksEntriesAndIgnoresUnrelatedFiles() {
+        val temp = Files.createTempDirectory("vivid-apk-").toFile()
+        try {
+            val apk = temp.resolve("source.apk")
+            val output = temp.resolve("output")
+            fun pack(names: List<String>) {
+                ZipOutputStream(apk.outputStream()).use { zip ->
+                    for (name in names) {
+                        zip.putNextEntry(ZipEntry("assets/vivid-tv/$name"))
+                        zip.write("RIFF1234WEBP".toByteArray())
+                        zip.closeEntry()
+                    }
+                }
+            }
+            pack(manifest.drop(1))
+            stage(apk, output, "missing or duplicate Vivid asset")
+            pack(manifest + "extra.webp")
+            stage(apk, output)
+            assertEquals(manifest.sorted(), output.resolve("vivid-tv").list()!!.sorted())
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
     @Test fun savedSceneIdsRoundTripBesideLegacyAndFallbackSelections() {
         assertEquals(TvAmbientStyle.AURORA, tvAmbientStyle(settings(null)))
         assertEquals(TvAmbientStyle.STATIC_GRADIENT, tvAmbientStyle(settings(null, animated = false)))
