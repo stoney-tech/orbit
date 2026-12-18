@@ -92,9 +92,9 @@ class OrbitAudioAnalysisTest {
         assertEquals(MusicVisual.SCOPE, MusicVisual.saved("Oscilloscope"))
         assertEquals(MusicVisual.SCOPE, MusicVisual.saved("SCOPE"))
         assertEquals(MusicVisual.SCOPE, MusicVisual.saved("Nebula"))
-        assertEquals(listOf("Xbox", "Oscilloscope", "Falling Lines"),
+        assertEquals(listOf("Xbox", "Oscilloscope", "Falling Lines", "Tubes"),
             MusicVisual.available(television = false).map(MusicVisual::label))
-        assertEquals(listOf("Xbox", "Falling Lines", "Oscilloscope"),
+        assertEquals(listOf("Xbox", "Falling Lines", "Oscilloscope", "Tubes"),
             MusicVisual.available(television = true).map(MusicVisual::label))
         assertEquals(MusicVisual.SCOPE, MusicVisual.saved("Oscilloscope", television = true))
         assertEquals(75, VisualAdjustment.SPEED.default(MusicVisual.LINES))

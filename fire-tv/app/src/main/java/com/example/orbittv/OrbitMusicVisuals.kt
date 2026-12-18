@@ -10,18 +10,19 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class MusicVisual(val label: String) {
-    XBOX("Xbox"), LINES("Falling Lines"), SCOPE("Oscilloscope");
+    XBOX("Xbox"), LINES("Falling Lines"), SCOPE("Oscilloscope"), TUBES("Tubes");
 
     val usesCanvas get() = this == LINES || this == SCOPE
 
     companion object {
         fun available(television: Boolean): List<MusicVisual> =
-            if (television) listOf(XBOX, LINES, SCOPE) else listOf(XBOX, SCOPE, LINES)
+            if (television) listOf(XBOX, LINES, SCOPE, TUBES) else listOf(XBOX, SCOPE, LINES, TUBES)
 
         fun saved(value: String?, television: Boolean = false) = when (value?.trim()?.lowercase()) {
             // Nebula was removed; anyone who had it selected moves to the restored Oscilloscope.
             "nebula", "oscilloscope", "scope" -> SCOPE
             "lines", "flowing lines", "falling lines" -> LINES
+            "tubes" -> TUBES
             else -> XBOX
         }
     }
@@ -60,7 +61,7 @@ internal enum class VisualAdjustment(val label: String, val min: Int, val max: I
 
     companion object {
         fun available(mode: MusicVisual, television: Boolean): List<VisualAdjustment> = when (mode) {
-            MusicVisual.XBOX -> listOf(SPEED, SENSITIVITY, BRIGHTNESS)
+            MusicVisual.XBOX, MusicVisual.TUBES -> listOf(SPEED, SENSITIVITY, BRIGHTNESS)
             // The TV and phone share one particle-free Oscilloscope, so they offer the same adjustments.
             MusicVisual.SCOPE -> entries.filterNot { it == SPEED || it == BASS }
             MusicVisual.LINES -> entries
@@ -70,6 +71,24 @@ internal enum class VisualAdjustment(val label: String, val min: Int, val max: I
 
 internal class VisualPreferences(private val preferences: SharedPreferences, private val television: Boolean = false) {
     init {
+        // Seed Tubes once. Restoring its defaults must never re-import Xbox settings.
+        val migrated = key(MusicVisual.TUBES, "migrated")
+        if (!preferences.contains(migrated)) {
+            val editor = preferences.edit()
+            for (adjustment in VisualAdjustment.entries) {
+                val source = key(MusicVisual.XBOX, adjustment.name)
+                val target = key(MusicVisual.TUBES, adjustment.name)
+                if (preferences.contains(source) && !preferences.contains(target)) {
+                    editor.putInt(target, preferences.getInt(source, adjustment.default(MusicVisual.XBOX)))
+                }
+            }
+            val quality = key(MusicVisual.TUBES, "quality")
+            if (!preferences.contains(quality)) {
+                preferences.getString(key(MusicVisual.XBOX, "quality"), null)?.let { editor.putString(quality, it) }
+            }
+            editor.putBoolean(migrated, true).apply()
+        }
+
         // Consume the legacy override once so restoring defaults cannot resurrect it.
         val oldKey = "music-visual-NEBULA-quality"
         val scopeKey = key(MusicVisual.SCOPE, "quality")
