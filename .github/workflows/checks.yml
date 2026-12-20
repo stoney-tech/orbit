@@ -47,7 +47,7 @@ jobs:
         working-directory: shared-app-inputs
         run: |
           # Use the locked compiler despite the existing React peer mismatch in this input package.
-          npm ci --legacy-peer-deps --workspaces=false --include=dev --no-audit --no-fund
+          npm ci --workspaces=false --include=dev --no-audit --no-fund
           node ../android/scripts/sync-visualizer-core.cjs --check
       - name: Stage the existing pinned Android resource
         run: |
