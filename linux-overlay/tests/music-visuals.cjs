@@ -4,15 +4,15 @@ const fs=require('node:fs');
 const path=require('node:path');
 const appDirectory=path.resolve(__dirname,'../../linux-release/work/orbit-about-website/.sites-checkout/app');
 const ts=require(path.join(appDirectory,'../node_modules/typescript'));
-function localModule(name,dependencies={}){
+function localModule(name,dependencies={},env={}){
  const filename=path.join(appDirectory,name+'.ts');
  const module={exports:{}};
  const compiled=ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
- new Function('module','exports','require',compiled)(module,module.exports,id=>{
+ new Function('module','exports','require',...Object.keys(env),compiled)(module,module.exports,id=>{
   if(Object.hasOwn(dependencies,id))return dependencies[id];
   if(/^\.\/[\w-]+$/.test(id)&&fs.existsSync(path.join(appDirectory,id.slice(2)+'.ts')))return localModule(id.slice(2),dependencies);
   throw Error('Unexpected test module '+id);
- });
+ },...Object.values(env));
  return module.exports;
 }
 
@@ -253,3 +253,48 @@ if(preferences.scopeStyles?.includes('strands')){
   }
  });
 }
+
+test('reactive background parks spectrum reads on silent playback and wakes from PCM',()=>{
+ const idle=localModule('visualizer-idle');
+ let now=0,tick,reads=0,level=0,painted;
+ const events={addEventListener(){},removeEventListener(){}};
+ const root={dataset:{orbitBackgroundReactive:'true'},style:{
+  setProperty(_,value){painted=Number(value);},removeProperty(){},
+ }};
+ const env={
+  document:{...events,documentElement:root,querySelector:()=>null,hidden:false},
+  window:{setInterval(fn,ms){assert.equal(ms,90);tick=fn;return 1;},clearInterval(){tick=undefined;}},
+  MutationObserver:class{observe(){}disconnect(){}},matchMedia:()=>events,performance:{now:()=>now},
+ };
+ const node={fftSize:1024,frequencyBinCount:512,context:{sampleRate:48000},
+  getFloatTimeDomainData(pcm){pcm.fill(level);},
+  getByteTimeDomainData(wave){wave.fill(128);},
+  getByteFrequencyData(bins){reads++;bins.fill(level?200:0);},
+ };
+ const api=localModule('music-analysis',{'./visualizer-idle':idle},env);
+ const stop=api.observeMusicLight(()=>node,()=>true);
+ function advance(count){for(let i=0;i<count;i++){now+=90;tick();}}
+ advance(40);
+ assert.ok(reads>0,'active analysis during settling');
+ const settled=reads;
+ advance(10);
+ assert.equal(reads-settled,0,'spectrum reads in 900 ms of parked silence');
+ level=.002;
+ advance(1);
+ assert.equal(reads,settled,'hysteresis keeps light parked');
+ level=.004;
+ advance(1);
+ assert.equal(reads,settled+1);
+ assert.ok(painted>0);
+ // Simulate the canvas reaching idle before the next background tick.
+ level=0;
+ const canvasGate=idle.idleFor(node);
+ assert.equal(canvasGate.update(now,0),false);
+ now+=3000;
+ assert.equal(canvasGate.update(now,0),true);
+ advance(1);
+ assert.equal(reads,settled+1,'the background honors the canvas gate immediately');
+ assert.notEqual(idle.idleFor({...node}),canvasGate);
+ stop();
+ assert.equal(tick,undefined);
+});
