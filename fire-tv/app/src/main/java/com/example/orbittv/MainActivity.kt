@@ -365,7 +365,7 @@ class MainActivity : Activity() {
             audio = (connection as OrbitAudioService.Connection).playback
             if (television && audio?.volume != 1f) audio?.volume = 1f
             audio?.observe(audioChanged)
-            updateAudioAnalysis()
+            updateAudioAnalysis(reconnect = true)
             audioChanged()
         }
         override fun onServiceDisconnected(component: ComponentName) {
@@ -711,7 +711,6 @@ class MainActivity : Activity() {
         musicWatch?.cancel()
         musicWatch = null
         motion.running = false
-        audio?.enableAnalysis(false)
         super.onPause()
     }
 
@@ -8934,11 +8933,10 @@ class MainActivity : Activity() {
         motion.invalidate()
     }
 
-    private fun updateAudioAnalysis() {
+    private fun updateAudioAnalysis(reconnect: Boolean = false) {
         val preview = page == "settings" && settingsSection == SettingsSection.VISUALIZERS
         val inline = television && page == "now-playing" && motion.inlineTvScope
-        setVisualizerAnalysis(motion.running && motion.visualizerVisible && (page == "visualizer" || preview || inline),
-            motion.effectiveVisualizer)
+        motion.syncVisualizerAnalysis(page == "visualizer" || preview || inline, reconnect)
     }
 
     private fun setVisualizerAnalysis(enabled: Boolean, visual: MusicVisual) {
