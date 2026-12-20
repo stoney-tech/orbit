@@ -17,6 +17,8 @@ A pending edit adds a referrer declaration to `website/app/(media)/layout.tsx` a
 
 ## Orbit visualizer handoff
 
+Start with the [visualizer handoff and real-device checklist](docs/VISUALIZER_HANDOFF.md).
+
 Android and Fire TV share the smooth, particle-free Oscilloscope (ORB-024). The TV Velvet Nebula background remains available. Linux alone offers [Strands (preview)](docs/VISUALIZER_STRANDS.md) alongside Classic, the default. The website lives in a separate private repository.
 
 ### Native idle and scope verification
