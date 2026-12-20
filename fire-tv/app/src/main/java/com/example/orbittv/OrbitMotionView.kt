@@ -14,6 +14,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
+import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
@@ -32,24 +33,74 @@ import kotlin.math.sin
 /** A single drawing layer behind Orbit's shell. Animation time survives navigation. */
 internal class OrbitMotionView(context: Context) : View(context) {
     var accent = 0xff62dfbf.toInt()
+        set(value) {
+            if (field == value) return
+            field = value
+            if (BuildConfig.FIRE_TV) invalidate()
+        }
     var reducedMotion = false
+        set(value) {
+            if (field == value) return
+            field = value
+            backdropChanged()
+        }
     var cycling = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (BuildConfig.FIRE_TV) invalidate()
+        }
     var backgroundEnabled = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (BuildConfig.FIRE_TV) invalidate()
+        }
     var targetIntensity = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            if (BuildConfig.FIRE_TV) invalidate()
+        }
     var lowDecoration = false
     var decorativeFrameDelay = 32L
     var backgroundSpeed = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            if (BuildConfig.FIRE_TV) invalidate()
+        }
     /** Set while fullscreen video covers the app, so the ambient backdrop stops redrawing underneath it. */
     var videoActive = false
         set(value) {
             if (field == value) return
             field = value
-            if (!value) invalidate()
+            backdropChanged()
         }
     var tvBackgroundStyle: TvAmbientStyle? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (BuildConfig.FIRE_TV) invalidate()
+        }
     var tvBackgroundBase = OrbitStyle.background
+        set(value) {
+            if (field == value) return
+            field = value
+            if (BuildConfig.FIRE_TV) invalidate()
+        }
     var tvBackgroundPrimary: Int? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (BuildConfig.FIRE_TV) invalidate()
+        }
     var tvBackgroundSecondary: Int? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (BuildConfig.FIRE_TV) invalidate()
+        }
     var tvAccentSource: ((elapsedMillis: Long, animationAllowed: Boolean) -> Int)? = null
     var orbSlot: View? = null
     private val television = BuildConfig.FIRE_TV && context.isOrbitTelevision()
@@ -79,16 +130,15 @@ internal class OrbitMotionView(context: Context) : View(context) {
         set(value) {
             if (field == value) return
             field = value
+            backdrop.release()
             if (value) tvAmbient?.releaseVividArtwork()
+            invalidate()
         }
     var running = false
         set(value) {
             if (field == value) return
             field = value
-            if (!value) {
-                cancelAmbientFrame()
-                removeCallbacks(pollAudio)
-            }
+            if (!value) stopMotion()
             if (value) {
                 xboxSurface?.onResume()
             } else {
@@ -129,6 +179,11 @@ internal class OrbitMotionView(context: Context) : View(context) {
     private val visible = Rect()
     private val orb by lazy(LazyThreadSafetyMode.NONE) { GlassOrb() }
     private var tvAmbient: TvAmbientRenderer? = null
+    private var backdropNode: RenderNode? = null
+    private val backdrop = TvBackdropRetention(
+        discard = { backdropNode?.discardDisplayList() },
+        redraw = { invalidate() }
+    )
     private val compactGraphics = context.getSystemService(android.app.ActivityManager::class.java)
         .let { it.isLowRamDevice || it.memoryClass <= 256 }
     private var lastStyle = 0L
@@ -209,11 +264,27 @@ internal class OrbitMotionView(context: Context) : View(context) {
         override fun onChange(selfChange: Boolean) = refreshMotion()
     }
 
+    private fun stopMotion() {
+        backdrop.stop {
+            cancelAmbientFrame()
+            removeCallbacks(pollAudio)
+        }
+    }
+
+    private fun backdropChanged() {
+        backdrop.invalidate()
+        invalidate()
+    }
+
     private fun refreshMotion() {
+        lastFrame = 0L
+        if (!running || !screenOn || !visibleToUser) {
+            stopMotion()
+            return
+        }
         cancelAmbientFrame()
         removeCallbacks(pollAudio)
-        lastFrame = 0L
-        if (running && screenOn && visibleToUser) invalidate()
+        backdropChanged()
     }
 
     override fun onAttachedToWindow() {
@@ -247,15 +318,14 @@ internal class OrbitMotionView(context: Context) : View(context) {
     private val powerSaveReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             powerSave = powerManager?.isPowerSaveMode == true
-            invalidate()
+            backdropChanged()
         }
     }
 
     override fun onDetachedFromWindow() {
         visibleToUser = false
-        cancelAmbientFrame()
+        stopMotion()
         context.contentResolver.unregisterContentObserver(scaleObserver)
-        removeCallbacks(pollAudio)
         tvAmbient?.releaseVividArtwork()
         stopTvScope()
         runCatching { context.unregisterReceiver(powerSaveReceiver) }
@@ -265,6 +335,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (visibility != VISIBLE) {
+            stopMotion()
             tvAmbient?.releaseVividArtwork()
             stopTvScope()
         } else invalidate()
@@ -311,10 +382,10 @@ internal class OrbitMotionView(context: Context) : View(context) {
         lastFrame = now
         val seconds = if (motion) now / 1000.0 else 0.0
         // The decorative backdrop and accent cycling hold still in battery saver and under fullscreen video.
-        val ambientMotion = motion && !powerSave && !videoActive
-        if (ambientMotion && (tvStyle == null || movingTvBackground)) backgroundPhase += wallDelta * backgroundSpeed
-        val animateIntensity = ambientMotion && (tvStyle == null || movingTvBackground)
-        intensity += (targetIntensity - intensity) * if (animateIntensity) (frameTime * 8f).coerceIn(0f, 1f) else 1f
+        val ambientMotion = ambientMotionAllowed(motion, powerSave, videoActive)
+        val animateBackdrop = ambientMotion && (tvStyle == null || movingTvBackground)
+        backgroundPhase = nextBackdropPhase(backgroundPhase, wallDelta, backgroundSpeed, animateBackdrop)
+        intensity += (targetIntensity - intensity) * if (animateBackdrop) (frameTime * 8f).coerceIn(0f, 1f) else 1f
         val cyclingNow = cycling && ambientMotion
         val measuredColor = when {
             cyclingNow && lastColor != 0 && now - lastStyle < 120 -> lastColor
@@ -330,12 +401,10 @@ internal class OrbitMotionView(context: Context) : View(context) {
             lastColor = measuredColor
         }
         val color = lastColor
-        if (!visualizerFullscreen) {
-            if (tvStyle != null) {
-                val ambient = tvAmbient ?: TvAmbientRenderer(context, onReady = { invalidate() }).also { tvAmbient = it }
-                ambient.draw(canvas, width.toFloat(), height.toFloat(), tvStyle, tvBackgroundBase,
-                    tvBackgroundPrimary ?: color, tvBackgroundSecondary, tvBackgroundPrimary == null, intensity, backgroundPhase)
-            } else if (backgroundEnabled) drawAmbient(canvas, color, if (ambientMotion) backgroundPhase else 0.0)
+        if (tvStyle != null) {
+            drawTvBackdrop(canvas, tvStyle, color, canAnimate, animateBackdrop)
+        } else if (!visualizerFullscreen && backgroundEnabled) {
+            drawAmbient(canvas, color, if (ambientMotion) backgroundPhase else 0.0)
         }
         val visibleOrb = !visualizerFullscreen && drawInSlot(canvas, orbSlot) { width, height ->
             orb.draw(canvas, width, height, color, seconds)
@@ -399,23 +468,43 @@ internal class OrbitMotionView(context: Context) : View(context) {
                 // Paused or silent: Xbox keeps its slow ambient drift at about 30 fps, 2D scenes just poll for audio.
                 scheduleIdle(mode)
             } else if (usingTvScope) {
-                postInvalidateDelayed(when {
-                    !scopeLive || !motion -> 90L
-                    inlineTvScope -> 42L
-                    else -> 33L
-                })
+                postInvalidateDelayed(scopeDelay(scopeLive, motion, inlineTvScope))
             } else if (motion) {
                 postInvalidateOnAnimation()
             } else if (mode != MusicVisual.XBOX) {
                 postInvalidateDelayed(80)
             }
-        } else if (motion && visibleOrb && (compactGraphics || lowDecoration)) {
-            postInvalidateDelayed(decorativeFrameDelay)
         } else if (motion && visibleOrb) {
-            postInvalidateOnAnimation()
+            val interval = orbDelay(compactGraphics || lowDecoration, decorativeFrameDelay)
+            if (interval == null) postInvalidateOnAnimation() else postInvalidateDelayed(interval)
         } else if (delay != null && !ambientPending) {
             ambientPending = postDelayed(ambientFrame, delay)
         }
+    }
+
+    // Record only the backdrop. The orb and visualizer still draw above it in the glass scene.
+    private fun drawTvBackdrop(canvas: Canvas, style: TvAmbientStyle, color: Int, active: Boolean, moving: Boolean) {
+        val pass = backdrop.pass(visualizerFullscreen, moving, active && canvas.isHardwareAccelerated,
+            !moving && backdropNode?.hasDisplayList() == true, width, height, style, tvBackgroundBase,
+            tvBackgroundPrimary, tvBackgroundSecondary, color, intensity, backgroundPhase)
+        if (pass == BackdropPass.SKIP) return
+        val ambient = tvAmbient ?: TvAmbientRenderer(context, onReady = backdrop::artworkReady).also { tvAmbient = it }
+        fun render(target: Canvas) {
+            ambient.draw(target, width.toFloat(), height.toFloat(), style, tvBackgroundBase,
+                tvBackgroundPrimary ?: color, tvBackgroundSecondary, tvBackgroundPrimary == null, intensity, backgroundPhase)
+        }
+        if (pass == BackdropPass.DIRECT) return render(canvas)
+        val node = backdropNode ?: RenderNode("Orbit TV backdrop").also { backdropNode = it }
+        if (pass == BackdropPass.RECORD) {
+            node.setPosition(0, 0, width, height)
+            val recording = node.beginRecording()
+            try {
+                render(recording)
+            } finally {
+                node.endRecording()
+            }
+        }
+        canvas.drawRenderNode(node)
     }
 
     private inline fun drawInSlot(canvas: Canvas, slot: View?, render: (Float, Float) -> Unit): Boolean {
@@ -482,6 +571,20 @@ internal class OrbitMotionView(context: Context) : View(context) {
         private fun ink(color: Int, alpha: Int) = (color and 0xffffff) or (alpha shl 24)
         internal const val idlePollMs = VisualizerIdle.pollMs
         internal const val idleXboxFrameMs = 33L
+
+        internal fun ambientMotionAllowed(motion: Boolean, powerSave: Boolean, video: Boolean) =
+            motion && !powerSave && !video
+
+        internal fun nextBackdropPhase(phase: Double, elapsed: Float, speed: Float, moving: Boolean) =
+            if (moving) phase + elapsed * speed else phase
+
+        internal fun scopeDelay(live: Boolean, motion: Boolean, inline: Boolean) = when {
+            !live || !motion -> 90L
+            inline -> 42L
+            else -> 33L
+        }
+
+        internal fun orbDelay(compact: Boolean, delay: Long): Long? = if (compact) delay else null
 
         /**
          * Next ambient redraw, or null when nothing on the backdrop changes.
@@ -677,5 +780,67 @@ internal class OrbitMotionView(context: Context) : View(context) {
             path.moveTo(a.x, a.y + yOffset)
             path.lineTo(b.x, b.y + yOffset)
         }
+    }
+}
+
+internal enum class BackdropPass { SKIP, DIRECT, RECORD, REPLAY }
+
+// Keep the exact renderer inputs without allocating a cache key per foreground frame.
+internal class TvBackdropRetention(private val discard: () -> Unit, private val redraw: () -> Unit) {
+    private var valid = false
+    private var width = 0
+    private var height = 0
+    private var style: TvAmbientStyle? = null
+    private var base = 0
+    private var primary: Int? = null
+    private var secondary: Int? = null
+    private var accent = 0
+    private var intensity = 0f
+    private var phase = 0.0
+
+    fun invalidate() { valid = false }
+
+    fun artworkReady() {
+        invalidate()
+        redraw()
+    }
+
+    fun release() {
+        invalidate()
+        discard()
+    }
+
+    inline fun stop(cancel: () -> Unit) {
+        cancel()
+        release()
+    }
+
+    fun pass(fullscreen: Boolean, moving: Boolean, hardware: Boolean, displayList: Boolean, width: Int, height: Int,
+             style: TvAmbientStyle, base: Int, primary: Int?, secondary: Int?, accent: Int,
+             intensity: Float, phase: Double): BackdropPass {
+        if (fullscreen) {
+            invalidate()
+            return BackdropPass.SKIP
+        }
+        // Even a zero-delta tick belongs to the animated path. Never record it.
+        if (moving) {
+            if (valid) release()
+            return BackdropPass.DIRECT
+        }
+        if (!hardware || width <= 0 || height <= 0) return BackdropPass.DIRECT
+        if (valid && displayList && this.width == width && this.height == height && this.style == style &&
+            this.base == base && this.primary == primary && this.secondary == secondary && this.accent == accent &&
+            this.intensity == intensity && this.phase == phase) return BackdropPass.REPLAY
+        this.width = width
+        this.height = height
+        this.style = style
+        this.base = base
+        this.primary = primary
+        this.secondary = secondary
+        this.accent = accent
+        this.intensity = intensity
+        this.phase = phase
+        valid = true
+        return BackdropPass.RECORD
     }
 }
