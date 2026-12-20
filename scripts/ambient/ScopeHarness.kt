@@ -82,6 +82,23 @@ class ScopeHarness {
         return first / 800..last / 800
     }
 
+    @Test fun fullscreenGridAndGradientSurviveInlineSizeAndAccentChanges() {
+        val scope = OrbitScopeVisual(1f, false)
+        val signal = OrbitMusicSignal()
+        fun frame(renderer: OrbitScopeVisual, width: Float, tint: Int, inline: Boolean): IntArray {
+            bitmap.eraseColor(0)
+            renderer.draw(canvas, width, 400f, tint, signal, 0f, options, true, inline)
+            bitmap.getPixels(pixels, 0, 800, 0, 0, 800, 400)
+            return pixels.copyOf()
+        }
+        val first = frame(scope, 800f, -1, false)
+        frame(scope, 320f, 0xff22ccaa.toInt(), true)
+        assertArrayEquals(first, frame(scope, 800f, -1, false))
+        frame(scope, 640f, 0xff4455ff.toInt(), true)
+        assertArrayEquals(frame(OrbitScopeVisual(1f, false), 640f, 0xff4455ff.toInt(), false),
+            frame(scope, 640f, 0xff4455ff.toInt(), false))
+    }
+
     @Test fun paintedTraceHasBoundsSymmetryAndWaveDetail() = Feed().use { feed ->
         val scope = OrbitScopeVisual(1f, false)
         feed.next(28000)

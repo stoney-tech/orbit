@@ -244,6 +244,14 @@ internal class OrbitMusicVisuals(private val density: Float, private val compact
         val amplitude = spacing * fallingAmplitude
         canvas.save()
         canvas.translate(0f, height * fallingTop + (rowPosition + history.lastIndex) * spacing)
+        // The rows share a brush. Only their opacity and hardware glow pass vary within a frame.
+        val thickness = options.thickness * density
+        val glow = if (quality > 0) fallingGlow(bass, options.glow) * density else 0f
+        val wideStroke = glow > 0f && canvas.isHardwareAccelerated
+        val shadow = glow > 0f && !wideStroke
+        stroke.color = color
+        if (!wideStroke) stroke.strokeWidth = thickness
+        if (shadow) stroke.setShadowLayer(glow, 0f, 0f, color)
         for (row in history.lastIndex downTo 0) {
             val index = (front + row) % history.size
             val path = paths[index]
@@ -253,23 +261,17 @@ internal class OrbitMusicVisuals(private val density: Float, private val compact
             }
             val depth = row + rowPosition
             val alpha = (fallingOpacity(depth, bass, options.brightness) * 255).roundToInt()
-            val thickness = options.thickness * density
-            val glow = if (quality > 0) fallingGlow(bass, options.glow) * density else 0f
-            if (glow > 0f && canvas.isHardwareAccelerated) {
-                stroke.color = color
+            if (wideStroke) {
                 stroke.alpha = (alpha * .28f).roundToInt()
                 stroke.strokeWidth = thickness + glow
                 canvas.drawPath(path, stroke)
-            } else if (glow > 0f) {
-                stroke.setShadowLayer(glow, 0f, 0f, color)
+                stroke.strokeWidth = thickness
             }
-            stroke.color = color
             stroke.alpha = alpha
-            stroke.strokeWidth = thickness
             canvas.drawPath(path, stroke)
-            if (glow > 0f && !canvas.isHardwareAccelerated) stroke.clearShadowLayer()
             canvas.translate(0f, -spacing)
         }
+        if (shadow) stroke.clearShadowLayer()
         canvas.restore()
     }
 
@@ -277,8 +279,10 @@ internal class OrbitMusicVisuals(private val density: Float, private val compact
         path.rewind()
         path.moveTo(inset, -samples[0] * amplitude)
         val dx = span / samples.lastIndex
-        for (point in step until samples.lastIndex step step) {
+        var point = step
+        while (point < samples.lastIndex) {
             path.lineTo(inset + point * dx, -samples[point] * amplitude)
+            point += step
         }
         path.lineTo(inset + span, -samples.last() * amplitude)
     }
