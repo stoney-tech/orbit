@@ -23,10 +23,15 @@ internal class TvVividMotion {
     private val bounds = RectF()
 
     fun palette(key: Int, reflection: Int, rim: Int) {
-        colors[0] = key
-        colors[1] = reflection
-        colors[2] = rim
-        for (i in colors.indices) filters[i] = PorterDuffColorFilter(colors[i], PorterDuff.Mode.SRC_IN)
+        setTone(0, key)
+        setTone(1, reflection)
+        setTone(2, rim)
+    }
+
+    private fun setTone(index: Int, color: Int) {
+        if (colors[index] == color && filters[index] != null) return
+        colors[index] = color
+        filters[index] = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
     }
 
     fun draw(canvas: Canvas, scene: TvVividScene, width: Float, height: Float, intensity: Float, angle: Double) {

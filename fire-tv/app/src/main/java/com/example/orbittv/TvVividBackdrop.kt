@@ -49,7 +49,7 @@ internal fun vividPigment(argb: Int): Int {
     val red = argb ushr 16 and 0xff
     val green = argb ushr 8 and 0xff
     val blue = argb and 0xff
-    val peak = maxOf(red, green, blue, 1)
+    val peak = maxOf(red, green, blue).coerceAtLeast(1)
     val luminance = .2126 * vividLinear(red) + .7152 * vividLinear(green) + .0722 * vividLinear(blue)
     val exposure = minOf(
         1.0, vividPigmentLuminanceLimit / luminance.coerceAtLeast(.001),
@@ -76,20 +76,34 @@ internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bounds = RectF()
     private val source = Rect()
-    private val light = TvVividMotion()
-    private var scene: TvVividScene? = null
-    private var primary = 0
-    private var secondary: Int? = null
-    private var customPalette = false
-    private var ground = 0
-    private var tint: ColorMatrixColorFilter? = null
+    private class Palette {
+        var scene: TvVividScene? = null
+        var primary = 0
+        var secondary: Int? = null
+        var custom = false
+        var ground = 0
+        var mainTone = 0
+        var reflectedTone = 0
+        var tint: ColorMatrixColorFilter? = null
+        val light = TvVividMotion()
+
+        fun matches(next: TvVividScene, key: Int, reflection: Int?, tinted: Boolean) =
+            scene == next && custom == tinted && (!tinted || (primary == key && secondary == reflection))
+    }
+
+    // Keep scene artwork outside the palette cache. The renderer still retains just one full image.
+    private val palettes = Array(4) { Palette() }
+    private var nextSlot = 0
+    private var current = palettes[0]
+    private val matrix = FloatArray(20).apply { this[18] = 1f }
 
     fun draw(canvas: Canvas, width: Float, height: Float, next: TvVividScene, key: Int, reflection: Int?,
              custom: Boolean, intensity: Float, elapsedSeconds: Double) {
-        if (scene != next || custom != customPalette || custom && (key != primary || reflection != secondary)) {
-            updatePalette(next, key, reflection, custom)
+        if (!current.matches(next, key, reflection, custom)) {
+            current = palettes.firstOrNull { it.matches(next, key, reflection, custom) }
+                ?: preparePalette(next, key, reflection, custom)
         }
-        brush.color = ground
+        brush.color = current.ground
         brush.colorFilter = null
         canvas.drawRect(0f, 0f, width, height, brush)
         val strength = intensity.coerceIn(0f, 1.5f)
@@ -109,28 +123,31 @@ internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean
             val h = maxOf(height, width * (9f / 16f))
             bounds.set((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f)
             brush.alpha = (strength * 170f).roundToInt()
-            brush.colorFilter = tint
+            brush.colorFilter = current.tint
             canvas.drawBitmap(artwork, if (bitmap == null) source else null, bounds, brush)
         }
-        if (!thumbnail) light.draw(canvas, next, width, height, strength, next.angle(elapsedSeconds))
+        if (!thumbnail) current.light.draw(canvas, next, width, height, strength, next.angle(elapsedSeconds))
         canvas.restoreToCount(clip)
     }
 
     fun releaseArtwork() = art.release()
 
-    private fun updatePalette(next: TvVividScene, key: Int, reflection: Int?, custom: Boolean) {
-        scene = next
-        primary = key
-        secondary = reflection
-        customPalette = custom
+    private fun preparePalette(next: TvVividScene, key: Int, reflection: Int?, custom: Boolean): Palette {
+        val slot = palettes[nextSlot]
+        nextSlot = (nextSlot + 1) % palettes.size
+        slot.scene = next
+        slot.primary = key
+        slot.secondary = reflection
+        slot.custom = custom
         val mainLight = vividPigment(if (custom) key else next.mainLight)
         val reflected = vividPigment(if (custom) reflection ?: blendARGB(key, 0xffffffff.toInt(), .24f) else next.reflectedLight)
         val rim = vividPigment(if (custom) blendARGB(mainLight, reflected, .50f) else next.rimLight)
-        ground = if (custom) blendARGB(0xff070b10.toInt(), mainLight, .065f) else next.ground
-        light.palette(mainLight, reflected, rim)
-        tint = if (custom) {
+        slot.ground = if (custom) blendARGB(0xff070b10.toInt(), mainLight, .065f) else next.ground
+        slot.light.palette(mainLight, reflected, rim)
+        slot.tint = if (!custom) null else palettes.firstOrNull {
+            it.mainTone == mainLight && it.reflectedTone == reflected && it.tint != null
+        }?.tint ?: run {
             // The source art's green detail carries the key. Its other channels carry reflected color.
-            val matrix = FloatArray(20)
             for (row in 0..2) {
                 val shift = 16 - 8 * row
                 val main = (mainLight ushr shift and 0xff) / vividMaxChannel.toFloat()
@@ -139,9 +156,11 @@ internal class TvVividBackdrop(context: Context?, private val thumbnail: Boolean
                 matrix[row * 5 + 1] = .56f * main
                 matrix[row * 5 + 2] = .22f * side
             }
-            matrix[18] = 1f
             ColorMatrixColorFilter(matrix)
-        } else null
+        }
+        slot.mainTone = mainLight
+        slot.reflectedTone = reflected
+        return slot
     }
 }
 
