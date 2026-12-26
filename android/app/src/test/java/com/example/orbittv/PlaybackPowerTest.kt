@@ -87,6 +87,29 @@ class PlaybackPowerTest {
             "elapsedAudioUs=$latencyUs pollUs=$micros")
     }
 
+    @Test fun reactiveSnapshotComesFromTheExistingPlaybackWindowOnlyOnRequest() {
+        sample.wantsReactive = true
+        val tone: (Int) -> Int = { (sin(2 * PI * 100 * it / 48000) * 14000).toInt() }
+        queue(1024, tone, tone)
+        analysis.playbackPositionUs = 21_334L
+        analysis.copyXboxInto(sample)
+        worker.submit {}.get(2, TimeUnit.SECONDS)
+        analysis.copyXboxInto(sample)
+        assertTrue(sample.reactive.available)
+        assertEquals(48_000, sample.reactive.sampleRate)
+        assertEquals(21_334L, sample.reactive.positionUs)
+        assertEquals(sample.pcmRms, sample.reactive.rms, .00001f)
+        assertTrue(sample.reactive.bands[1] > 0f)
+        sample.wantsReactive = false
+        queue(1024, tone, tone)
+        analysis.playbackPositionUs = 42_667L
+        analysis.copyXboxInto(sample)
+        worker.submit {}.get(2, TimeUnit.SECONDS)
+        analysis.copyXboxInto(sample)
+        assertFalse(sample.reactive.available)
+        assertTrue(sample.active)
+    }
+
     @Test fun oppositeChannelsAndWideStereoKeepTheGateAwakeWithoutChangingTheDownmix() {
         for (ratio in listOf(-1.0, -.8, 1.0)) {
             analysis.flush()

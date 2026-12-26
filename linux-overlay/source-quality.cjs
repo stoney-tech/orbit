@@ -12,9 +12,9 @@ const fileLimit=8,referenceLimit=2;
 
 // One ordered search supplies this session. It retains the account files while the
 // existing external providers discover candidates, and verifies only contenders.
-function createQualitySession({lookup,maximum,owned,discover,associate,files,sign,match,stage,signal,pickFile}){
+function createQualitySession({lookup,maximum,owned,discover,associate,files,sign,reopen,match,stage,signal,pickFile}){
  const all=new Map(), attempts=new Map(), rejected=new Set(), tried=new Set();
- let mismatched=false;
+ let mismatched=false, selectedFile, choosing=false;
  let initialized=false, discoveryError, incomplete=false, unconfigured=false, cacheMiss=false, failedFile=false;
  const permitted=candidate=>!maximum||height(candidate.quality)>0&&height(candidate.quality)<=maximum;
  // Only a title checked by the file matcher can enter the yearless pool.
@@ -98,7 +98,40 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
  function remaining(){
   return [...all.values()].filter(item=>!rejected.has(item.id)&&!tried.has(item.id)&&permitted(item));
  }
+ function selected(candidate,url){
+  signal.throwIfAborted();
+  selectedFile=candidate;
+  tried.add(candidate.id);
+  stage({stage:'selected',source:candidate.source??'TorBox',resolution:candidate.quality,
+   resolutionEvidence:candidate.resolutionEvidence,ready:true,delivery:'unmeasured'});
+  stage({stage:'stream-ready'});
+  return {url,id:candidate.id,label:candidate.label,sources:options()};
+ }
+ const unavailable=error=>error.reason==='not-found'||error.reason==='source'&&error.problem==='unavailable';
+ // Once a file was selected, retries can never re-enter discovery, association or a chooser.
+ async function continueReady(){
+  signal.throwIfAborted();
+  const pin=selectedFile;
+  if(!choosing&&reopen&&lookup.episode&&Number.isInteger(lookup.season)&&(lookup.year||lookup.imdbId)&&
+     pin.confidence>=2&&typeof pin.edition==='string'&&pin.fileKey){
+   for(const candidate of remaining().filter(item=>item.reference&&item.fileKey&&height(item.quality)>0&&
+      item.confidence===pin.confidence&&item.edition===pin.edition).sort(rank)){
+    if(tried.size>=fileLimit){stage({stage:'verification-limit'});break;}
+    signal.throwIfAborted();
+    tried.add(candidate.id);
+    try{return selected(candidate,await reopen(candidate));}
+    catch(error){
+     signal.throwIfAborted();
+     if(!unavailable(error))throw error;
+     rejected.add(candidate.id);
+     stage({stage:'candidate-unavailable'});
+    }
+   }
+  }
+  throw Error('No more playable releases were found.');
+ }
  async function next(){
+  if(selectedFile)return continueReady();
   await init();
   while(tried.size<fileLimit){
    signal.throwIfAborted();
@@ -116,15 +149,19 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
      continue;
     }
     tried.add(candidate.id);
+    selectedFile=candidate;
     const url=await sign(candidate.reference);
     signal.throwIfAborted();
     if(remaining().some(item=>height(item.quality)>height(candidate.quality)))stage({stage:'verification-limit'});
-    stage({stage:'selected',source:candidate.source??'TorBox',resolution:candidate.quality,
-     resolutionEvidence:candidate.resolutionEvidence,ready:true,delivery:'unmeasured'});
-    stage({stage:'stream-ready'});
-    return {url,id:candidate.id,label:candidate.label,sources:options()};
+    return selected(candidate,url);
    }catch(error){
     signal.throwIfAborted();
+    if(candidate.reference){
+     if(!unavailable(error))throw error;
+     rejected.add(candidate.id);
+     stage({stage:'candidate-unavailable'});
+     return continueReady();
+    }
     if(error.reason==='credentials'||error.problem==='configuration')throw error;
     if(error.reason==='not-found')mismatched=true;
     else failedFile=true;
@@ -143,6 +180,11 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
   throw Object.assign(Error('No matching releases were found.'),{reason:'not-found'});
  }
  async function choose(id){
+  if(choosing)return null;
+  choosing=true;
+  try{return await manual(id);}finally{choosing=false;}
+ }
+ async function manual(id){
   signal.throwIfAborted();
   const candidate=[...all.values()].find(item=>item.id===id&&!rejected.has(item.id));
   if(!candidate)return null;
@@ -156,6 +198,8 @@ function createQualitySession({lookup,maximum,owned,discover,associate,files,sig
   }
   const url=await sign(selected.reference);
   signal.throwIfAborted();
+  selectedFile=selected;
+  tried.add(selected.id);
   return {url,id:selected.id,label:selected.label,sources:options()};
  }
  return {next,choose};

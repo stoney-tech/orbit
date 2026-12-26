@@ -11,10 +11,12 @@ internal data class PlaybackCandidate(
     val onDevice: Boolean,
     val listedByTorBox: Boolean = false,
     val bytes: Long? = null,
+    val verifySaved: Boolean = false,
 )
 
 internal data class OpenedVideo(val entry: MediaEntry, val uri: String,
-                                val alternatives: List<PlaybackSourceOption> = emptyList())
+                                val alternatives: List<PlaybackSourceOption> = emptyList(),
+                                val episodeRequest: Movie? = null)
 
 private data class CachedPlaybackReference(val source: DiscoveredSource, val method: ProviderSearchMethod,
                                            val publisherFile: PublisherFile?, val resolutionHint: String?) {
@@ -30,9 +32,10 @@ internal fun scopedFiles(target: VideoIdentity, files: List<PlaybackCandidate>, 
     val confirmed = distinct.filter { it.match == PlayMatch.VERIFIED }
     if (confirmed.isNotEmpty()) return confirmed
     val years = catalogueYears + listOfNotNull(target.year) + distinct.mapNotNull { it.entry.playbackIdentity()?.year }
-    if (years.size > 1) return distinct
+    // Uniqueness is not evidence of a show's edition. Require an explicit selection.
+    if (target.episode != null || years.size > 1) return distinct
     // Size is supporting evidence only after exact title, type and year checks.
-    val supported = distinct.filter { target.episode != null || (it.bytes ?: 0L) >= 100L * 1024 * 1024 }
+    val supported = distinct.filter { (it.bytes ?: 0L) >= 100L * 1024 * 1024 }
     val best = supported.singleOrNull() ?: distinct.singleOrNull()?.takeIf { complete }
     return if (best == null) distinct else listOf(best.copy(match = PlayMatch.VERIFIED))
 }
@@ -86,7 +89,9 @@ internal class PlaybackLookup(
         if (options.any { it.match == PlayMatch.POSSIBLE }) throw ChooseFile(target, options)
         val candidate = rank(options).firstOrNull()
             ?: throw ProviderFailure("TorBox didn’t list a file that Orbit could verify for this title or episode. Check Browse TorBox files.")
-        return open(target, candidate, status)
+        return if (target.season != null && target.episode != null)
+            episodeRequest(target, candidate, rank(options))
+        else open(target, candidate, status)
     }
 
     fun openBest(target: VideoIdentity, refreshTorBox: Boolean = false,
@@ -500,6 +505,20 @@ internal class PlaybackLookup(
                 continue
             }
             if (known == null) break
+            if (target.episode != null && target.season != null) {
+                // Keep the initial provider and quality policy. The player owns attempts from
+                // here, including an error in the initial HTTPS probe before mpv exists.
+                val ranked = rank(candidates.values.filter { quality.permits(height(it)) })
+                val saved = library.continueWatching(ranked.map { it.entry }).firstOrNull()
+                val selected = ranked.firstOrNull { it.entry == saved } ?: known
+                val manual = cached.values.filter { it.source.hash !in queued && it.publisherFile == null }
+                    .sortedByDescending { it.height ?: 0 }.take(20).map {
+                        PlaybackSourceOption("magnet:?xt=urn:btih:${it.source.hash}", it.source.title,
+                            it.resolutionHint, cachedReference = true)
+                    }
+                return PlaybackLookupResult(episodeRequest(target, selected, ranked, manual, resume = true),
+                    searchDetails = details.distinct())
+            }
             tried += known.entry.uri
             try {
                 val file = open(target, known, reportStep)
@@ -613,10 +632,39 @@ internal class PlaybackLookup(
         PlaybackCandidate(entry, match, downloads.savedUri(entry.id) != null, listedByTorBox = true, bytes = file.bytes)
     }
 
+    /** Direct details and Saved sources do not perform another account or catalogue search. */
+    fun openSaved(entry: MediaEntry): OpenedVideo {
+        val target = entry.playbackIdentity()
+        if (target?.episode == null || target.season == null)
+            return OpenedVideo(entry, resolveVideo(context, entry, scope))
+        val saved = libraryMatches(target)
+        val first = saved.firstOrNull { it.entry.uri == entry.uri }
+            ?: PlaybackCandidate(entry, target.playMatch(target) ?: PlayMatch.POSSIBLE, false)
+        return episodeRequest(target, first, saved.filter { it.match == PlayMatch.VERIFIED }, resume = true)
+    }
+
+    fun selected(target: VideoIdentity, first: PlaybackCandidate, ranked: List<PlaybackCandidate>): OpenedVideo =
+        if (target.season != null && target.episode != null)
+            episodeRequest(target, first, ranked)
+        else open(target, first)
+
+    private fun episodeRequest(target: VideoIdentity, first: PlaybackCandidate, ranked: List<PlaybackCandidate>,
+                               manual: List<PlaybackSourceOption> = emptyList(), resume: Boolean = false): OpenedVideo {
+        val entry = first.entry.copy(title = target.match.display, videoIdentity = target,
+            seriesKey = target.watchKey ?: first.entry.seriesKey)
+        val checkpoint = library.resumeHandoff(first.entry)
+        val files = (listOf(first) + ranked).distinctBy { it.entry.uri }.map { it.episodeFile() }
+        val previous = if (resume && checkpoint != null) library.lastPlayingFile(first.entry) else null
+        val movie = Movie(title = entry.title, resumeSource = entry.uri, identity = target,
+            sourceKey = first.entry.uri, releaseName = first.entry.originalName, sourceOptions = manual,
+            episodeFiles = files, handoff = checkpoint, rememberedEpisodeFile = previous)
+        return OpenedVideo(entry, "", episodeRequest = movie)
+    }
+
     fun open(target: VideoIdentity, candidate: PlaybackCandidate, status: (String) -> Unit = {}): OpenedVideo {
         val entry = candidate.entry.copy(title = target.match.display, videoIdentity = target,
             seriesKey = target.watchKey ?: candidate.entry.seriesKey)
-        return OpenedVideo(entry, resolveVideo(context, entry, scope, status))
+        return OpenedVideo(entry, resolveVideo(context, entry, scope, candidate, status))
     }
 
     private fun libraryMatches(target: VideoIdentity): List<PlaybackCandidate> =

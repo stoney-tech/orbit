@@ -63,11 +63,12 @@ internal data class OrionPageEvidence(val details: List<String>, val incomplete:
             val remaining = daily.reportedCount("remaining")
             val limit = daily.reportedCount("limit")
             val incomplete = returned > orionResultLimit || if (total == null) returned >= orionResultLimit else total > returned
-            val details = mutableListOf("Orion · first page, video quality descending · $returned returned · limit $orionResultLimit")
-            if (total != null) details += "Orion · $total total reported by the service"
+            val details = mutableListOf("Orion · first page, video quality descending · ${boundedCount(returned)} returned · limit $orionResultLimit")
+            fun display(value: Long) = if (value > 9_999) "9999+" else value.toString()
+            if (total != null) details += "Orion · ${display(total)} total reported by the service"
             if (remaining != null) details += if (limit != null && remaining <= limit) {
-                "Orion · $remaining of $limit daily units remaining in this response"
-            } else "Orion · $remaining daily units remaining in this response"
+                "Orion · ${display(remaining)} of ${display(limit)} daily units remaining in this response"
+            } else "Orion · ${display(remaining)} daily units remaining in this response"
             if (incomplete) details += "Orion · the first page did not establish complete coverage. No additional page was requested."
             return OrionPageEvidence(details, incomplete)
         }

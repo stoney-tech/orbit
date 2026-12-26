@@ -1,12 +1,15 @@
 const assert = require('node:assert/strict');
 const {EventEmitter, once} = require('node:events');
 const fs = require('node:fs/promises');
+const {existsSync} = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const {test} = require('node:test');
 
 const source = path.resolve(__dirname, '..');
+const baseline = path.resolve(source, '../baseline');
+const exportedBaseline = path.resolve(source, '../linux-release/work/orbit-ui-native/baseline');
 const fixtureHash = 'a'.repeat(40);
 
 async function temporaryDirectory(t) {
@@ -141,7 +144,7 @@ test('the configured source lookup works on normal routing and blocks redirects'
   await fs.mkdir(native, {recursive: true});
   await Promise.all([
     fs.copyFile(path.join(source, 'connector-source-offers.cjs'), path.join(folder, 'connector-source-offers.cjs')),
-    fs.copyFile(path.join(source, '..', 'baseline', 'connector-video-match.cjs'), path.join(folder, 'connector-video-match.cjs')),
+    fs.copyFile(path.join(existsSync(baseline) ? baseline : exportedBaseline, 'connector-video-match.cjs'), path.join(folder, 'connector-video-match.cjs')),
     fs.writeFile(path.join(native, 'norbits_torrent_search.py'), `
 from urllib.parse import urlencode
 from urllib.request import urlopen

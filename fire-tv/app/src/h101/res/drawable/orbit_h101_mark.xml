@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="96dp" android:height="96dp" android:gravity="center" android:drawable="@drawable/orbit_brand" />
+    <item android:width="60dp" android:height="24dp" android:gravity="bottom|center_horizontal" android:drawable="@drawable/orbit_h101_badge" />
+</layer-list>

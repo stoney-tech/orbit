@@ -252,6 +252,7 @@ module.exports=function createPlayer({app,win,settings,onProgress,playbackExtras
    if(webAddress)args.push('--cache=yes','--cache-secs=180','--demuxer-max-bytes=256MiB','--demuxer-max-back-bytes=24MiB');
    if(prefs.audioLanguage)args.push('--alang='+prefs.audioLanguage);
    if(prefs.audio!=='auto')args.push('--audio-device='+prefs.audio);
+   if(options.startPaused===true)args.push('--pause=yes');
    if(Number.isFinite(position)&&position>=5)args.push('--start='+position);
    if(webAddress)args.push('--playlist=-');else args.push('--',url);
    child=spawn('mpv',args,{stdio:[webAddress?'pipe':'ignore','ignore','ignore']});
@@ -260,7 +261,7 @@ module.exports=function createPlayer({app,win,settings,onProgress,playbackExtras
    const session={id,child,surface:embedded,connection:null,started:false,reason:null,
     audioRoute:null,audioRouteRevision:0,bitstream:'',manualAudio:false,
     progressId,progressKind,sources,resolveSource:options.resolveSource,watchProgress:options.watchProgress,state:{id,title:String(title||'Video').slice(0,200),position:0,duration:0,
-     paused:false,buffering:true,seekable:false,tracks:[],devices:[],volume:100,speed:1,
+     paused:options.startPaused===true,buffering:true,seekable:false,tracks:[],devices:[],volume:100,speed:1,
      controlsTimeout:prefs.controlsTimeout,tv:prefs.interfaceMode==='tv',episodes,season,episode,prefs,subtitleDefaults,sourceInfo,sources:sources.map(({id,label})=>({id,label})),
      nextEpisode:typeof nextEpisode==='string'&&/^S\d{1,3} E\d{1,4}$/.test(nextEpisode)?nextEpisode:null}};
    function setPlaybackFile(selectedUrl,reference) {

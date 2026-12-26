@@ -25,7 +25,7 @@ class OrbitScopeTest {
     }
 
     @Test fun nebulaIsGoneAndSavedChoicesMoveToTheOscilloscope() {
-        assertEquals(listOf(MusicVisual.XBOX, MusicVisual.SCOPE, MusicVisual.LINES), MusicVisual.entries)
+        assertEquals(listOf(MusicVisual.XBOX, MusicVisual.SCOPE, MusicVisual.LINES, MusicVisual.PLASMA_TERRAIN, MusicVisual.OBSIDIAN, MusicVisual.PRISM, MusicVisual.PHOSPHOR), MusicVisual.entries)
         for (saved in listOf("Nebula", "nebula", "NEBULA", "Oscilloscope", "scope")) {
             assertEquals(MusicVisual.SCOPE, MusicVisual.saved(saved))
         }

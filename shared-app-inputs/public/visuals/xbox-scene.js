@@ -108,10 +108,19 @@ window.createXboxScene=gl=>{
  gl.uniform1i(locations.audio,1);
  let width=0,height=0,index=0;
 
- function draw(state){
+ function draw(state,offscreen){
+  // Terrain shares this exact plasma pass in the same WebGL context. A regular
+  // caller still presents the original full-size scene and feedback unchanged.
+  const nextWidth=offscreen?.width??gl.canvas.width,nextHeight=offscreen?.height??gl.canvas.height;
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER,quad);
+  gl.enableVertexAttribArray(position);
+  gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.BLEND);
   gl.activeTexture(gl.TEXTURE0);
-  if(width!==gl.canvas.width||height!==gl.canvas.height){
-   width=gl.canvas.width;height=gl.canvas.height;index=0;
+  if(width!==nextWidth||height!==nextHeight){
+   width=nextWidth;height=nextHeight;index=0;
    gl.viewport(0,0,width,height);
    for(let target=0;target<2;target++){
     gl.bindTexture(gl.TEXTURE_2D,history[target]);
@@ -122,6 +131,7 @@ window.createXboxScene=gl=>{
    }
    gl.uniform2f(locations.resolution,width,height);
   }
+  gl.viewport(0,0,width,height);
   for(const name of uniforms)gl.uniform1f(locations[name],state[name]??(name==='brightness'?1:0));
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D,audio);
@@ -135,6 +145,7 @@ window.createXboxScene=gl=>{
   gl.drawArrays(gl.TRIANGLES,0,6);
   index=1-index;
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  if(offscreen)return history[index];
   gl.bindTexture(gl.TEXTURE_2D,history[index]);
   gl.uniform1f(locations.copyOnly,1);
   gl.drawArrays(gl.TRIANGLES,0,6);

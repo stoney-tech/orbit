@@ -14,7 +14,8 @@ internal data class PlaybackCandidate(
 )
 
 internal data class OpenedVideo(val entry: MediaEntry, val uri: String,
-                                val alternatives: List<PlaybackSourceOption> = emptyList())
+                                val alternatives: List<PlaybackSourceOption> = emptyList(),
+                                val episodeRequest: Movie? = null)
 
 private data class CachedPlaybackReference(val source: DiscoveredSource, val method: ProviderSearchMethod,
                                            val publisherFile: PublisherFile?, val resolutionHint: String?) {
@@ -30,9 +31,10 @@ internal fun scopedFiles(target: VideoIdentity, files: List<PlaybackCandidate>, 
     val confirmed = distinct.filter { it.match == PlayMatch.VERIFIED }
     if (confirmed.isNotEmpty()) return confirmed
     val years = catalogueYears + listOfNotNull(target.year) + distinct.mapNotNull { it.entry.playbackIdentity()?.year }
-    if (years.size > 1) return distinct
+    // Uniqueness is not evidence of a show's edition. Require an explicit selection.
+    if (target.episode != null || years.size > 1) return distinct
     // Size is supporting evidence only after exact title, type and year checks.
-    val supported = distinct.filter { target.episode != null || (it.bytes ?: 0L) >= 100L * 1024 * 1024 }
+    val supported = distinct.filter { (it.bytes ?: 0L) >= 100L * 1024 * 1024 }
     val best = supported.singleOrNull() ?: distinct.singleOrNull()?.takeIf { complete }
     return if (best == null) distinct else listOf(best.copy(match = PlayMatch.VERIFIED))
 }
@@ -48,6 +50,7 @@ internal data class PlaybackLookupResult(
     val showConnections: Boolean = false,
     val searchDetails: List<String> = emptyList(),
     val outcome: SourceLookupOutcome = SourceLookupOutcome.NO_MATCH,
+    val accountMiss: String? = null,
 )
 
 /** A catalogue listing is a title identity. Resolve an actual file before starting the player. */
@@ -86,12 +89,26 @@ internal class PlaybackLookup(
         if (options.any { it.match == PlayMatch.POSSIBLE }) throw ChooseFile(target, options)
         val candidate = rank(options).firstOrNull()
             ?: throw ProviderFailure("TorBox didn’t list a file that Orbit could verify for this title or episode. Check Browse TorBox files.")
-        return open(target, candidate, status)
+        return if (BuildConfig.FIRE_TV && target.episode != null && target.season != null)
+            episodeRequest(target, candidate, rank(options)) else open(target, candidate, status)
     }
 
     fun openBest(target: VideoIdentity, refreshTorBox: Boolean = false,
                  status: (String) -> Unit = {}): PlaybackLookupResult = scope.limitSearch(150_000) {
-        orderedLookup(target, refreshTorBox, status)
+        val evidence = DiscoveryEvidence()
+        scope.discovery = evidence
+        try {
+            FireTvReview.lookup(target)
+            val result = orderedLookup(target, refreshTorBox, status)
+            FireTvReview.outcome(result)
+            val accountMiss = if (BuildConfig.FIRE_TV && target.episode != null &&
+                result.opened == null && result.outcome == SourceLookupOutcome.NO_MATCH &&
+                result.candidates.isEmpty() && result.sources.isEmpty()) evidence.episodeMiss() else null
+            result.copy(searchDetails = result.searchDetails + evidence.details(), accountMiss = accountMiss)
+        } finally {
+            FireTvReview.details(evidence)
+            scope.discovery = null
+        }
     }
 
     private fun orderedLookup(target: VideoIdentity, refreshTorBox: Boolean,
@@ -99,7 +116,9 @@ internal class PlaybackLookup(
         val plan = ProviderSearchPreferences(library.preferences)
         val torznab = providers.torznabConnection()
         val steps = ProviderSearchMethod.entries.map { providers.searchStep(it, plan, torznab, target.match) }
-        val methods = steps.filter { it.availability == SearchAvailability.READY }.map(SearchStep::method)
+        val ready = steps.filter { it.availability == SearchAvailability.READY }.map(SearchStep::method)
+        val existingOnly = FireTvReview.existingOnly(target)
+        val methods = if (existingOnly) FireTvMemberReview.methods(ready) else ready
         val quality = PlaybackQuality.load(library.preferences)
         val externalSteps = steps.filter { it.method.externalDiscovery }
         val trace = PlaybackDiagnostics.begin(target)
@@ -119,7 +138,7 @@ internal class PlaybackLookup(
         val inspected = mutableSetOf<TorBoxDownload>()
         val ownedTorrents = mutableMapOf<String, TorBoxDownload>()
         val existing by lazy { libraryMatches(target) }
-        val torBoxPolicy = plan.torBoxPolicy()
+        val torBoxPolicy = plan.torBoxPolicy().let { if (existingOnly) it.copy(retries = 0) else it }
         var fileFailure: String? = null
         var discoveredFileUnavailable = false
         var rejectedFiles = false
@@ -220,6 +239,15 @@ internal class PlaybackLookup(
             }
         }
 
+        fun rememberAccountFiles(files: List<TorBoxFile>) {
+            val matches = torBoxMatches(target, files)
+            scope.discovery?.accountFiles(files.size, matches.count { it.match == PlayMatch.VERIFIED },
+                matches.count { it.match == PlayMatch.POSSIBLE })
+            if (target.episode != null && files.isNotEmpty() && matches.isEmpty()) rejectedFiles = true
+            scope.discovery?.accountRejections(target.match, files)
+            remember(matches)
+        }
+
         fun searchAccountApi() {
             val deadline = deadlineAfter(torBoxPolicy.scanMs.toLong())
             val pending = linkedSetOf<TorBoxDownload>()
@@ -229,8 +257,15 @@ internal class PlaybackLookup(
                 reportStep("Waiting for the TorBox API response…")
                 val response = providers.searchDownloads(target.match, page, torBoxPolicy, deadline)
                 response.hits.forEach { hit -> hit.torrentHash?.let { ownedTorrents.putIfAbsent(it, hit.download) } }
-                trace.stage("TorBox account search page ${page + 1} · ${response.hits.size} entries · " +
-                    "${response.hits.count { it.mayMatch }} possible matches")
+                val counts = "TorBox account search page ${page + 1} · ${boundedCount(response.hits.size)} entries · " +
+                    "${boundedCount(response.hits.count { it.mayMatch })} possible matches"
+                trace.stage(counts)
+                details += counts
+                scope.discovery?.accountPage(page, response.hits.count { it.mayMatch })
+                if (existingOnly && FireTvMemberReview.ambiguous(response)) {
+                    notices += "Could not isolate a single existing account item."
+                    return
+                }
                 if (response.incomplete) notices += "TorBox returned some account entries in an unsupported format."
                 for ((download, _, mayMatch) in response.hits) {
                     if (!mayMatch || download in inspected) continue
@@ -250,15 +285,22 @@ internal class PlaybackLookup(
                         continue
                     }
                     when (result) {
-                        is TorBoxFileStatus.Ready -> remember(torBoxMatches(target, result.files))
-                        TorBoxFileStatus.Pending -> pending += download
-                        TorBoxFileStatus.Unavailable -> Unit
+                        is TorBoxFileStatus.Ready -> rememberAccountFiles(result.files)
+                        TorBoxFileStatus.Pending -> {
+                            details += "TorBox file check · Pending"
+                            pending += download
+                        }
+                        TorBoxFileStatus.Unavailable -> details += "TorBox file check · No ready playable file"
                     }
                 }
                 if (!response.hasMore) break
                 if (page == 2) notices += "TorBox account search reached the page limit. Additional results may be unchecked."
             }
             if (unverifiedHits) notices += "TorBox returned more possible matches than Orbit could verify for this search."
+            if (existingOnly && pending.isNotEmpty()) {
+                notices += "The existing account item is still pending."
+                return
+            }
             if (pending.isEmpty()) return
             reportStep("Waiting for TorBox file availability…")
             val preparationDeadline = minOf(deadline, deadlineAfter(20_000))
@@ -267,7 +309,7 @@ internal class PlaybackLookup(
                 recordFlag(it)
                 notices += it.message.orEmpty()
             }) {
-                remember(torBoxMatches(target, it))
+                rememberAccountFiles(it)
                 null // Collect every ready file within this stage's existing deadline.
             }
             if (candidates.size == before) notices += "TorBox did not confirm that a matching account file was ready."
@@ -286,13 +328,20 @@ internal class PlaybackLookup(
                     ProviderSearchMethod.TORBOX -> {
                         val saved = existing.filter { TorBoxRef.parse(it.entry.uri) != null }
                         remember(saved)
-                        reportStep("Waiting for the TorBox account response…")
-                        val (files, warnings) = providers.playbackFiles(target.match, fresh = true, includePossible = true,
-                            policy = torBoxPolicy)
-                        notices += warnings
-                        files.forEach { inspected += TorBoxDownload(it.ref.group, it.ref.download) }
-                        reportStep("Verifying matching files…")
-                        remember(torBoxMatches(target, files))
+                        if (existingOnly) {
+                            details += "Saved TorBox entries only · full library scan skipped"
+                        } else {
+                            reportStep("Waiting for the TorBox account response…")
+                            val (files, warnings) = providers.playbackFiles(target.match, fresh = true, includePossible = true,
+                                policy = torBoxPolicy)
+                            notices += warnings
+                            files.forEach { inspected += TorBoxDownload(it.ref.group, it.ref.download) }
+                            reportStep("Verifying matching files…")
+                            val matches = torBoxMatches(target, files)
+                            details += "TorBox Library · ${boundedCount(matches.count { it.match == PlayMatch.VERIFIED })} verified files · " +
+                                "${boundedCount(matches.count { it.match == PlayMatch.POSSIBLE })} need confirmation"
+                            remember(matches)
+                        }
                     }
                     ProviderSearchMethod.TORBOX_API -> searchAccountApi()
                     ProviderSearchMethod.TORZNAB -> {
@@ -405,6 +454,7 @@ internal class PlaybackLookup(
                     ProviderSearchMethod.ORION -> {
                         reportStep("Waiting for the Orion response…")
                         val results = providers.orionSources(target.match)
+                        FireTvReview.orion(results.sources.size)
                         notices += results.warnings
                         details += results.searchDetails
                         if (results.searchIncomplete) limitedSearch = true
@@ -462,6 +512,7 @@ internal class PlaybackLookup(
             val duration = android.os.SystemClock.elapsedRealtime() - began
             val incomplete = notices.size > previousNotices
             val found = candidates.size - previousCandidates
+            FireTvReview.stage(method, duration, found, incomplete)
             val reason = if (incomplete) "incomplete or failed responses" else "$found additional matching files"
             trace.stage("${method.name} finished in ${duration} ms · $reason")
             details += "${method.label} lookup and verification · $duration ms"
@@ -477,7 +528,11 @@ internal class PlaybackLookup(
         val referenceBudget = mutableMapOf<ProviderSearchMethod, Int>()
         val fileLimit = 8
         val referenceLimit = 2
-        fun remainingReferences() = cached.values.filter { it.source.hash !in queued && quality.permits(it.height) }
+        val blockAdditions = FireTvReview.additionsBlocked()
+        fun remainingReferences() = cached.values.filter {
+            it.source.hash !in queued && quality.permits(it.height) &&
+                FireTvMemberReview.allowReference(blockAdditions, it.source.hash in ownedTorrents)
+        }
         while (tried.size < fileLimit) {
             scope.check()
             val known = rank(candidates.values.filter { it.entry.uri !in tried && quality.permits(height(it)) }).firstOrNull()
@@ -500,6 +555,20 @@ internal class PlaybackLookup(
                 continue
             }
             if (known == null) break
+            if (BuildConfig.FIRE_TV && target.episode != null && target.season != null) {
+                // Keep the initial provider and quality policy. The player owns attempts from
+                // here, including an error in the initial HTTPS probe before mpv exists.
+                val ranked = rank(candidates.values.filter { quality.permits(height(it)) })
+                val saved = library.continueWatching(ranked.map { it.entry }).firstOrNull()
+                val selected = ranked.firstOrNull { it.entry == saved } ?: known
+                val manual = cached.values.filter { it.source.hash !in queued && it.publisherFile == null }
+                    .sortedByDescending { it.height ?: 0 }.take(20).map {
+                        PlaybackSourceOption("magnet:?xt=urn:btih:${it.source.hash}", it.source.title,
+                            it.resolutionHint, cachedReference = true)
+                    }
+                return PlaybackLookupResult(episodeRequest(target, selected, ranked, manual, resume = true),
+                    searchDetails = details.distinct())
+            }
             tried += known.entry.uri
             try {
                 val file = open(target, known, reportStep)
@@ -552,7 +621,10 @@ internal class PlaybackLookup(
             quality.maximum != null && candidates.values.any { !quality.permits(height(it)) } ->
                 SourceLookupOutcome.NO_MATCH to "No matching file has a verified resolution within your selected maximum."
             rejectedFiles ->
-                SourceLookupOutcome.NO_MATCH to "No matching file was verified for this title or episode."
+                SourceLookupOutcome.NO_MATCH to if (target.episode != null)
+                    "Ready files were found, but none matched this episode. See provider details."
+                else "No matching file was verified for this title or episode."
+            existingOnly -> SourceLookupOutcome.NO_MATCH to "No existing video was verified for this episode."
             sources.isEmpty() -> {
                 val configured = providers.hasDiscoveryConfiguration()
                 val needsConnection = discoveryActivity.isEmpty() && !configured
@@ -611,6 +683,38 @@ internal class PlaybackLookup(
         val match = file.identity?.let(target.match::playMatch) ?: return@mapNotNull null
         val entry = file.toMediaEntry(target)
         PlaybackCandidate(entry, match, downloads.savedUri(entry.id) != null, listedByTorBox = true, bytes = file.bytes)
+    }
+
+    /** Direct details and Saved sources do not perform another account or catalogue search. */
+    fun openSaved(entry: MediaEntry): OpenedVideo {
+        val target = entry.playbackIdentity()
+        if (!BuildConfig.FIRE_TV || target?.episode == null || target.season == null)
+            return OpenedVideo(entry, resolveVideo(context, entry, scope))
+        val saved = libraryMatches(target)
+        val first = saved.firstOrNull { it.entry.uri == entry.uri }
+            ?: PlaybackCandidate(entry, PlayMatch.VERIFIED, false)
+        return episodeRequest(target, first, saved, resume = true)
+    }
+
+    fun selected(target: VideoIdentity, first: PlaybackCandidate, ranked: List<PlaybackCandidate>): OpenedVideo =
+        if (BuildConfig.FIRE_TV && target.season != null && target.episode != null)
+            episodeRequest(target, first, ranked)
+        else open(target, first)
+
+    private fun episodeRequest(target: VideoIdentity, first: PlaybackCandidate, ranked: List<PlaybackCandidate>,
+                               manual: List<PlaybackSourceOption> = emptyList(), resume: Boolean = false): OpenedVideo {
+        val entry = first.entry.copy(title = target.match.display, videoIdentity = target,
+            seriesKey = target.watchKey ?: first.entry.seriesKey)
+        val checkpoint = library.resumeHandoff(first.entry)
+        val files = (listOf(first) + ranked).distinctBy { it.entry.uri }.map { it.episodeFile() }
+        val previous = if (resume && checkpoint != null) library.lastPlayingFile(first.entry) else null
+        // The pointer is an opaque key. It cannot introduce a new file or promote a possible match.
+        val remembered = previous?.let { key -> files.firstOrNull { it.verified && mediaKey(it.locator) == key } }
+        val ordered = if (remembered != null) listOf(remembered) + (files - remembered) else files
+        val movie = Movie(title = entry.title, resumeSource = entry.uri, identity = target,
+            sourceKey = ordered.first().locator, releaseName = ordered.first().name, sourceOptions = manual,
+            episodeFiles = ordered, handoff = checkpoint)
+        return OpenedVideo(entry, "", episodeRequest = movie)
     }
 
     fun open(target: VideoIdentity, candidate: PlaybackCandidate, status: (String) -> Unit = {}): OpenedVideo {

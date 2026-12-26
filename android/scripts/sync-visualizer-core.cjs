@@ -7,6 +7,7 @@ const ts = require(path.join(inputs, 'node_modules/typescript'));
 const cores = [
   ['falling-lines-core.ts', 'LinuxFallingLines', 'shared-app-inputs/app/falling-lines-core.ts'],
   ['oscilloscope-core.ts', 'OrbitScopeCore', 'shared-app-inputs/app/oscilloscope-core.ts'],
+  ['reactive-graphics-core.ts', 'OrbitReactiveCore', 'shared-app-inputs/app/reactive-graphics-core.ts'],
 ];
 const trees = ['../app/src/main/java/com/example/orbittv', '../../fire-tv/app/src/main/java/com/example/orbittv']
   .map(tree => path.resolve(__dirname, tree));
@@ -23,6 +24,11 @@ function sync(target, generated) {
 for (const file of [...cores.map(([name]) => name), 'strands-core.ts', 'strands-visual.ts']) {
   sync(path.join(linux, file), fs.readFileSync(path.join(inputs, 'app', file), 'utf8'));
 }
+
+// Android/TV package the canonical shader directly. Keep the independent
+// Linux release tree byte-identical when exporting and in --check mode.
+const shader = 'public/visuals/dimension-scenes.glsl';
+sync(path.resolve(linux, '..', shader), fs.readFileSync(path.join(inputs, shader), 'utf8'));
 
 let source;
 

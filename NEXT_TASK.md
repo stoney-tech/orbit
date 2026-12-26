@@ -30,3 +30,13 @@ Parked native canvases check playback-aligned channel power every 125 ms. The fi
 3. Check native scope quality on Android and a Fire TV Stick at normal and throttled cadence. Measure redraws and memory use during background, battery saver and video transitions.
 
 Keep the [existing performance work](docs/performance/) separate. Run the shared generator check after changing visualizer inputs.
+
+## Cross-platform source review · 2026-12-26
+
+Keep the source changes on a review branch. Before a release, qualify ordinary episode playback with a verified, authorized file on physical Fire TV hardware. Confirm advancing picture and native time, audio activity, seek, Back, and cold Resume within 500 ms of saved progress. Verify cancellation and an independently eligible alternate without a second viewer selection. Keep account creation and live service submissions separate from controlled recovery tests.
+
+Retain open checks for TV focus stalls, physical Android coverage, desktop playback recovery after the first frame, and native Windows packaging, installation and execution. Review the scope of diagnostic logging before distributing binaries. Keep the existing release and upgrade channels unchanged.
+
+## Paired discovery follow-up · 2026-12-26
+
+Keep the episode-window regression in the [paired adapter checks](scripts/test_torznab_computer.py). For a new installation, verify the paired client's pinned TLS connection and a cold indexer response against the client's timeout. Keep these checks separate from playback and package qualification. See [paired lookup setup](docs/DEV_WORKFLOW.md#paired-torznab-lookup).

@@ -21,12 +21,14 @@ def bounded(start, end, runtime):
     return None
 
 
-def marker(kind, interval, runtime, source, *, automatic=False, confidence=None):
+def marker(kind, interval, runtime, source, *, automatic=False, confidence=None, up_next=False):
     if interval is None:
         return None
     start, end = interval
-    # Leave at least a second of playable timeline after every target. EOF is not a seek target.
-    if end > runtime - 1000 or not 2_000 <= end - start <= 240_000:
+    # EOF is never a seek target. Only the opt-in credits cue may reach it.
+    if end > runtime - 1000 and not (up_next and kind == 'credits' and end <= runtime):
+        return None
+    if not 2_000 <= end - start <= 240_000:
         return None
     if (kind == 'intro' and start > runtime / 3) or (kind == 'credits' and start < runtime * .60):
         return None
@@ -44,7 +46,7 @@ def single(candidates, kind, diagnostics):
     return None
 
 
-def chapter_markers(value, runtime, diagnostics):
+def chapter_markers(value, runtime, diagnostics, *, up_next=False):
     options = {'intro': [], 'credits': []}
     if not isinstance(value, list) or len(value) > 256:
         return []
@@ -62,13 +64,14 @@ def chapter_markers(value, runtime, diagnostics):
         label = re.sub(r'[^\w]+', ' ', label.lower()).strip() if isinstance(label, str) and len(label) <= 160 else ''
         timeline.append((start, label))
         previous = start
+    if up_next:
+        timeline.append((runtime, ''))
     for (start, label), (end, _) in zip(timeline, timeline[1:]):
         kind = 'intro' if INTRO.fullmatch(label) else 'credits' if CREDITS.fullmatch(label) else None
         if kind:
-            item = marker(kind, (start, end), runtime, 'chapters', automatic=kind == 'intro')
+            item = marker(kind, (start, end), runtime, 'chapters', automatic=kind == 'intro', up_next=up_next)
             if item:
                 options[kind].append(item)
-    # A final chapter has no observed terminal boundary. In particular, keep credits-to-EOF alone.
     return [item for kind, values in options.items() if (item := single(values, kind, diagnostics))]
 
 
@@ -92,7 +95,7 @@ def overlaps(item, protected):
     return any(start < item['end'] and item['start'] < end for start, end in protected)
 
 
-def exact_segments(value, context, protected, diagnostics):
+def exact_segments(value, context, protected, diagnostics, *, up_next=False):
     # Only player adapters may supply this envelope. It represents a server's prepared file timeline.
     if not isinstance(value, dict) or value.get('file') != context.file:
         return []
@@ -105,14 +108,14 @@ def exact_segments(value, context, protected, diagnostics):
     valid = []
     for kind in ('intro', 'credits'):
         candidates = [item for label, interval in intervals if label == kind and
-                      (item := marker(kind, interval, context.runtime, 'file', automatic=kind == 'intro')) and
+                      (item := marker(kind, interval, context.runtime, 'file', automatic=kind == 'intro', up_next=up_next)) and
                       not overlaps(item, blocked)]
         if item := single(candidates, kind, diagnostics):
             valid.append(item)
     return valid
 
 
-def introdb(value, context, protected, diagnostics):
+def introdb(value, context, protected, diagnostics, *, up_next=False):
     if (value.get('imdb_id'), value.get('media_type'), value.get('season'), value.get('episode')) != (
             context.imdb, 'tv', context.season, context.episode) or value.get('is_movie') is not False:
         diagnostics.append('introdb_identity')
@@ -133,7 +136,7 @@ def introdb(value, context, protected, diagnostics):
         confidence = row.get('confidence') if isinstance(row, dict) else None
         if type(confidence) not in (int, float) or not .75 <= confidence <= 1:
             continue
-        item = marker(kind, interval(name), context.runtime, 'IntroDB', confidence=confidence)
+        item = marker(kind, interval(name), context.runtime, 'IntroDB', confidence=confidence, up_next=up_next)
         if not item or overlaps(item, blocked):
             continue
         # This endpoint has no edition/runtime field. Only show an external credits skip if its
@@ -154,7 +157,7 @@ def anime_identity(context):
     return (series['mal'], number) if number else None
 
 
-def aniskip(value, runtime, protected, diagnostics):
+def aniskip(value, runtime, protected, diagnostics, *, up_next=False):
     rows = value.get('results')
     if value.get('found') is not True or not isinstance(rows, list):
         return []
@@ -175,7 +178,7 @@ def aniskip(value, runtime, protected, diagnostics):
             blocked.append(interval)
         else:
             kind = 'intro' if kind == 'op' else 'credits' if kind == 'ed' else None
-            if kind and (item := marker(kind, interval, runtime, 'AniSkip')):
+            if kind and (item := marker(kind, interval, runtime, 'AniSkip', up_next=up_next)):
                 options[kind][interval] = item
     return [item for kind, items in options.items() if
             (item := single([item for item in items.values() if not overlaps(item, blocked)], kind, diagnostics))]
@@ -186,10 +189,11 @@ def execute(request):
     if not context.seekable or not context.runtime or context.runtime > 86_400_000:
         return {'status': 'ready', 'markers': [], 'diagnostics': []}
     diagnostics = []
+    up_next = context.series and request.get('upNext') is True
     chapters = request.get('chapters', [])
     protected = protected_chapters(chapters, context.runtime)
-    exact = exact_segments(request.get('exactSegments'), context, protected, diagnostics)
-    selected = {item['kind']: item for item in chapter_markers(chapters, context.runtime, diagnostics)}
+    exact = exact_segments(request.get('exactSegments'), context, protected, diagnostics, up_next=up_next)
+    selected = {item['kind']: item for item in chapter_markers(chapters, context.runtime, diagnostics, up_next=up_next)}
     selected.update((item['kind'], item) for item in exact)
     combined = re.search(r'\bS\d+E\d+(?:\s*[-–]\s*|[ ._]*E)\d+\b', context.release, re.I)
     if request.get('remote') is True and context.series and context.imdb and len(selected) < 2 and not combined:
@@ -201,7 +205,8 @@ def execute(request):
         try:
             status, response, retry = api_json(host, route, headers, params)
             if status == 200:
-                external = aniskip(response, context.runtime, protected, diagnostics) if anime else introdb(response, context, protected, diagnostics)
+                external = (aniskip(response, context.runtime, protected, diagnostics, up_next=up_next) if anime else
+                            introdb(response, context, protected, diagnostics, up_next=up_next))
                 for item in external:
                     old = selected.get(item['kind'])
                     if old and (abs(old['start'] - item['start']) > 2000 or abs(old['end'] - item['end']) > 2000):

@@ -23,7 +23,8 @@ val xboxWebsite = rootProject.file(providers.gradleProperty("orbitWebsite").orNu
 val generateWebsiteXbox = tasks.register<GenerateWebsiteXbox>("generateWebsiteXbox") {
     generator.set(rootProject.file("scripts/generate-website-xbox.cjs"))
     websitePath.set(xboxWebsite)
-    websiteSources.from(xboxWebsite.resolve("app/xbox-math.ts"), xboxWebsite.resolve("public/visuals/xbox-scene.js"))
+    websiteSources.from(xboxWebsite.resolve("app/xbox-math.ts"), xboxWebsite.resolve("public/visuals/xbox-scene.js"),
+        xboxWebsite.resolve("public/visuals/dimension-scenes.glsl"))
     kotlinOut.set(layout.buildDirectory.dir("generated/websiteXbox/kotlin"))
     assetOut.set(layout.buildDirectory.dir("generated/websiteXbox/assets"))
 }
@@ -83,10 +84,16 @@ android {
     }
 }
 
+val privateH120 = providers.gradleProperty("orbitH120").orNull == "true"
+val privateH117 = providers.gradleProperty("orbitH117").orNull == "true"
 androidComponents.onVariants { variant ->
     if (variant.buildType == "publicBeta") variant.outputs.forEach { output ->
-        output.versionCode.set(45)
-        output.versionName.set("1.9.18-beta.18")
+        output.versionCode.set(if (privateH120) 48 else if (privateH117) 47 else 45)
+        output.versionName.set(when {
+            privateH120 -> "1.9.18-beta.21-h120"
+            privateH117 -> "1.9.18-beta.20-h117"
+            else -> "1.9.18-beta.18"
+        })
     }
     variant.sources.kotlin?.addGeneratedSourceDirectory(generateWebsiteXbox, GenerateWebsiteXbox::kotlinOut)
     variant.sources.assets?.addGeneratedSourceDirectory(generateWebsiteXbox, GenerateWebsiteXbox::assetOut)

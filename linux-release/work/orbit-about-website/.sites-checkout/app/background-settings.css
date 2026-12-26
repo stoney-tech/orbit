@@ -10,3 +10,6 @@
 .orbit-background-settings legend {padding-inline:5px;}
 .orbit-background-settings label {min-width:0;}
 .orbit-background-settings output {color:var(--orbit-muted,var(--liquid-muted));}
+
+.orbit-background-actions {display:flex;flex-wrap:wrap;gap:8px;}
+.orbit-background-actions button {min-height:40px;}

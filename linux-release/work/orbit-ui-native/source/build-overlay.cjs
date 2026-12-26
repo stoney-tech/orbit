@@ -12,6 +12,7 @@ const asset='desktop-ui/assets/index-BGeYcVL2.js';
 const stylesheet='desktop-ui/assets/index-BnJBFex7.css';
 const xboxAsset='desktop-ui/visuals/xbox-scene.js';
 const orbWorkerAsset='desktop-ui/visuals/orbit-orb-worker.js';
+const topologyAsset='desktop-ui/visuals/orbit-channel-topology.js';
 const baseline=path.join(base,'checkpoint','app.asar');
 const ts=require(typescriptModule);
 const hosted=path.resolve(typescriptModule,'../..');
@@ -40,14 +41,14 @@ const sharedFiles=esbuild.buildSync({
    export {default as BackgroundAnimationSettings} from './app/background-settings';
    export {mountOrbitRGB,liveOrbitAccent,accentChangeEvent} from './app/glass/live-accent';
    export {mountGlassOptics} from './app/glass/optics';
-   export {readAppearance} from './app/appearance';
+   export {readAppearance,readDisplayedAppearance} from './app/appearance';
    export {mountOrbitMotion,orbitMotionTime} from './app/orbit-motion';
-   export {musicAnalysis,observeMusicLight} from './app/music-analysis';
+   export {musicAnalysis,observeMusicLight,registerPlaybackAnalysis} from './app/music-analysis';
    import './app/glass/live-accent.css';
   `,
   sourcefile:'orbit-visuals.ts',resolveDir:hosted,
  },
- bundle:true,write:false,format:'iife',globalName:'OrbitVisual',jsx:'automatic',target:'es2022',
+ bundle:true,write:false,format:'iife',globalName:'OrbitVisual',jsx:'automatic',target:'es2022',loader:{'.glsl':'text'},
  outdir:overlay,entryNames:'shared-visuals',charset:'utf8',
  alias:{react:path.join(source,'renderer','react-shared.mjs'),'react/jsx-runtime':path.join(source,'renderer','jsx-shared.mjs')},
 });
@@ -503,9 +504,17 @@ section('var musicVisualizerLabels={xbox:','function cn(){let[e,t]=(0,v.useState
 replace('localStorage.setItem(`orbit-visualizer`,e)}catch{}window.dispatchEvent(new Event(`orbit-visualizer-change`))',
  'OrbitVisual.writeVisualMode(e);window.dispatchEvent(new Event("orbit-visualizer-change"))}catch{}');
 replace('let[Re,ze]=(0,v.useState)(!0),[Be,Ve]','let[Re,ze]=(0,v.useState)(!1),[Be,Ve]');
+// Retain the existing audible graph; attach time-domain meters to its existing source.
+// Observe channel topology at the original media source before the existing compressor upmixes mono.
+replace('o=t.createMediaElementSource(e);o.connect(r),o=r;',
+ 'o=t.createMediaElementSource(e),orbitTopologySource=o;o.connect(r),o=r;');
+replace('i.connect(n),n.connect(t.destination);let s=()=>',
+ 'i.connect(n),n.connect(t.destination);OrbitVisual.registerPlaybackAnalysis(n,i,e,orbitTopologySource);let s=()=>');
+replace('e.createMediaElementSource(N.current).connect(t),t.connect(e.destination),Fe.current=e,Ie.current=t',
+ '(()=>{const source=e.createMediaElementSource(N.current);source.connect(t);t.connect(e.destination);OrbitVisual.registerPlaybackAnalysis(t,source,N.current)})(),Fe.current=e,Ie.current=t');
 replace('Ut.current=Vt;function Wt()',
  'Ut.current=Vt;const visualPlaying=(0,v.useRef)(false);visualPlaying.current=Dt;'+
- '(0,v.useEffect)(()=>OrbitVisual.observeMusicLight(()=>Ie.current,()=>visualPlaying.current),[]);function Wt()');
+ '(0,v.useEffect)(()=>OrbitVisual.observeMusicLight(()=>Ie.current,()=>visualPlaying.current,()=>miniPlaybackRef.current?.track),[]);function Wt()');
 replace('He(rt[(rt.indexOf(Be)+1)%rt.length]),ze(!0),Xt(!0)','ze(!0),Xt(!0)');
 replace('(0,F.jsx)(`button`,{className:Re?`icon-button active`:`icon-button`,"aria-label":Re?`Visualizer: ${musicVisualizerLabels[Be]}. Change style`:`Visualizer off. Turn on`,onClick:Zn',
  'o?F.jsx(DesktopMusicVisualizeButton,{onClick:openMusicVisualization}):(0,F.jsx)(`button`,{className:Re?`icon-button active`:`icon-button`,"aria-label":Re?"Hide visualizer":"Show visualizer","aria-pressed":Re,onClick:()=>Re?ze(false):Zn()');
@@ -520,7 +529,7 @@ replace(desktopPlayerSecondary,'(0,F.jsxs)(`details`,{className:`orbit-native-pl
 replace('className:Re?`now-playing visualizing`:`now-playing`,children:[Re&&',
  'className:"now-playing"+(Re?" visualizing":"")+(showVisualizer?" orbit-visualizer-immersive":""),children:[Re&&');
 replace('analyser:Ie.current,playing:Dt,mode:Be}),(0,F.jsxs)(`div`,{className:`now-header`',
- `analyser:Ie.current,playing:Dt,mode:Be,reducedMotion:showVisualizer&&visualPresentation.settings.reducedMotion}),
+ `analyser:Ie.current,playing:Dt,mode:Be,album:V?.album,reducedMotion:showVisualizer&&visualPresentation.settings.reducedMotion}),
  showVisualizer&&F.jsx(DesktopVisualizerOverlay,{presentation:visualPresentation,mode:Be,setMode:He,close:closeMusicVisualization,backLabel:beforeVisualizer.current?"Back to Now Playing":"Back to music",player:miniPlaybackRef,
   element:N,duration:zt,artwork:track=>F.jsx(dt,{track,seed:track.artist+track.album}),
   icons:{previous:F.jsx(ve,{size:20}),next:F.jsx(ye,{size:20}),play:F.jsx(A,{size:20}),pause:F.jsx(k,{size:20}),volume:F.jsx(Ce,{size:20})}}),
@@ -595,6 +604,7 @@ fs.writeFileSync(path.join(overlay,stylesheet),[
 ].join('\n'));
 fs.mkdirSync(path.dirname(path.join(overlay,xboxAsset)),{recursive:true});
 fs.copyFileSync(path.join(visualizerWebsite,'public','visuals','xbox-scene.js'),path.join(overlay,xboxAsset));
+fs.copyFileSync(path.join(visualizerWebsite,'public','visuals','orbit-channel-topology.js'),path.join(overlay,topologyAsset));
 fs.writeFileSync(path.join(overlay,orbWorkerAsset),orb+'\n'+read(source,'renderer','orbit-orb-worker.js'));
 fs.copyFileSync(path.join(hosted,'public','orbit-brand-512.png'),path.join(overlay,'icon.png'));
 const native=['personal-main.cjs','mpv-player.cjs','mpv-settings.cjs','mpv-x11-surface.py','library-desktop.cjs',
@@ -602,6 +612,10 @@ const native=['personal-main.cjs','mpv-player.cjs','mpv-settings.cjs','mpv-x11-s
  'media-server.cjs','music-sync-server.cjs','music-sync-desktop.cjs','music-sync-youtube.cjs','library-pagination.cjs','universal-plugins.cjs','watching-client.cjs','playback-extras.cjs','playback-markers.cjs',
  'source-quality.cjs','source-quality-discovery.py','audio-policy.cjs'];
 for(const file of native)fs.copyFileSync(path.join(source,file),path.join(overlay,file));
+// Keep the playback matcher paired with the staged resolver and quality policy.
+const matcher='connector-video-match.cjs';
+fs.copyFileSync(path.join(base,'baseline',matcher),path.join(overlay,matcher));
+native.push(matcher);
 const version=process.env.ORBIT_DESKTOP_PACKAGE_VERSION;
 if(version){
  if(!/^\d+\.\d+\.\d+(?:-[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?$/.test(version))throw Error('Invalid Orbit desktop package version');
@@ -658,7 +672,7 @@ fs.writeFileSync(path.join(overlay,'library-db.cjs'),
   .replace(listMethod,' list(args,options){return listMedia(this.db,args,options);}')
   .replace(describeMethod,' describe(id){return describeMedia(this.db,id);}'));
 native.push('library-db.cjs');
-execFileSync(process.execPath,[path.join(source,'repack.cjs'),asarModule,baseline,output,...native,asset,stylesheet,xboxAsset,orbWorkerAsset,'icon.png'],{
+execFileSync(process.execPath,[path.join(source,'repack.cjs'),asarModule,baseline,output,...native,asset,stylesheet,xboxAsset,orbWorkerAsset,topologyAsset,'icon.png'],{
  env:{...process.env,ORBIT_PATCH_ROOT:overlay,ORBIT_DESKTOP_UNPACKED_ROOT:path.join(base,'checkpoint','app.asar.unpacked')},stdio:'inherit'
 });
 const blenderAdapter=path.join(visualizerWebsite,'lib','publisher-discovery','orbit_blender_discovery.py');

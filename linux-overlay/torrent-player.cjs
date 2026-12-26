@@ -2,7 +2,7 @@ const {spawn}=require('node:child_process');
 const path=require('node:path');
 const fs=require('node:fs');
 const {randomUUID}=require('node:crypto');
-const {createQualitySession}=require('./source-quality.cjs');
+const {createQualitySession,height}=require('./source-quality.cjs');
 module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,watchInterval=3000,torbox,orion,customSource,resolveOwned,quality,pickFile}){
  let current=null,prepared=null,warming=null,starting=null,closing=false;
  const workers=new Set(),stopping=new WeakSet();
@@ -197,6 +197,23 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
     return torrentId;
    },
    files:id=>quality.files(id,lookup,torboxToken,signal),sign:reference=>quality.sign(reference,torboxToken,signal),
+   reopen:async candidate=>{
+    const authorize=async()=>{
+     signal.throwIfAborted();
+     const token=await torbox.get();
+     signal.throwIfAborted();
+     if(!token||token!==torboxToken)throw Object.assign(Error('Connection changed.'),{reason:'credentials'});
+     const maximum=quality.maximum();
+     if(!Number.isFinite(maximum)||maximum<0||maximum&&height(candidate.quality)>maximum)
+      throw Object.assign(Error('Source exceeds current maximum.'),{reason:'source',problem:'unavailable'});
+    };
+    await authorize();
+    signal.throwIfAborted();
+    const url=await quality.sign(candidate.reference,torboxToken,signal,{candidate,lookup,authorize});
+    // A disconnect or settings change can race the signed reply itself.
+    await authorize();
+    return url;
+   },
    stage:data=>stage(session,data)});
  }
  function preparedIdentity({imdbId,title,originalTitle,year,primaryProvider},season,episode){
@@ -259,19 +276,28 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
     continue;
    }
    if(session.cancelled){cleanup(session);break;}
-   session.previousCount=session.excluded.size;session.failed=false;session.paused=false;
+   session.previousCount=session.excluded.size;session.failed=false;
    session.lastProgress=Date.now();session.playerStarted=Date.now();session.firstFrame=false;session.lastPosition=-1;session.playerId=null;
-   let initialized=false;
+   // Each open has its own callbacks, even while the episode keeps one session.
+   let initialized=false,retired=false;
    try{
     stage(session,{stage:'starting-player'});
-    const result=await mpv.play({url,title:session.request.title,position:session.position,accent:session.accent,nextEpisode:session.nextEpisode,episodes:session.episodes,season:session.request.season,episode:session.request.episode,sourceInfo:selected?{id:selected.id,label:selected.label}:{label:'Auto Stream'},
-     sources:selected?.sources,resolveSource:selected?id=>session.quality.choose(id):undefined,
+    const result=await mpv.play({url,title:session.request.title,position:session.position,startPaused:session.paused===true,accent:session.accent,nextEpisode:session.nextEpisode,episodes:session.episodes,season:session.request.season,episode:session.request.episode,sourceInfo:selected?{id:selected.id,label:selected.label}:{label:'Auto Stream'},
+     sources:selected?.sources,resolveSource:selected?async id=>{
+      if(retired||session.cancelled||current!==session)return null;
+      const choice=await session.quality.choose(id);
+      if(retired||session.cancelled||current!==session)return null;
+      // mpv deliberately starts a manual loadfile on that release's own timeline.
+      if(choice?.url)session.position=0;
+      return choice;
+     }:undefined,
      watchProgress:session.watchProgress,playbackIdentity:session.playbackIdentity,playbackRelease:session.playbackRelease,
      onEvent:event=>{
-      if(current!==session)return;
+      if(retired||session.cancelled||current!==session)return;
       if(event.type==='first-frame')session.firstFrame=true;
       if(event.type==='first-frame'||event.type==='buffering'||event.type==='video-info')stage(session,{stage:event.type,...event});
       if(event.type==='progress'){
+       if(session.quality&&!session.firstFrame&&session.position>0&&event.position<session.position)return;
        if(event.position>session.lastPosition+.05||event.position<session.lastPosition-1){session.lastProgress=Date.now();session.lastPosition=event.position;}
        session.position=event.position;
        emit(session,event);
@@ -279,10 +305,12 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
       else if(event.type==='started')emit(session,event);
      },
      onExit:result=>{
-      if(!initialized)return;
+      if(!initialized||retired||current!==session)return;
+      retired=true;
       clearInterval(session.watchdog);session.watchdog=null;session.playerId=null;
       const failed=session.failed||result.reason==='error'||(result.code!==0&&result.reason!=='quit'&&result.reason!=='eof')||(!result.started&&result.reason!=='quit');
-      const retry=!session.cancelled&&failed&&(!session.quality||!session.firstFrame);
+      const retry=!session.cancelled&&failed&&(!session.quality||
+       !session.firstFrame&&(session.failed||result.reason==='error'));
       cleanup(session);
       if(retry){emit(session,{type:'retry',message:'Stream failed. Trying another release…'});setImmediate(()=>next(session).catch(()=>finish(session,false)));}
       else finish(session,result.started,result.reason,result.autoNext);
@@ -299,7 +327,7 @@ module.exports=function({app,mpv,win,scriptPath,stallMs=45000,startupMs=12000,wa
     },watchInterval);
     session.delivered=true;
     return {id:session.id};
-   }catch(error){cleanup(session);lastError=error;if(session.cancelled||error.code==='ORBIT_VIDEO_SURFACE')break;}
+   }catch(error){retired=true;cleanup(session);lastError=error;if(session.cancelled||error.code==='ORBIT_VIDEO_SURFACE'||session.quality)break;}
   }
   if(current===session)current=null;
   session.qualityController?.abort();

@@ -13,6 +13,8 @@ for (const [stage, suffix] of [['vertex', 'vert'], ['fragment', 'frag']]) {
   fs.writeFileSync(path.join(directory, 'xbox.' + suffix), source);
 }
 
+fs.copyFileSync(path.join(website, 'public/visuals/dimension-scenes.glsl'), path.join(assetRoot, 'visuals/dimension-scenes.glsl'));
+
 const ts = require(path.join(website, 'node_modules/typescript'));
 const source = ts.createSourceFile('xbox-math.ts', fs.readFileSync(path.join(website, 'app/xbox-math.ts'), 'utf8'),
   ts.ScriptTarget.Latest, true);

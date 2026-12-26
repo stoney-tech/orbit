@@ -26,8 +26,7 @@ internal class TorBoxTransfer(
     private var phase = ProbePhase.OPEN
     private var lastLinkRenewal: Long? = null
     private var address: CdnAddress = prepared?.address ?: run {
-        scope.playbackTrace?.stage(if (fireTvMetrics != null) "Resolving exact TorBox file"
-            else "Resolving file · ${ref.group.path} item=${ref.download} file=${ref.file}")
+        scope.playbackTrace?.stage("Resolving exact TorBox file")
         status("Resolving the TorBox file link…")
         resolveLink()
     }
@@ -55,7 +54,8 @@ internal class TorBoxTransfer(
                 }
                 if (prefix.size != expected || !isTorBoxMediaPrefix(prefix)) {
                     scope.playbackTrace?.stage("Media prefix rejected")
-                    throw ProviderFailure("TorBox returned an invalid media response for this file.")
+                    throw ProviderFailure("TorBox returned an invalid media response for this file.",
+                        problem = ProviderProblem.INCOMPATIBLE)
                 }
                 if (probe != null) scope.check()
                 scope.playbackTrace?.stage(torBoxPrefixDetail)
@@ -128,13 +128,13 @@ internal class TorBoxTransfer(
             val problem = when (failure) {
                 is ProviderFailure -> failure
                 is Expired -> if (failure.status == 401 || failure.status == 403) {
-                    ProviderFailure("TorBox media storage denied access to the original range.", problem = ProviderProblem.ACCESS)
+                    ProviderFailure("TorBox media storage denied access to the original range.", problem = ProviderProblem.MEDIA_DENIED)
                 } else {
-                    ProviderFailure("The original range is unavailable in TorBox media storage.", problem = ProviderProblem.FILE)
+                    ProviderFailure("The original range is unavailable in TorBox media storage.", problem = ProviderProblem.MEDIA_UNAVAILABLE)
                 }
                 else -> providerNetworkError("TorBox media storage", failure)
             }
-            throw ProviderFailure(problem.message.orEmpty(), problem = problem.problem)
+            throw ProviderFailure(problem.message.orEmpty(), problem = problem.problem, retryAfterMs = problem.retryAfterMs)
         }
     }
 
@@ -179,13 +179,13 @@ internal class TorBoxTransfer(
             try {
                 return fetch(offset, end, probe, coalescing, read)
             } catch (renewed: Expired) {
-                if (probe == null) throw ProviderFailure("TorBox could not renew access to this file.")
+                // A rejected URL can be expired, revoked or missing. The response alone cannot tell us which.
                 if (renewed.status == 401 || renewed.status == 403) {
                     throw ProviderFailure("TorBox media storage denied access after renewing the file link.",
-                        problem = ProviderProblem.ACCESS)
+                        problem = ProviderProblem.MEDIA_DENIED)
                 }
                 throw ProviderFailure("The file is unavailable in TorBox media storage after renewing its link.",
-                    problem = ProviderProblem.FILE)
+                    problem = ProviderProblem.MEDIA_UNAVAILABLE)
             }
         }
     }
@@ -221,7 +221,7 @@ internal class TorBoxTransfer(
                         return@open null
                     }
                     if (coalescing && code == 416 && unchangedUnsatisfiedRange(connection)) throw LargerRangeRejected()
-                    validateStatus(code)
+                    validateStatus(code, connection)
                     val window = validatedRange(connection, offset, end)
                     phase = ProbePhase.BODY
                     if (timing == null) connection.inputStream.use { read(it, window) }
@@ -229,6 +229,11 @@ internal class TorBoxTransfer(
                         timing.readBody(connection) { read(it, window) }
                     }
                 }
+            } catch (failure: javax.net.ssl.SSLException) {
+                // Block TLS failures on every CDN request, including renewed links and descriptor reads.
+                // Raw IOExceptions would otherwise enter the read-ahead worker's transient retry path.
+                scope.check()
+                throw providerNetworkError("TorBox media storage", failure)
             } finally {
                 timing?.finish(probe)
             }
@@ -272,12 +277,17 @@ internal class TorBoxTransfer(
         return window
     }
 
-    private fun validateStatus(code: Int) {
+    private fun validateStatus(code: Int, connection: HttpURLConnection) {
         if (code == HttpURLConnection.HTTP_PARTIAL) return
         throw when (code) {
             401, 403, 404, 410 -> Expired(code)
-            429 -> ProviderFailure("TorBox rate limit reached. Try again later.", true)
-            in 500..599 -> ProviderFailure("TorBox file storage is temporarily unavailable.", true)
+            429 -> ProviderFailure("TorBox rate limit reached. Try again later.", problem = ProviderProblem.RATE_LIMIT,
+                retryAfterMs = retryAfterMillis(connection.getHeaderField("Retry-After")))
+            in 500..599 -> {
+                val delay = retryAfterMillis(connection.getHeaderField("Retry-After"))
+                ProviderFailure("TorBox file storage is temporarily unavailable.", temporary = delay == null,
+                    retryAfterMs = delay)
+            }
             200 -> ProviderFailure("This TorBox source does not support byte-range playback or downloads.",
                 problem = ProviderProblem.INCOMPATIBLE)
             416 -> ProviderFailure("TorBox media storage rejected the file's byte range.",
@@ -385,6 +395,15 @@ internal class TorBoxTransfer(
     private companion object {
         const val CONNECT_RENEWAL_COOLDOWN_NS = 60_000_000_000L
     }
+}
+
+internal fun retryAfterMillis(header: String?, now: Long = System.currentTimeMillis()): Long? {
+    val value = header?.takeIf { it.length <= 128 }?.trim() ?: return null
+    value.toLongOrNull()?.takeIf { it >= 0 }?.let { return it.coerceAtMost(Long.MAX_VALUE / 1_000) * 1_000 }
+    return runCatching {
+        val date = java.time.ZonedDateTime.parse(value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+        (date.toInstant().toEpochMilli() - now).coerceAtLeast(0L)
+    }.getOrNull()
 }
 
 /** Detect JSON, HTML, XML and playlists even when a server labels them as binary. */

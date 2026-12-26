@@ -88,7 +88,18 @@ app.whenReady().then(async()=>{
  const trusted=e=>!win.isDestroyed()&&e.sender===win.webContents;
  const configFile=path.join(app.getPath('userData'),'personal-config.json');let config={background:false,startup:false,launchFullscreen:false,autoScan:true,serverStartup:false,hardwareAcceleration:true,remoteHosting:false,websiteURL:'',primarySearchProvider:'indexer'};try{const saved=JSON.parse(fs.readFileSync(configFile,'utf8'));for(const key of ['background','startup','launchFullscreen','autoScan','serverStartup','hardwareAcceleration','remoteHosting'])if(typeof saved[key]==='boolean')config[key]=saved[key];if(saved.primarySearchProvider==='orion')config.primarySearchProvider='orion';if(typeof saved.websiteURL==='string')config.websiteURL=saved.websiteURL;}catch{}
  let stopRendererPlayback;
- if(process.platform==='linux'){
+ if(process.platform==='win32'){
+  // Only native window state is shared here. X11 video and provider actions stay Linux-only.
+  ipcMain.handle('orbit-entertainment',async(event,action,args={})=>{
+   if(!trusted(event)||event.senderFrame!==win.webContents.mainFrame)throw Error('Untrusted sender');
+   if(action==='fullscreen-state')return win.isFullScreen();
+   if(action!=='fullscreen'&&action!=='visualizer-fullscreen')throw Error('Action unavailable on this platform.');
+   const enabled=action==='fullscreen'&&args?.toggle===true?!win.isFullScreen():args?.enabled;
+   if(typeof enabled!=='boolean')throw Error('Invalid fullscreen setting.');
+   if(enabled!==win.isFullScreen())win.setFullScreen(enabled);
+  });
+ }
+ if(process.platform==='linux'||process.platform==='win32'){
   if(config.launchFullscreen)win.setFullScreen(true);
   win.webContents.on('before-input-event',(event,input)=>{
    if(input.type!=='keyDown'||input.isAutoRepeat)return;
@@ -247,7 +258,7 @@ app.whenReady().then(async()=>{
     owned:(lookup,token,signal)=>videoResolver.resolveOwnedTitle(lookup,token,fetch,signal,
      {scanMs:72_000,responseMs:30_000,retry:true,quality:true}),
     files:(id,lookup,token,signal)=>videoResolver.readQualityFiles(id,lookup,token,fetch,signal),
-    sign:(reference,token,signal)=>videoResolver.signOwnedFile(reference,token,fetch,signal),match:videoResolver.torBoxPlaybackMatch,
+    sign:(reference,token,signal,retry)=>videoResolver.signOwnedFile(reference,token,fetch,signal,retry),match:videoResolver.torBoxPlaybackMatch,
    }:undefined});
   stopRendererPlayback=()=>{
    torrentPlayer.cancel();

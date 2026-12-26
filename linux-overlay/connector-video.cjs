@@ -2,13 +2,13 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const {randomUUID} = require('node:crypto');
+const {randomUUID,createHash} = require('node:crypto');
 const {spawn, execFile} = require('node:child_process');
 const {once} = require('node:events');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {promisify} = require('node:util');
 const {playbackLookup,torBoxPlaybackEdition,torBoxPlaybackMatch,yearlessChoice} = require('./connector-video-match.cjs');
-const {configuredSourceOffers,exactSourceCandidates} = require('./connector-source-offers.cjs');
+const {configuredSourceOffers,exactSourceCandidates,SourceSearchError} = require('./connector-source-offers.cjs');
 const {resolutionTag,height} = require('./source-quality.cjs');
 
 const run = promisify(execFile);
@@ -316,16 +316,29 @@ async function signOwnedFile(reference,token,fetchImpl,signal) {
   } else {
     await download.body?.cancel().catch(()=>{});
     if (download.status===401) throw new RelayFailure('credentials');
+    if (download.status===404 || download.status===410) throw new RelayFailure('source','unavailable');
   }
   const source=trustedOwnedDownload(value,token);
   if (!source) throw new RelayFailure('source');
   return source;
 }
 
-async function resolveOwnedFile(reference,token,fetchImpl,signal) {
+async function resolveOwnedFile(reference,token,fetchImpl,signal,retry) {
   const {kind,torrentId,fileId}=reference;
   const item=await readLibrary(kind,{id:String(torrentId),bypass_cache:'true'},token,fetchImpl,signal);
-  if (!ownedVideos(item,kind).some(file=>file.reference.fileId===fileId)) throw new RelayFailure('source','unavailable');
+  if (retry) {
+    // Reuse this fresh account read. A changed or duplicate child may not inherit a signed link.
+    const lookup=playbackLookup(retry.lookup);
+    const expected=retry.candidate;
+    if (!lookup?.episode || !expected.fileKey || !Array.isArray(item?.files) ||
+        item.files.filter(file=>file?.id===fileId).length!==1) throw new RelayFailure('source','unavailable');
+    const child=titleFiles(item,kind,lookup,true,token,()=>{}).find(file=>file.reference.fileId===fileId);
+    if (!child || child.fileKey!==expected.fileKey || child.confidence!==expected.confidence ||
+        child.edition!==expected.edition || child.quality!==expected.quality)
+      throw new RelayFailure('source','unavailable');
+    await retry.authorize();
+    signal.throwIfAborted();
+  } else if (!ownedVideos(item,kind).some(file=>file.reference.fileId===fileId)) throw new RelayFailure('source','unavailable');
   return signOwnedFile(reference,token,fetchImpl,signal);
 }
 
@@ -343,7 +356,10 @@ function titleFiles(item,kind,lookup,includeQuality,token,onBlocked) {
     const confidence=score(file,files.length);
     if(!confidence)return [];
     const edition=torBoxPlaybackEdition(filename,collection,lookup);
-    return [{reference,confidence,edition,bytes,mediaType,...(includeQuality?{quality:resolutionTag(filename),filename:searchResultName(filename,token)}:{})}];
+    return [{reference,confidence,edition,bytes,mediaType,...(includeQuality?{
+      quality:resolutionTag(filename),filename:searchResultName(filename,token),
+      fileKey:createHash('sha256').update(JSON.stringify([filename,bytes,mediaType])).digest('hex'),
+    }:{})}];
   });
 }
 
@@ -806,13 +822,17 @@ function createVideoWorker({transport,getToken,ffmpeg,ffprobe,fetchImpl=fetch,bo
       await transport.control({action:'finish',id:job.id},signal);
     } catch (error) {
       if (!lifetime.signal.aborted) {
-        const reason=deadline.aborted?'limits':input?.failure??(error instanceof RelayFailure?error.reason:stage);
+        let reason=deadline.aborted?'limits':input?.failure??(error instanceof RelayFailure?error.reason:stage);
         let candidates=[];
         if (reason==='not-found' && job.searchConfiguredSources===true && job.reference===undefined && job.source===undefined) {
           const lookup=playbackLookup(job.lookup);
           if (lookup) {
-            const found=await Promise.resolve().then(()=>findConfiguredOffers(lookup,signal)).catch(()=>[]);
-            candidates=exactSourceCandidates(found,lookup).filter(candidate=>!containsCredential(candidate.name,claimToken));
+            try {
+              const found=await findConfiguredOffers(lookup,signal);
+              candidates=exactSourceCandidates(found,lookup).filter(candidate=>!containsCredential(candidate.name,claimToken));
+            } catch (failure) {
+              reason=failure instanceof SourceSearchError?failure.reason:'source';
+            }
           }
         }
         await transport.control({action:'fail',id:job.id,reason,...(candidates.length?{candidates}:{})},lifetime.signal).catch(()=>{});

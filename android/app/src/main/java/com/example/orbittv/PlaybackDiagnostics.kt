@@ -8,6 +8,7 @@ internal class PlaybackTrace(target: VideoIdentity? = null) {
     private val started = SystemClock.elapsedRealtime()
     private val lines = ArrayDeque<String>()
     private var videoStarted = false
+    @Volatile var rangeFailure: OpenFailure? = null
     private val id = UUID.randomUUID().toString().take(8)
 
     init {

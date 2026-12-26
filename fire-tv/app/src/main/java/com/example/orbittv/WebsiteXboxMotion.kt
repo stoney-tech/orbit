@@ -13,10 +13,18 @@ internal class WebsiteXboxFrame {
     var throttled = false
     var dt = 0f
     var brightness = 1f
+    var terrainMode = false
+    var terrainPalette = DimensionPalette.ORIGINAL
+    var targetSeconds = 1f / 60f
+    val terrain by lazy(LazyThreadSafetyMode.NONE) { ReactiveTerrainFrame() }
 
     fun copyFrom(source: WebsiteXboxFrame) {
         source.wave.copyInto(wave)
         throttled = source.throttled
+        terrainMode = source.terrainMode
+        terrainPalette = source.terrainPalette
+        targetSeconds = source.targetSeconds
+        if (terrainMode) terrain.copyFrom(source.terrain)
         time = source.time; bass = source.bass; level = source.level; beat = source.beat
         waveLevel = source.waveLevel; hue = source.hue; dt = source.dt; brightness = source.brightness
     }

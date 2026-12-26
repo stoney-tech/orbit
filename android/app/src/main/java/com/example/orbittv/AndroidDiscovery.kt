@@ -22,6 +22,19 @@ internal enum class LocalDiscoverySource(val label: String, val intervalMs: Long
     }
 }
 
+internal fun LocalDiscoverySource.formEndpoint(
+    addressText: String, useCredential: Boolean, entered: String, saved: TorznabEndpoint?,
+): TorznabEndpoint? {
+    val url = address(addressText) ?: return null
+    if (!useCredential) return TorznabEndpoint(url, "")
+    val key = entered.trim().ifBlank { saved?.takeIf { it.url == url }?.key.orEmpty() }
+    if (key.isBlank() || key.length > 512 || key.any { it.isISOControl() || it.isWhitespace() }) return null
+    return TorznabEndpoint(url, key)
+}
+
+internal fun TorznabEndpoint.matchesDiscoveryEndpoint(other: TorznabEndpoint?) =
+    other != null && url == other.url && key == other.key
+
 internal class AndroidDiscovery(
     private val store: LocalTorznab,
     private val credentials: ProviderCredentials,
@@ -33,7 +46,9 @@ internal class AndroidDiscovery(
     fun setAutoRefresh(enabled: Boolean) = settings.edit().putBoolean("local-discovery-auto-refresh", enabled).apply()
 
     fun lastSuccess(source: LocalDiscoverySource) = settings.getLong(key(source, "last"), 0)
+    fun needsLiveTest() = settings.getBoolean(key(LocalDiscoverySource.LIVE, "needs-test"), false)
     fun lastError(source: LocalDiscoverySource) = settings.getString(key(source, "error"), null)
+        ?: "Test the saved Direct Torznab source before searching.".takeIf { source == LocalDiscoverySource.LIVE && needsLiveTest() }
     fun lastProblem(source: LocalDiscoverySource) = ProviderProblem.entries.firstOrNull {
         it.name == settings.getString(key(source, "problem"), null)
     }
@@ -45,6 +60,9 @@ internal class AndroidDiscovery(
         if (source == LocalDiscoverySource.FEED) store.remove(LocalTorznab.feedId)
         if (endpoint == null) credentials.forgetLocalDiscovery(source) else credentials.saveLocalDiscovery(source, endpoint)
         settings.edit().remove(key(source, "last")).remove(key(source, "error")).remove(key(source, "problem")).apply {
+            // Previously working installations keep their current configuration. A new
+            // address or key requires a fresh capabilities and search check.
+            if (source == LocalDiscoverySource.LIVE) putBoolean(key(source, "needs-test"), endpoint != null)
             if (old?.url != endpoint?.url) remove(key(source, "next"))
             if (source == LocalDiscoverySource.FEED) remove(feedEtag).remove(feedModified)
         }.apply()
@@ -53,10 +71,10 @@ internal class AndroidDiscovery(
     fun refreshDue() = autoRefresh && credentials.hasLocalDiscovery(LocalDiscoverySource.FEED) &&
         System.currentTimeMillis() - lastSuccess(LocalDiscoverySource.FEED) >= oneDay
 
-    fun refreshFeed(manual: Boolean): Boolean {
+    fun refreshFeed(manual: Boolean, expected: TorznabEndpoint? = null): Boolean {
         val source = LocalDiscoverySource.FEED
         if (!manual && !refreshDue()) return false
-        return request(source, skipIfLimited = !manual) { endpoint, current ->
+        return request(source, skipIfLimited = !manual, expected = expected) { endpoint, current ->
             current.open(endpoint.url, 8_000, readTimeout = 12_000) { connection ->
                 connection.setRequestProperty("Accept", rssAccept)
                 if (endpoint.key.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer ${endpoint.key}")
@@ -87,8 +105,8 @@ internal class AndroidDiscovery(
         }
     }.orEmpty()
 
-    fun testLiveSource() {
-        val reply = request(LocalDiscoverySource.LIVE) { endpoint, current ->
+    fun testLiveSource(expected: TorznabEndpoint) {
+        val reply = request(LocalDiscoverySource.LIVE, expected = expected) { endpoint, current ->
             openLive(endpoint, current, linkedMapOf("t" to "caps")) { connection ->
                 val bytes = connection.inputStream.use { it.readNBytes(262_145) }
                 if (bytes.size > 262_144) throw ProviderFailure("The Torznab capabilities response is too large.",
@@ -115,10 +133,19 @@ internal class AndroidDiscovery(
     }
 
     private fun <T> request(source: LocalDiscoverySource, skipIfLimited: Boolean = false,
+                            expected: TorznabEndpoint? = null,
                             work: (TorznabEndpoint, RequestScope) -> T): T? {
         scope.check()
         val endpoint = synchronized(requestLock) {
-            val configured = credentials.localDiscovery(source) ?: return null
+            val configured = credentials.localDiscovery(source)
+            if (expected != null && !expected.matchesDiscoveryEndpoint(configured)) {
+                throw ProviderFailure("The saved source changed. Reopen its settings.", problem = ProviderProblem.CONFIGURATION)
+            }
+            if (configured == null) return null
+            if (source == LocalDiscoverySource.LIVE && expected == null && needsLiveTest()) {
+                throw ProviderFailure("Test the saved Direct Torznab source before searching.",
+                    problem = ProviderProblem.CONFIGURATION)
+            }
             val now = System.currentTimeMillis()
             val next = settings.getLong(key(source, "next"), 0)
             if (next > now || source in active) {
@@ -137,7 +164,9 @@ internal class AndroidDiscovery(
             detach = scope.onCancellation(current::cancel)
             val result = current.limitSearch(25_000) { work(endpoint, current).also { current.check() } }
             settings.edit().putLong(key(source, "last"), System.currentTimeMillis())
-                .remove(key(source, "error")).remove(key(source, "problem")).apply()
+                .remove(key(source, "error")).remove(key(source, "problem")).apply {
+                    if (source == LocalDiscoverySource.LIVE && expected != null) remove(key(source, "needs-test"))
+                }.apply()
             return result
         } catch (error: IOException) {
             scope.check()

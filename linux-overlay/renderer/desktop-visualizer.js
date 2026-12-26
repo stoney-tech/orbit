@@ -168,7 +168,7 @@ function useDesktopVisualizerPresentation({available,open,playing,start,onError}
  return {active,settings,enter,leave};
 }
 
-const desktopVisualizerModes = ['xbox','oscilloscope','lines'];
+const desktopVisualizerModes = ['xbox','oscilloscope','lines','neon-rift','obsidian','prism','phosphor'];
 function cycleDesktopVisualizer(mode) {
  return desktopVisualizerModes[(desktopVisualizerModes.indexOf(mode)+1)%desktopVisualizerModes.length];
 }

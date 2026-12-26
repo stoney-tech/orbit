@@ -22,6 +22,7 @@ internal class RequestScope(
     private val openConnection: ((URI) -> HttpURLConnection)? = null,
 ) {
     var playbackTrace: PlaybackTrace? = null
+    var verifyPlaybackFile: ((TorBoxFile) -> Boolean)? = null
     @Volatile private var cancelled = false
     @Volatile private var timedOut = false
     private val connections = mutableSetOf<HttpURLConnection>()
@@ -42,7 +43,10 @@ internal class RequestScope(
         if (timedOut) throw ProviderFailure("The search reached its time limit.", problem = ProviderProblem.TIMEOUT)
     }
 
-    fun child() = RequestScope(network, openConnection).also { it.playbackTrace = playbackTrace }
+    fun child() = RequestScope(network, openConnection).also {
+        it.playbackTrace = playbackTrace
+        it.verifyPlaybackFile = verifyPlaybackFile
+    }
 
     fun cancel() = stop(timedOut = false)
 
@@ -203,13 +207,17 @@ internal fun savedTorBoxFiles(item: JSONObject?, group: TorBoxGroup, account: To
     return DirectProviders.torBoxVideos(listOf(item), group, account).available()
 }
 
-internal fun TorBoxRef.requireAvailable(account: TorBoxAccount, read: (String, Map<String, Any>) -> JSONObject) {
+internal fun TorBoxRef.requireAvailable(account: TorBoxAccount, verifyFile: ((TorBoxFile) -> Boolean)? = null,
+                                       read: (String, Map<String, Any>) -> JSONObject) {
     if (account.id != this.account) throw ProviderFailure("This file belongs to another TorBox account.")
     val item = TorBoxDownload(group, download).readItem(true, read)
     if (item != null) {
         val videos = DirectProviders.torBoxVideos(listOf(item), group, account)
         (videos.downloadIssue ?: videos.issues[this])?.let { throw flaggedFailure(it) }
-        if (videos.files.any { it.ref == this }) return
+        val matches = videos.files.filter { it.ref == this }
+        if (verifyFile == null && matches.isNotEmpty()) return
+        // A matching numeric ID cannot override a changed episode, pack member, or conflicting duplicate.
+        if (verifyFile != null && matches.singleOrNull()?.let(verifyFile) == true) return
     }
     throw ProviderFailure("This file is no longer available in your TorBox library.", problem = ProviderProblem.FILE)
 }
@@ -225,8 +233,9 @@ internal fun RequestScope.withLinkDeadline(limit: Int, action: (RequestScope) ->
     }
 }
 
-internal fun TorBoxRef.checkedLink(account: TorBoxAccount, request: (String, Map<String, Any>) -> TorBoxReply): CdnAddress {
-    requireAvailable(account) { endpoint, query -> torData(request(endpoint, query)) }
+internal fun TorBoxRef.checkedLink(account: TorBoxAccount, verifyFile: ((TorBoxFile) -> Boolean)? = null,
+                                  request: (String, Map<String, Any>) -> TorBoxReply): CdnAddress {
+    requireAvailable(account, verifyFile) { endpoint, query -> torData(request(endpoint, query)) }
     val values = mapOf(group.idField to download, "file_id" to file)
     val reply = request("${group.path}/requestdl", values)
     val value = if (reply.code in setOf(302, 303, 307, 308)) reply.location else torData(reply).optString("data")
@@ -242,8 +251,31 @@ internal fun torBoxStatus(item: JSONObject, group: TorBoxGroup, account: TorBoxA
         problem = ProviderProblem.INCOMPATIBLE)
     if (!item.optBoolean("download_finished")) return TorBoxFileStatus.Pending
     if (!item.optBoolean("download_present", true)) return TorBoxFileStatus.Unavailable
+    val children = item.optJSONArray("files")
+        ?: throw ProviderFailure("TorBox did not return the file list.", problem = ProviderProblem.INCOMPATIBLE)
     val ready = DirectProviders.torBoxVideos(listOf(item), group, account).available(target)
+    val malformed = (0 until children.length()).any { index ->
+        val child = children.optJSONObject(index)
+        child == null || child.fileId() == null || child.hasInvalidLabel() ||
+            fileLabels.all { (child.opt(it) as? String).isNullOrBlank() }
+    }
+    if (malformed && (ready.isEmpty() || target != null && ready.none { it.identity?.let(target::playMatch) == PlayMatch.VERIFIED }))
+        throw ProviderFailure("TorBox returned incomplete file metadata.", problem = ProviderProblem.INCOMPATIBLE)
     return if (ready.isEmpty()) TorBoxFileStatus.Unavailable else TorBoxFileStatus.Ready(ready)
+}
+
+private val fileLabels = listOf("short_name", "name", "absolute_path")
+private fun JSONObject.hasInvalidLabel() = fileLabels.any { !isNull(it) && opt(it) !is String }
+
+// TMDB can include an empty external_ids object alongside a valid top-level identifier.
+internal fun resolvedCatalogueImdbId(result: JSONObject): String? {
+    fun valid(source: JSONObject?) = (source?.opt("imdb_id") as? String)
+        ?.takeIf(imdbPattern::matches)?.lowercase(Locale.ROOT)
+    val nested = valid(result.optJSONObject("external_ids"))
+    val direct = valid(result)
+    if (nested != null && direct != null && nested != direct)
+        throw ProviderFailure("TMDB returned conflicting title identifiers.", problem = ProviderProblem.INCOMPATIBLE)
+    return nested ?: direct
 }
 
 internal fun missingTorBoxItem(newlySubmitted: Boolean): TorBoxFileStatus =
@@ -607,9 +639,7 @@ internal class DirectProviders(
         return catalogueImdbId(result)
     }
 
-    private fun catalogueImdbId(result: JSONObject) =
-        (result.optJSONObject("external_ids")?.optString("imdb_id") ?: result.optString("imdb_id"))
-            .takeIf(imdbPattern::matches)
+    private fun catalogueImdbId(result: JSONObject) = resolvedCatalogueImdbId(result)
 
     fun catalogueDetails(item: CatalogueItem): CatalogueDetails {
         val token = credentials.tmdb() ?: throw ProviderFailure("Connect TMDB in Settings.")
@@ -747,7 +777,9 @@ internal class DirectProviders(
             // Keep missing, partial and pending metadata eligible for an authoritative per-ID check.
             // Known attachments such as subtitles do not make an otherwise complete file list ambiguous.
             val mayMatch = fileHints.isEmpty() || listed == null ||
-                fileHints.any { file -> file.identity?.let { identity.playMatch(it) != null } ?: true } ||
+                fileHints.any { file -> file.identity?.let {
+                    identity.season != null && it.season == null || identity.playMatch(it) != null
+                } ?: true } ||
                 (fileHints.size < listed.length() && fileHints.size + listed.objects().count(::torBoxSidecar) != listed.length())
             TorBoxSearchHit(TorBoxDownload(group, id), hash, mayMatch)
         }
@@ -1194,7 +1226,7 @@ internal class DirectProviders(
             // The fresh item and signature share one timeout, including on link renewal.
             val limit = timeout
             requestScope.withLinkDeadline(limit) { linkScope ->
-                ref.checkedLink(account) { endpoint, query ->
+                ref.checkedLink(account, linkScope.verifyPlaybackFile) { endpoint, query ->
                     linkScope.check()
                     torReply(endpoint, account.key, query, null, null, false, linkScope, limit, limit)
                 }
@@ -1414,13 +1446,16 @@ internal class DirectProviders(
             return TorBoxVideos(files, flagged, issues, downloadIssue)
         }
 
-        private fun downloadNames(file: JSONObject) = listOf("short_name", "name", "absolute_path").map(file::optString)
+        private fun downloadNames(file: JSONObject) = fileLabels.mapNotNull { file.opt(it) as? String }
 
         private fun downloadVideos(item: JSONObject, group: TorBoxGroup, account: TorBoxAccount,
                                    parentIssue: String?, ready: Boolean, issues: MutableMap<TorBoxRef, String>): List<TorBoxFile> {
             val id = downloadId(item, group)
             if (id <= 0) return emptyList()
-            val folder = safeLabel(item.optString("name"), account.key)
+            val pack = item.optString("name").replace('\\', '/')
+            val folder = safeLabel(pack, account.key)
+            // Keep the visible folder label short. A nested pack can also supply or contradict the series and season.
+            val packPath = if ('/' in pack) pack.split('/').map { safeLabel(it, account.key) } else emptyList()
             return item.objects("files").mapNotNull { file ->
                 val fileId = file.fileId() ?: return@mapNotNull null
                 val ref = TorBoxRef(account.id, group, id, fileId)
@@ -1428,12 +1463,17 @@ internal class DirectProviders(
                     ?: flaggedMessage.takeIf { file.optBoolean("zipped") }
                 if (issue != null) issues[ref] = issue
                 if (!ready && issue == null) return@mapNotNull null
-                val names = downloadNames(file)
-                val name = names.asSequence().map { safeLabel(it, account.key) }.firstOrNull(::mediaFile)
-                    ?: return@mapNotNull null
-                val parent = names.asSequence().map { it.replace('\\', '/') }.filter { '/' in it }
-                    .map { safeLabel(it.substringBeforeLast('/'), account.key) }.firstOrNull(String::isNotBlank)
-                TorBoxFile(ref, name, folder, file.optLong("size", -1).takeIf { it > 0 }, parent)
+                if (file.hasInvalidLabel()) return@mapNotNull null
+                val names = downloadNames(file).filter(String::isNotBlank)
+                val labels = names.map { safeLabel(it, account.key) }.filter(String::isNotBlank).distinct()
+                val name = labels.firstOrNull(::mediaFile) ?: return@mapNotNull null
+                if (names.any { it.substringAfterLast('.', "").lowercase(Locale.ROOT) in torBoxSidecarExtensions })
+                    return@mapNotNull null
+                val parents = (packPath + names.flatMap { path ->
+                    path.replace('\\', '/').split('/').dropLast(1).map { safeLabel(it, account.key) }
+                }).filter(String::isNotBlank).distinct()
+                TorBoxFile(ref, name, folder, file.optLong("size", -1).takeIf { it > 0 },
+                    parents.joinToString("/").ifBlank { null }, labels - name)
             }
         }
 

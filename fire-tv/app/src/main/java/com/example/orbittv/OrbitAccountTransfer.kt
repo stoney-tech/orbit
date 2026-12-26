@@ -17,6 +17,30 @@ import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
 import javax.crypto.spec.SecretKeySpec
 
+// Only the user credential crosses the approved transfer. The application
+// credential comes from the native dialog and is never sent to Orbit.
+internal class ImportedProviderKeys(val standard: Map<Provider, String>, val orionUser: String?)
+
+internal fun importedProviderKeys(keys: JSONObject, acceptsOrion: Boolean): ImportedProviderKeys {
+    fun key(name: String) = (keys.opt(name) as? String)?.takeIf(transferCredentialPattern::matches)
+    val standard = listOf(Provider.TORBOX, Provider.IMDB, Provider.TMDB).mapNotNull { provider ->
+        key(provider.name.lowercase(Locale.ROOT))?.let { provider to it }
+    }.toMap()
+    return ImportedProviderKeys(standard, if (acceptsOrion) key("orionoid") else null)
+}
+
+// Pending user key lives only in the secure transfer dialog. Keep secrets
+// out of data-class toString(), saved state, messages and replayable intents.
+internal class ProviderImportResult(val messages: List<String>, private var pending: String?) {
+    fun takeOrionUser(): String? = pending.also { pending = null }
+}
+
+internal fun ImportedProviderKeys.finish(messages: List<String>, hasOrion: Boolean): ProviderImportResult =
+    if (orionUser != null && hasOrion) ProviderImportResult(messages + "Orion · existing credentials kept", null)
+    else ProviderImportResult(messages, orionUser)
+
+private val transferCredentialPattern = Regex("[A-Za-z0-9_.~+/=-]{8,512}")
+
 internal class OrbitAccountTransfer(private val scope: RequestScope) {
     class Registration internal constructor(
         val code: String,
@@ -32,6 +56,7 @@ internal class OrbitAccountTransfer(private val scope: RequestScope) {
         val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val response = request(JSONObject()
             .put("action", "register")
+            .put("acceptOrionUserKey", BuildConfig.FIRE_TV)
             .put("proofHash", hex(MessageDigest.getInstance("SHA-256").digest(proof.toByteArray())))
             .put("publicKey", Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP)))
         val code = response?.optString("code")?.takeIf(codePattern::matches)
@@ -39,7 +64,7 @@ internal class OrbitAccountTransfer(private val scope: RequestScope) {
         return Registration(code, proof, pair, SystemClock.elapsedRealtime() + 5 * 60_000L)
     }
 
-    fun await(registration: Registration): Map<Provider, String> {
+    fun await(registration: Registration): ImportedProviderKeys {
         while (SystemClock.elapsedRealtime() < registration.deadline) {
             val envelope = request(JSONObject().put("action", "claim"), registration.proof)
             if (envelope != null) return decrypt(registration, envelope)
@@ -49,7 +74,7 @@ internal class OrbitAccountTransfer(private val scope: RequestScope) {
         throw ProviderFailure("The Orbit transfer code expired. Start a new transfer.")
     }
 
-    private fun decrypt(registration: Registration, envelope: JSONObject): Map<Provider, String> {
+    private fun decrypt(registration: Registration, envelope: JSONObject): ImportedProviderKeys {
         try {
             check(envelope.optInt("version") == 1)
             val unwrapping = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")
@@ -64,10 +89,7 @@ internal class OrbitAccountTransfer(private val scope: RequestScope) {
                 val bytes = aes.doFinal(Base64.decode(envelope.getString("payload"), Base64.NO_WRAP))
                 try {
                     val keys = JSONObject(bytes.toString(Charsets.UTF_8)).getJSONObject("keys")
-                    return listOf(Provider.TORBOX, Provider.IMDB, Provider.TMDB).mapNotNull { provider ->
-                        val key = keys.optString(provider.name.lowercase(Locale.ROOT))
-                        key.takeIf(credentialPattern::matches)?.let { provider to it }
-                    }.toMap()
+                    return importedProviderKeys(keys, BuildConfig.FIRE_TV)
                 } finally {
                     bytes.fill(0)
                 }
@@ -104,6 +126,8 @@ internal class OrbitAccountTransfer(private val scope: RequestScope) {
                     else -> throw ProviderFailure("Orbit could not finish the transfer. Try again.")
                 }
             }
+        } catch (failure: ProviderFailure) {
+            throw failure
         } catch (_: IOException) {
             scope.check()
             throw ProviderFailure("Could not reach Orbit. Check your network and try again.")
@@ -116,7 +140,6 @@ internal class OrbitAccountTransfer(private val scope: RequestScope) {
         private const val maxBytes = 32 * 1024
         private val endpoint = URI.create("https://orbitmedia.app/api/account/provider-transfer")
         private val codePattern = Regex("[A-HJ-NP-Z2-9]{10}")
-        private val credentialPattern = Regex("[A-Za-z0-9_.~+/=-]{8,512}")
         private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
     }
 }

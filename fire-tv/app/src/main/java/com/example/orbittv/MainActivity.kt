@@ -99,8 +99,18 @@ class MainActivity : Activity() {
     private var streamAvailability: StreamAvailability? = null
     private var streamAvailabilityLoading = false
     private var streamSettingsRevision = 0
-    private val refreshStreamDashboard = Runnable { if (mode == "stream" && page == "home") render() }
     private val loadStreamDashboard = Runnable { loadVisibleStreamDashboard() }
+    private var renderedTvHome: TvHomeSnapshot? = null
+    private val refreshStreamDashboard = Runnable {
+        if (mode != "stream" || page != "home") return@Runnable
+        if (!television || needsTvHomeRender(renderedTvHome, tvHomeSnapshot())) {
+            render()
+        } else {
+            // Keep renderPage's follow-up work (e.g. category loading) without replacing the views.
+            root.removeCallbacks(loadStreamDashboard)
+            root.postDelayed(loadStreamDashboard, 180)
+        }
+    }
     private var homeCategories = emptyList<CatalogueGenre>()
     private var homeCategoriesPersonalized = false
     private var homeImdbRatings = emptyMap<CatalogueItem, Double>()
@@ -134,12 +144,13 @@ class MainActivity : Activity() {
     private var musicPlayerRefresh: (() -> Unit)? = null
     private val musicSidebarWidth = 188
     private val tvRailWidth = 168
-    private val television by lazy { BuildConfig.FIRE_TV && isOrbitTelevision() }
+    internal val television by lazy { BuildConfig.FIRE_TV && isOrbitTelevision() }
     private val tvFocus = OrbitTvFocus()
     private val tvSettingsFocus = OrbitTvSettingsFocus()
     private var tvPreferredFocus: View? = null
     private var tvDock: ViewGroup? = null
     private var tvDockOrigin: View? = null
+    private val dockMotion = TvDockMotion()
     private var tvNavigation: View? = null
     private var tvContent: ViewGroup? = null
     private var tvLastContentFocus: View? = null
@@ -152,6 +163,16 @@ class MainActivity : Activity() {
     private var tvSearchImeReportedVisible = false
     private val tvSearchReturns = mutableMapOf<String, String>()
     private var tvMusicSearchPlayerReturn: String? = null
+    // Keep navigation data only. Never retain a playable link or an in-flight resolver across Search.
+    private class TvCatalogueOrigin(
+        val item: CatalogueItem, val destination: String, val season: Int?, val episode: Int?,
+        val trail: List<Pair<CatalogueItem, Int?>>, val details: CatalogueDetails?,
+        val episodes: List<CatalogueEpisode>, val cache: Map<Int, List<CatalogueEpisode>>,
+        val error: String, val seasonError: String, val loading: Boolean,
+    )
+    private var tvCatalogueOrigin: TvCatalogueOrigin? = null
+    private var tvDetailOrigin: Triple<MediaEntry, Boolean, String>? = null
+    private var tvSavedOrigin: SavedSeries? = null
     private data class TvSearchTrack(val entries: List<MediaEntry>, val index: Int)
     private var tvSearchTrack: TvSearchTrack? = null
     private var tvCatalogueSearchKind: Boolean? = null
@@ -318,6 +339,7 @@ class MainActivity : Activity() {
     private lateinit var foreground: FrameLayout
     private lateinit var motion: OrbitMotionView
     private val glassPrefs by lazy { GlassPreferences(settings) }
+    private val reactiveAppearance by lazy { ReactiveAppearancePanel(settings, glassPrefs, ::applyReactiveLook) }
     private var glassPreview: OrbitGlassScene? = null
     private var floatingSearchBar: LinearLayout? = null
     private var previousGlassMode: String? = null
@@ -334,6 +356,7 @@ class MainActivity : Activity() {
     private val tvAppearance by lazy { TvAppearancePanel(this, settings, glassPrefs, ::applyTvLook) }
     private val tvDownloads by lazy { TvComputerDownloads(this, musicSyncWorker, settings) { show("music-sync") } }
     private val accent get() = if (television) tvAppearance.active.fixedAccent else settings.getInt("accent", OrbitStyle.accent)
+    private val tvCardMotion by lazy { TvCardMotion() }
     private val reducedMotion get() = settings.getBoolean("reduced-motion", false)
     internal val orbitDialogAccent get() = liveAccent
     internal val orbitGlassMaterial get() = if (::root.isInitialized) root.material else GlassMaterial()
@@ -479,6 +502,7 @@ class MainActivity : Activity() {
         if (television) window.setSoftInputMode((window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
             or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         library = OrbitLibrary(this)
+        if (BuildConfig.PILOT_REVIEW && BuildConfig.FIRE_TV) FireTvReview.arm(intent)
         if (television) volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         mediaArtwork = OrbitArtwork(applicationContext)
         downloads = OrbitDownloads(applicationContext)
@@ -545,6 +569,11 @@ class MainActivity : Activity() {
             restoreAnimation(savedInstanceState)
             onVisualActivity = ::setVisualizerAnalysis
             sampleXbox = { target, parked -> audio?.sampleXbox(target, parked) ?: target.silence() }
+            dimensionSeed = {
+                val entry = audio?.current
+                DimensionMotion.artistSeed(entry?.artist.orEmpty(), entry?.album.orEmpty())
+            }
+            musicPlaying = { audio?.playing == true }
             onColor = ::publishLiveColor
             if (television) tvAccentSource = tvAppearance::accent
         }
@@ -617,10 +646,26 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (BuildConfig.PILOT_REVIEW && BuildConfig.FIRE_TV) FireTvReview.snapshot(library)
         applyInterfaceWindow()
         motion.videoActive = false
+        // The detail view survives the player. Refresh the focused action in place,
+        // including a deliberate restart, without rebuilding the season rail.
+        if (BuildConfig.FIRE_TV && page == "details" && ::body.isInitialized) {
+            selectedVideo?.let { entry ->
+                body.findViewWithTag<TextView>("play-title")?.let { button ->
+                    val label = detailPlayLabel(entry, library.progress(entry))
+                    if (button.contentDescription != label) button.setIconLabel(label, OrbitStyle.play, true)
+                }
+            }
+        }
         motion.running = true
         musicSync.preferences.registerOnSharedPreferenceChangeListener(musicSyncChanges)
+        if (television) {
+            tvCardMotion.update(reducedMotion, orbitGlassMaterial, reactiveAppearance.active.effects)
+            TvGlassSurfaces.readContrast(this)
+            TvGlassSurfaces.refresh(this, orbitGlassMaterial, liveAccent)
+        }
         if (television) tvMusic.start()
         watching.setForeground(true, watchingChanged)
         refreshSyncedMusic()
@@ -696,6 +741,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        dockMotion.stop()
         audioClock?.let(root::removeCallbacks)
         audioClock = null
         root.removeCallbacks(loadStreamDashboard)
@@ -840,7 +886,9 @@ class MainActivity : Activity() {
     private fun handleBack() {
         if (television && page == "search" && closeTvSearchKeyboard(restoreFocus = true)) return
         if (root.dismissMenu()) return
-        if (television && page == "settings" && settingsSection == SettingsSection.APPEARANCE && tvAppearance.cancel()) return
+        if (page == "settings" && settingsSection == SettingsSection.APPEARANCE) {
+            if (reactiveAppearance.cancel() || (television && tvAppearance.cancel())) return
+        }
         if (visualizerFullscreen) {
             leaveVisualizer()
             return
@@ -979,6 +1027,19 @@ class MainActivity : Activity() {
             tvSearchReturns[mode] = page.takeIf(::isTvSearchOrigin) ?: tvDockDestination().takeIf(::isTvSearchOrigin)
                 ?: landingPage(mode)
             if (mode == "music") tvMusicSearchPlayerReturn = nowPlayingReturn
+            else {
+                tvDetailOrigin = selectedVideo?.takeIf { page == "details" }?.let {
+                    Triple(it, selectedVideoIsSeries, detailReturn)
+                }
+                tvSavedOrigin = if (tvDetailOrigin != null) savedSeries else null
+                tvCatalogueOrigin = catalogueItem?.takeIf {
+                    page == "catalogue" || page == "details" && detailReturn == "catalogue"
+                }?.let {
+                    TvCatalogueOrigin(it, catalogueReturn, catalogueSeason ?: catalogueInitialSeason,
+                        catalogueRequestedEpisode, catalogueTrail.toList(), catalogueDetails, catalogueEpisodes,
+                        catalogueSeasonCache.toMap(), catalogueError, catalogueSeasonError, catalogueEpisodeLoading)
+                }
+            }
             tvPrimaryEntry = true
         }
         show("search")
@@ -992,8 +1053,37 @@ class MainActivity : Activity() {
                     ?: landingPage(mode)
             }
         }
+        if (television && mode == "stream") {
+            tvDetailOrigin?.let { (entry, series, from) ->
+                selectedVideo = entry
+                selectedVideoIsSeries = series
+                detailReturn = from
+                savedSeries = tvSavedOrigin
+            }
+            tvDetailOrigin = null
+            tvSavedOrigin = null
+            tvCatalogueOrigin?.let { old ->
+                catalogueItem = old.item
+                catalogueReturn = old.destination
+                catalogueInitialSeason = old.season
+                catalogueSeason = old.season
+                catalogueRequestedEpisode = old.episode
+                catalogueTrail.clear()
+                catalogueTrail.addAll(old.trail)
+                catalogueDetails = old.details
+                catalogueEpisodes = old.episodes
+                catalogueSeasonCache.clear()
+                catalogueSeasonCache.putAll(old.cache)
+                catalogueError = old.error
+                catalogueSeasonError = old.seasonError
+                catalogueEpisodeLoading = old.loading
+                catalogueSources = null
+            }
+            tvCatalogueOrigin = null
+        }
         val origin = tvSearchReturns[mode]?.takeIf(::isTvSearchOrigin)
-        show(if (television) origin ?: landingPage(mode) else "home")
+        if (!television) return show("home")
+        resumeBrowsePage(origin ?: landingPage(mode))
     }
 
     private fun isTvTopLevel() = if (mode == "stream") {
@@ -1001,8 +1091,9 @@ class MainActivity : Activity() {
     } else page in tvMusicBrowseRoutes
 
     private fun isTvSearchOrigin(route: String): Boolean = when (mode) {
-        "stream" -> route == "home" || route == "watchlist" || route in tvCatalogueRoutes ||
-            route == "tv-collection" && tvCollection != null
+        "stream" -> route in tvCatalogueRoutes || tvStreamSearchOrigin(route,
+            selectedVideo != null, catalogueItem != null && catalogueReturn != "search",
+            tvCollection != null, rankedTitle != null, pluginTitle != null)
         else -> when (route) {
             "library", "albums", "artists", "favorites", "playlists", "recent" -> true
             "now-playing" -> audio?.current != null || tvQueue.hasSaved()
@@ -1059,7 +1150,7 @@ class MainActivity : Activity() {
     private fun leaveTvUtility(origin: Pair<String, String>?, fallback: String) {
         if (television && origin != null) {
             mode = origin.first
-            show(origin.second)
+            showPage(origin.second, returning = true)
         } else show(fallback)
     }
 
@@ -1100,9 +1191,11 @@ class MainActivity : Activity() {
         if (page !in auxiliaryPages && !(television && page == "downloads")) sectionPages[mode] = page
     }
 
-    private fun show(destination: String) {
+    private fun show(destination: String) { showPage(destination, returning = false) }
+
+    private fun showPage(destination: String, returning: Boolean) {
         val next = normalizeDestination(mode, destination)
-        if (television && next == "connections" && next != page) tvConnectionsReturn = mode to page
+        if (television && !returning && next == "connections" && next != page) tvConnectionsReturn = mode to page
         if (television && next == "downloads" && next != page) tvDownloadsReturn = mode to page
         if (drivingLayout && (next == "visualizer" || next in driveVideoPages ||
                 (mode == "stream" && next in setOf("home", "search"))) &&
@@ -1134,8 +1227,9 @@ class MainActivity : Activity() {
         if (television) loadTvCatalogue()
     }
 
-    private fun restoreSectionPage() {
-        val destination = sectionPage()
+    private fun restoreSectionPage() = resumeBrowsePage(sectionPage())
+
+    private fun resumeBrowsePage(destination: String) {
         if (destination == "browse" && discovery == null && discoveryError.isBlank()) {
             openDiscovery(discoverySeries, discoveryGenre)
             return
@@ -1868,7 +1962,7 @@ class MainActivity : Activity() {
         val footer = row().apply { gravity = Gravity.CENTER_VERTICAL }
         val center = row().apply { gravity = Gravity.CENTER }
         val controls = row().apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        val cycle = (if (television) action("${visualPrefs.mode.label}  ▾") {}
+        val cycle = (if (television) action("${selectedVisualizerLabel()}  ▾") {}
             else iconAction("Cycle visualizer", OrbitStyle.waves) {}).apply {
             stateDescription = visualPrefs.mode.label
         }
@@ -1896,19 +1990,29 @@ class MainActivity : Activity() {
             bar.addView(footer, LinearLayout.LayoutParams(-1, -2))
         }
         root.foreground.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        root.playbackSurface(bar)
+        if (overlay != VisualOverlay.IMMERSIVE) root.playbackSurface(bar)
         root.opticalBackdrop = visualPrefs.mode.usesCanvas
         fun visibility(view: View, visible: Boolean, keepSpace: Boolean = false) {
             val hidden = if (keepSpace) View.INVISIBLE else View.GONE
-            if (visible && view.visibility == View.VISIBLE && view.alpha == 1f) return
-            view.animate().cancel()
+            val anim = view.animate()
+            anim.cancel()
+            // The optical surface is drawn by the parent, outside this View's
+            // display list. Bind and unbind it with the actual controls.
+            if (view === bar) {
+                if (visible) root.playbackSurface(bar)
+                anim.setUpdateListener { root.invalidate() }
+            }
             if (visible) {
+                if (view.visibility == View.VISIBLE && view.alpha == 1f) return
                 if (view.visibility != View.VISIBLE) view.alpha = 0f
                 view.visibility = View.VISIBLE
-                view.animate().alpha(1f).setDuration(if (reducedMotion) 0 else 160).start()
+                anim.alpha(1f).setDuration(if (reducedMotion) 0 else 160).start()
             } else if (view.visibility == View.VISIBLE) {
-                view.animate().alpha(0f).setDuration(if (reducedMotion) 0 else 160)
-                    .withEndAction { view.visibility = hidden }.start()
+                anim.alpha(0f).setDuration(if (reducedMotion) 0 else 160)
+                    .withEndAction {
+                        view.visibility = hidden
+                        if (view === bar) root.releasePlaybackSurface(bar)
+                    }.start()
             } else view.visibility = hidden
         }
         lateinit var exit: View
@@ -1920,12 +2024,12 @@ class MainActivity : Activity() {
             fullyShown = false
             when (overlay) {
                 VisualOverlay.ALWAYS -> Unit
-                VisualOverlay.AUTO_HIDE, VisualOverlay.TRACK -> {
+                VisualOverlay.TRACK -> {
                     if (showTransport) visibility(center, false, true)
                     visibility(controls, false, true)
                     timeRow?.let { visibility(it, false, true) }
                 }
-                VisualOverlay.IMMERSIVE -> visibility(bar, false, true)
+                VisualOverlay.AUTO_HIDE, VisualOverlay.IMMERSIVE -> visibility(bar, false, true)
             }
             if (overlay != VisualOverlay.ALWAYS) visibility(cycle, false, true)
         }
@@ -1944,14 +2048,37 @@ class MainActivity : Activity() {
         }
         bar.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) = Unit
-            override fun onViewDetachedFromWindow(view: View) { bar.removeCallbacks(hide) }
+            override fun onViewDetachedFromWindow(view: View) {
+                bar.removeCallbacks(hide)
+                bar.animate().setUpdateListener(null).cancel()
+                root.releasePlaybackSurface(bar)
+            }
         })
         exit = iconAction("Exit fullscreen", OrbitStyle.close) { leaveVisualizer() }
         if (television) {
             var ownedSeek: Pair<Int, Long>? = null
+            var revealPress = Long.MIN_VALUE
             fullscreenMusicKeys = keys@{ event ->
                 val key = event.keyCode
                 val down = event.action == KeyEvent.ACTION_DOWN
+                val select = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+                val arrow = key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
+                if (event.downTime == revealPress && (select || arrow)) {
+                    if (!down) revealPress = Long.MIN_VALUE
+                    return@keys true
+                }
+                // A controller press after touch or auto-hide owns both edges.
+                // Never forward its release to a newly focused transport.
+                if (down && event.repeatCount == 0 && (select || arrow) &&
+                    (!fullyShown || currentFocus == null || currentFocus === pageView)) {
+                    revealPress = event.downTime
+                    reveal()
+                    val timelinePress = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
+                    if (timelinePress && fullSeek?.requestFocus() == true) return@keys true
+                    if (!showTransport || center.findViewWithTag<View>("visualizer-transport-play-pause")?.requestFocus() != true)
+                        exit.requestFocus()
+                    return@keys true
+                }
                 if (down && fullyShown) scheduleHide()
                 val directional = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
                 val dedicated = key == KeyEvent.KEYCODE_MEDIA_REWIND || key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
@@ -2008,30 +2135,49 @@ class MainActivity : Activity() {
                 controls.addView(slider, LinearLayout.LayoutParams(dp(103), dp(44)))
             } else controls.addView(iconAction("Music volume", OrbitStyle.volume) { reveal(); volumeDialog() })
         }
-        stage.stateDescription = visualPrefs.mode.label
-        val modes = MusicVisual.available(television)
-        fun select(next: MusicVisual) {
-            selectVisualizer(next)
-            root.opticalBackdrop = next.usesCanvas
-            stage.stateDescription = next.label
-            cycle.stateDescription = next.label
-            if (television && cycle is TextView) cycle.text = "${next.label}  ▾"
+        stage.stateDescription = selectedVisualizerLabel()
+        fun refreshChoice() {
+            stage.stateDescription = selectedVisualizerLabel()
+            cycle.stateDescription = selectedVisualizerLabel()
+            if (television && cycle is TextView) cycle.text = "${selectedVisualizerLabel()}  ▾"
             reveal()
         }
         cycle.setOnClickListener {
-            if (television) {
-                reveal()
-                val glass = SettingsGlass(this, liveAccent)
-                glass.popup(cycle, "Visualizers") { panel, menu ->
-                    modes.forEach { mode ->
-                        panel.addView(glass.command(mode.label, OrbitStyle.waves,
-                            selected = mode == visualPrefs.mode) {
+            reveal()
+            val glass = SettingsGlass(this, liveAccent)
+            glass.popup(cycle, "Visualizers") { panel, menu ->
+                for (mode in MusicVisual.available(television)) {
+                    panel.addView(glass.command(mode.label, OrbitStyle.waves, selected = mode == visualPrefs.mode) {
+                        menu.dismiss()
+                        selectVisualizer(mode)
+                        root.opticalBackdrop = mode.usesCanvas
+                        refreshChoice()
+                    })
+                }
+                if (visualPrefs.mode == MusicVisual.PRISM) {
+                    panel.addView(glass.label("Prism environments", 13, color = OrbitStyle.muted))
+                    PrismWorld.entries.forEach { world ->
+                        panel.addView(glass.command(world.label, selected = world == visualPrefs.world()) {
                             menu.dismiss()
-                            select(mode)
+                            visualPrefs.setWorld(world)
+                            configureVisualizer()
+                            motion.invalidate()
+                            refreshChoice()
+                        })
+                    }
+                } else if (visualPrefs.mode == MusicVisual.PHOSPHOR) {
+                    panel.addView(glass.label("Audio trace", 13, color = OrbitStyle.muted))
+                    PhosphorMode.entries.forEach { trace ->
+                        panel.addView(glass.command(trace.label, selected = trace == visualPrefs.phosphorMode()) {
+                            menu.dismiss()
+                            visualPrefs.setPhosphorMode(trace)
+                            configureVisualizer()
+                            motion.invalidate()
+                            refreshChoice()
                         })
                     }
                 }
-            } else select(modes[(modes.indexOf(visualPrefs.mode) + 1) % modes.size])
+            }
         }
         controls.addView(exit)
         if (!showTransport) center.visibility = View.GONE
@@ -2042,7 +2188,10 @@ class MainActivity : Activity() {
             if (event.action == android.view.KeyEvent.ACTION_DOWN &&
                 (key == android.view.KeyEvent.KEYCODE_DPAD_CENTER || key == android.view.KeyEvent.KEYCODE_ENTER) &&
                 (controls.visibility != View.VISIBLE || bar.visibility != View.VISIBLE)) {
-                reveal(); exit.requestFocus(); true
+                reveal()
+                if (!showTransport || center.findViewWithTag<View>("visualizer-transport-play-pause")?.requestFocus() != true)
+                    exit.requestFocus()
+                true
             } else false
         }
         if (overlay != VisualOverlay.ALWAYS) pageView.requestFocus()
@@ -2101,6 +2250,7 @@ class MainActivity : Activity() {
             }
         }
         fullscreenRefresh?.invoke()
+        updateMusicTimeline()
         bar.requestApplyInsets()
     }
 
@@ -2301,6 +2451,9 @@ class MainActivity : Activity() {
     private var headerLayout: View.OnLayoutChangeListener? = null
 
     private fun renderPage() {
+        reactiveAppearance.detach()
+        // Every page rebuild replaces the body, even when the shell is retained.
+        renderedTvHome = null
         val previousRoute = renderedRoute
         val fullWidthSearch = television && isTvSearchFlow(page)
         val animateSearch = television && previousRoute != null && !previousRoute.startsWith("music/setup") &&
@@ -2394,7 +2547,7 @@ class MainActivity : Activity() {
         root.opticalBackdrop = !drive
         root.allowMenus = !drive
         root.reducedMotion = reducedMotion
-        if (television) applyTvLook()
+        if (television) applyTvLook() else applyReactiveLook()
         motion.lowDecoration = drive && drivePrefs.choice("quality", "Adaptive") != "High" && !visualizerFullscreen
         motion.decorativeFrameDelay = if (drive && drivePrefs.choice("quality", "Adaptive") == "Reduced") 60 else 32
         if (drive) motion.targetIntensity *= drivePrefs.number("intensity", 45) / 100f
@@ -2749,6 +2902,7 @@ class MainActivity : Activity() {
         "settings", "connections", "youtube", "music-sync", "downloads", "torbox" -> "settings"
         "queue", "now-playing" -> "now-playing"
         "search" -> "search"
+        "plugin-library", "plugin-title" -> "plugin-library"
         "history", "watchlist" -> "watchlist"
         "movies", "series", "categories" -> page
         "tv-collection" -> tvCollection?.origin ?: "home"
@@ -2759,12 +2913,17 @@ class MainActivity : Activity() {
     }
 
     private fun openTvDestination(destination: String) {
-        if (page == destination) {
+        val resetLibrary = destination == "plugin-library" && pluginSelection != null
+        if (page == destination && !resetLibrary) {
             if (!closeTvDock()) tvContent?.let(::restoreTvContent)
             return
         }
         tvPrimaryEntry = true
         when (destination) {
+            "plugin-library" -> {
+                pluginSelection = null
+                show("plugin-library")
+            }
             "settings" -> showSettings(SettingsSection.GENERAL)
             "search" -> {
                 openSearch()
@@ -2798,19 +2957,7 @@ class MainActivity : Activity() {
                 tag = "tv-section:$section"
             }
         }
-        val destinations = if (mode == "music") listOf(
-            Triple("Library", OrbitStyle.library, "library"),
-            Triple("Search", OrbitStyle.search, "search"),
-            Triple("Now Playing", OrbitStyle.play, "now-playing"),
-        ) else listOf(
-            Triple("Library", OrbitStyle.library, "home"),
-            Triple("Search", OrbitStyle.search, "search"),
-            Triple("Movies", OrbitStyle.film, "movies"),
-            Triple("Series", OrbitStyle.film, "series"),
-            Triple("Categories", OrbitStyle.library, "categories"),
-            Triple("Watchlist", OrbitStyle.bookmark, "watchlist"),
-        )
-        val entries = destinations.map { (label, icon, destination) ->
+        val entries = tvDockDestinations(mode).map { (label, icon, destination) ->
             glass.command(label, icon, selected = current == destination) { openTvDestination(destination) }.apply {
                 tag = "tv-dock:$destination"
             }
@@ -2850,8 +2997,7 @@ class MainActivity : Activity() {
         val dock = televisionDock().apply {
             accessibilityPaneTitle = "Navigation"
             isClickable = true
-            // This tall TV panel transmits the live page without replaying the artwork for each optical edge.
-            pinTvGlass(GlassRole.MENU)
+            // One face is drawn by the scene, behind the crisp, separately focusable dock content.
         }
         tvDock = dock
         foreground.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -2862,16 +3008,17 @@ class MainActivity : Activity() {
             bottomMargin = tvSafeInsets.bottom + dp(8)
         })
         root.menus.visibility = View.VISIBLE
-        root.menus.setBackgroundColor(0x98000000.toInt())
+        root.menuSurface(dock)
         root.menus.setOnClickListener { closeTvDock() }
         root.menus.isFocusable = false
         dock.findViewWithTag<View>("tv-dock:${tvDockDestination()}")?.apply {
             if (isInTouchMode) isFocusableInTouchMode = true
             requestFocus()
         }
-        if (!reducedMotion && root.material.motion > 0f && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            dock.translationX = -dp(10).toFloat()
-            dock.animate().translationX(0f).setDuration(root.material.animationMillis(135)).start()
+        if (!reducedMotion && root.elasticEnabled && !root.material.reducedTransparency &&
+            root.material.motion > 0f && root.material.jelly > 0f &&
+            android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            dockMotion.open(dock, dp(12) * root.material.motion.coerceIn(0f, 1f))
         }
         return true
     }
@@ -2882,7 +3029,8 @@ class MainActivity : Activity() {
         val content = tvContent
         tvDock = null
         tvDockOrigin = null
-        dock.animate().cancel()
+        dockMotion.stop()
+        root.menuSurface(null)
         dock.cancelPendingInputEvents()
         root.menus.removeView(dock)
         root.menus.background = null
@@ -3168,6 +3316,48 @@ class MainActivity : Activity() {
         cards.forEach { it.nextFocusUpId = viewAll.id }
     }
 
+    private fun homeHeroTitles() =
+        (homeFeatured + homeTitles + homeSeries).distinctBy(CatalogueItem::route).take(5)
+
+    private fun homeEmptyMessage(availability: StreamAvailability?, tmdb: Boolean) = when {
+        homeCatalogueError.isNotBlank() -> homeCatalogueError
+        availability == null || tmdb && homeCatalogueScope != null -> "Loading titles…"
+        tmdb && availability?.online == false -> "Connect to the internet to load titles."
+        tmdb -> "No titles available."
+        else -> "Open a video on this device or connect a catalogue to browse titles."
+    }
+
+    private fun homeWatchlist() =
+        savedCatalogueTitles(watching.visible().filter { it.identity.listEntry && it.status == "saved" })
+
+    private fun tvHomeSnapshot(
+        entries: List<MediaEntry> = videoEntries(),
+        recent: List<MediaEntry> = continuingTitles(),
+        featured: List<CatalogueItem> = homeHeroTitles(),
+    ): TvHomeSnapshot {
+        val hero = if (recent.isEmpty() && featured.isNotEmpty()) featured[featuredIndex.coerceIn(featured.indices)] else null
+        val local = entries.firstOrNull()?.takeIf { recent.isEmpty() && hero == null }
+        val empty = recent.isEmpty() && hero == null && local == null
+        val tmdb = streamAvailability?.tmdb == true
+        val chart = netflixRanks.orEmpty()
+        val ranked = homeChartRanks(chart, netflixChartSeries)
+        return TvHomeSnapshot(
+            featured = hero, localHero = local, localArtwork = local?.let { videoCatalogueArt[it.id] },
+            movies = homeTitles, series = homeSeries, trending = homeFeatured,
+            categories = homeCategories, personalized = homeCategories.isNotEmpty() && homeCategoriesPersonalized,
+            ratings = homeImdbRatings.toList(),
+            netflix = ranked.map { it to netflixMatches[it]?.singleOrNull() },
+            netflixSeriesTab = netflixChartSeries.takeIf { hasHomeChartTabs(chart) },
+            continuing = recent.map { entry ->
+                TvHomeSnapshot.ContinueCard(entry, tvKnownTitle(entry), library.progress(entry) / 1000,
+                    library.progressFraction(entry)?.let { (it.coerceIn(0f, 1f) * 100).toInt() })
+            },
+            watchlist = renderedTvHome?.watchlist?.let { homeWatchlist().take(8) },
+            emptyMessage = if (empty) homeEmptyMessage(streamAvailability, tmdb) else null,
+            browseTitles = empty && tmdb,
+        )
+    }
+
     private fun streamHome() {
         if (!television) body.addView(iconLabelAction("Media sources", SettingsGlass.connections) {
             pluginSelection = null
@@ -3175,7 +3365,8 @@ class MainActivity : Activity() {
         })
         val entries = videoEntries()
         val recent = if (television) continuingTitles() else library.continueWatching(entries)
-        val featured = (homeFeatured + homeTitles + homeSeries).distinctBy(CatalogueItem::route).take(5)
+        val featured = homeHeroTitles()
+        if (television) renderedTvHome = tvHomeSnapshot(entries, recent, featured)
         val local = recent.firstOrNull() ?: entries.firstOrNull()
         val availability = streamAvailability
         val tmdb = availability?.tmdb == true
@@ -3203,13 +3394,7 @@ class MainActivity : Activity() {
             else -> {
                 val panel = surfacePanel()
                 panel.addView(text("Your movie and TV library", 15, true))
-                panel.addView(text(when {
-                    homeCatalogueError.isNotBlank() -> homeCatalogueError
-                    availability == null || tmdb && homeCatalogueScope != null -> "Loading titles…"
-                    tmdb && availability?.online == false -> "Connect to the internet to load titles."
-                    tmdb -> "No titles available."
-                    else -> "Open a video on this device or connect a catalogue to browse titles."
-                }, 15))
+                panel.addView(text(homeEmptyMessage(availability, tmdb), 15))
                 panel.addView(action(if (tmdb) "Browse titles" else "Open settings") {
                     if (tmdb) openDiscovery(false) else show("connections")
                 })
@@ -3279,7 +3464,8 @@ class MainActivity : Activity() {
             catalogueStrip(homeFeatured, railKey = "trending")
         }
         if (television) rows.addLast {
-            val saved = savedCatalogueTitles(watching.visible().filter { it.identity.listEntry && it.status == "saved" })
+            val saved = homeWatchlist()
+            renderedTvHome = renderedTvHome?.copy(watchlist = saved.take(8))
             if (saved.isNotEmpty()) {
                 tvShelfHeading("Watchlist", "watchlist") {
                     openTvCollection("watchlist", "Watchlist", items = saved.map(::tvTitleCard))
@@ -3371,7 +3557,7 @@ class MainActivity : Activity() {
                 renderCatalogueSources(feedback, CataloguePlaybackOptions(identity, lookup))
             } else {
                 feedback.removeAllViews()
-                renderSourceLookupMessage(feedback, lookup) {
+                renderSourceLookupMessage(feedback, lookup, identity) {
                     resolveViewingEntry(entry, feedback.parent as? LinearLayout ?: body)
                 }
                 renderSourceLookupDetails(feedback, lookup)
@@ -3828,7 +4014,7 @@ class MainActivity : Activity() {
 
     private fun netflixChartRow() {
         val chart = netflixRanks.orEmpty()
-        val ranked = chart.filter { it.series == netflixChartSeries }.ifEmpty { chart }
+        val ranked = homeChartRanks(chart, netflixChartSeries)
         if (television) tvShelfHeading("Netflix Top 10", "netflix") {
             val entries = ranked.map { rank ->
                 val item = netflixMatches[rank]?.singleOrNull()
@@ -3840,7 +4026,7 @@ class MainActivity : Activity() {
         } else heading("Netflix Top 10", 20)
         val date = ranked.first().week.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))
         body.addView(text("United States · Week ending $date", 13).apply { setTextColor(muted) })
-        val hasTypeControls = chart.any(NetflixRank::series) && chart.any { !it.series }
+        val hasTypeControls = hasHomeChartTabs(chart)
         if (hasTypeControls) body.addView(row().apply {
             addView(action("Movies", !netflixChartSeries) { netflixChartSeries = false; render() })
             addView(action("TV Shows", netflixChartSeries) { netflixChartSeries = true; render() })
@@ -4025,16 +4211,26 @@ class MainActivity : Activity() {
     private fun iconLabelAction(label: String, icon: String, primary: Boolean = false, rounded: Boolean = false,
                                 click: () -> Unit) =
         action(label, primary, if (rounded) 24 else 11, click).apply {
-            val graphic = OrbitIcon(icon, dp(16),
-                if (primary && !television) OrbitStyle.accentActionText else OrbitStyle.text)
-            graphic.setBounds(0, 0, dp(16), dp(16))
-            text = android.text.SpannableString("\uFFFC  $label").apply {
-                setSpan(android.text.style.ImageSpan(graphic, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
-                    0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            contentDescription = label
+            setIconLabel(label, icon, primary)
             setPadding(dp(12), dp(6), dp(12), dp(6))
         }
+
+    private fun TextView.setIconLabel(label: String, icon: String, primary: Boolean) {
+        val graphic = OrbitIcon(icon, dp(16), when {
+            primary && television -> TvPillColors.ink
+            primary -> OrbitStyle.accentActionText
+            else -> OrbitStyle.text
+        })
+        graphic.setBounds(0, 0, dp(16), dp(16))
+        text = android.text.SpannableString("\uFFFC  $label").apply {
+            setSpan(android.text.style.ImageSpan(graphic, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
+                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        contentDescription = label
+    }
+
+    private fun detailPlayLabel(entry: MediaEntry, progress: Long) =
+        if (progress > 0 && !library.watched(entry)) "Resume" else "Play"
 
     private fun videoFileMeta(entry: MediaEntry): String {
         val name = entry.originalName.ifBlank { entry.uri.substringAfterLast('/') }
@@ -4585,8 +4781,9 @@ class MainActivity : Activity() {
             progress.visibility = if (next?.progress == null) View.GONE else View.VISIBLE
             progress.progress = ((next?.progress ?: 0f) * 100).toInt().coerceIn(0, 100)
             if (next?.poster != null) {
+                val placeholder = OrbitIcon(OrbitStyle.film, dp(26), muted)
                 loader.load(next.poster).diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.ALL)
-                    .placeholder(OrbitIcon(OrbitStyle.film, dp(26), muted)).centerCrop().dontAnimate()
+                    .placeholder(placeholder).error(placeholder).centerCrop().dontAnimate()
                     .into(com.bumptech.glide.request.target.DrawableImageViewTarget(cover).clearOnDetach())
             } else next?.artwork?.let { mediaArtwork.load(cover, it) }
         }
@@ -5420,7 +5617,7 @@ class MainActivity : Activity() {
             else -> videoFileMeta(entry)
         }, 15)
             .apply { setTextColor(muted) })
-        val play = iconLabelAction(if (progress > 0 && !library.watched(entry)) "Resume" else "Play", OrbitStyle.play, true) {
+        val play = iconLabelAction(detailPlayLabel(entry, progress), OrbitStyle.play, true) {
             when {
                 series != null && entry.uri.startsWith("orbit-sync://") -> lookupTitleSources(series.identity, lookupResults)
                 entry.uri.startsWith("orbit-sync://") -> resolveViewingEntry(entry, lookupResults)
@@ -5720,6 +5917,7 @@ class MainActivity : Activity() {
                             motion.invalidate()
                         }
                     }
+                    dimensionVisualizerSettings(glass, this, current)
                     val quality = visualPrefs.quality(current)
                     glass.option(this, "Rendering quality", quality.label) { anchor ->
                         glass.popup(anchor, "Rendering quality") { choices, menu ->
@@ -5973,7 +6171,17 @@ class MainActivity : Activity() {
             body.addView(query)
             val status = text("", 14)
             val results = column()
-            body.addView(action("Search sources") { searchPluginSources(query.text.toString().trim(), status, results) })
+            query.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    // Invalidate even if the user types the original text again before a reply.
+                    cancelProviderRequest()
+                    status.text = ""
+                    results.removeAllViews()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+            body.addView(action("Search sources") { searchPluginSources(query, status, results) })
             if (pluginCatalogue.enabled(localLibraryPluginId)) body.addView(action("Local library") {
                 pluginSelection = PluginSelection(null, null, "Local library")
                 show("plugin-library")
@@ -6026,7 +6234,8 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun searchPluginSources(query: String, status: TextView, results: LinearLayout) {
+    private fun searchPluginSources(field: EditText, status: TextView, results: LinearLayout) {
+        val query = field.text.toString().trim()
         cancelProviderRequest()
         results.removeAllViews()
         if (query.length !in 2..160) { status.text = "Enter between 2 and 160 characters."; return }
@@ -6042,7 +6251,7 @@ class MainActivity : Activity() {
             val servers = if (pluginCatalogue.enabled(jellyfinPluginId)) runCatching(jellyfin::connections) else Result.success(emptyList())
             val connections = servers.getOrDefault(emptyList())
             runOnUiThread {
-                if (generation != requestVersion || isDestroyed) return@runOnUiThread
+                if (isDestroyed || !currentPluginSearch(generation, requestVersion, query, field.text)) return@runOnUiThread
                 if (connections.isEmpty()) {
                     status.text = servers.exceptionOrNull()?.let(::failureMessage)
                         ?: if (results.childCount == 0) "No matching media." else ""
@@ -6054,7 +6263,7 @@ class MainActivity : Activity() {
                 for (connection in connections) providerExecutor.submit {
                     val response = runCatching { jellyfin.browse(connection.id, null, query, 0, scope) }
                     runOnUiThread update@{
-                        if (generation != requestVersion || isDestroyed) return@update
+                        if (isDestroyed || !currentPluginSearch(generation, requestVersion, query, field.text)) return@update
                         response.onSuccess { renderPluginRows(results, connection, it.items) }
                             .onFailure { failure = failureMessage(it) }
                         if (--remaining == 0) status.text = failure ?: if (results.childCount == 0) "No matching media." else ""
@@ -6115,6 +6324,7 @@ class MainActivity : Activity() {
     private fun appearanceSettings(glass: SettingsGlass, parent: LinearLayout) {
         if (television) {
             tvAppearance.addTo(parent, glass)
+            reactiveAppearance.addTo(parent, glass)
             return
         }
         val preview = View(this).also { motion.orbSlot = it }
@@ -6172,6 +6382,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        reactiveAppearance.addTo(parent, glass)
     }
 
     private fun publishLiveColor(color: Int) {
@@ -6203,6 +6414,8 @@ class MainActivity : Activity() {
         root.reducedMotion = reducedMotion
         root.backdrop = tvAmbientBase(background, colors.backgroundPrimary, colors.backgroundSecondary)
         root.material = glassPrefs.material().copy(tvTintStrength = colors.tintStrength / 100f)
+        applyReactiveLook()
+        TvGlassSurfaces.setDefaultEmerald(this, colors.isDefaultEmerald(root.material))
         val color = tvAppearance.accent(android.os.SystemClock.elapsedRealtime(),
             !reducedMotion && android.animation.ValueAnimator.areAnimatorsEnabled())
         if (liveAccent != color || root.accent != color) publishLiveColor(color)
@@ -6213,12 +6426,15 @@ class MainActivity : Activity() {
         val preview = OrbitGlassPreview.create(this).apply {
             material = glassPrefs.material()
             accent = liveAccent
+            reducedMotion = this@MainActivity.reducedMotion
+            elasticEnabled = reactiveAppearance.active.effects
         }
         glassPreview = preview
         fun updatePreview() {
             val material = glassPrefs.material()
             preview.material = material
             root.material = material
+            if (television) tvCardMotion.update(reducedMotion, material, reactiveAppearance.active.effects)
         }
         glass.addCard(parent, "Liquid Glass") {
             addView(preview, LinearLayout.LayoutParams(-1, dp(136)))
@@ -6503,7 +6719,10 @@ class MainActivity : Activity() {
         request = providerExecutor.submit {
             val result = runCatching { work(scope, DirectProviders(this, scope)) }
             runOnUiThread {
-                if (id != requestVersion || isFinishing || isDestroyed) return@runOnUiThread
+                if (id != requestVersion || isFinishing || isDestroyed) {
+                    scope.playbackTrace?.stage("Stale reply discarded")
+                    return@runOnUiThread
+                }
                 activeCatalogueSearch = null
                 requestScope = null
                 request = null
@@ -6534,12 +6753,12 @@ class MainActivity : Activity() {
         button?.isEnabled = false
         status.visibility = View.VISIBLE
         status.text = if (TorBoxRef.parse(entry.uri) == null) "Opening video…" else "Opening video from TorBox…"
-        requestProviders({ scope, _ -> resolveVideo(applicationContext, entry, scope) }) { result ->
+        requestProviders({ scope, provider -> PlaybackLookup(applicationContext, scope, provider).openSaved(entry) }) { result ->
             button?.isEnabled = true
-            result.onSuccess { uri ->
+            result.onSuccess { opened ->
                 status.visibility = View.GONE
                 if (restoreTvPlayFocus && button?.isAttachedToWindow == true) button.requestFocus()
-                playVideo(entry, uri)
+                if (opened.episodeRequest != null) playResolved(opened) else playVideo(entry, opened.uri)
             }.onFailure { status.text = failureMessage(it) }
         }
     }
@@ -6744,11 +6963,11 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL
                     contentDescription = item.title
                     if (television) tag = "catalogue:${item.route}"
-                    configureClickable(this, { select(item) }, OrbitStyle.surface)
                     if (television) {
                         setPadding(dp(6), dp(6), dp(9), dp(6))
                         pinTvGlass(GlassRole.CARD)
                     }
+                    configureClickable(this, { select(item) }, OrbitStyle.surface)
                     addView(catalogueImage(item, item.backdrop == null), LinearLayout.LayoutParams(dp(width), dp(width * 9 / 16)))
                     addView(column().apply {
                         setPadding(dp(12), dp(6), dp(8), dp(6))
@@ -6847,8 +7066,9 @@ class MainActivity : Activity() {
         if (url == null) return image
         pendingVisible[image] = {
             val loader = com.bumptech.glide.Glide.with(this)
+            val placeholder = OrbitIcon(OrbitStyle.film, dp(26), muted)
             val request = loader.load(url).diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.ALL)
-                .placeholder(OrbitIcon(OrbitStyle.film, dp(26), muted)).dontAnimate()
+                .placeholder(placeholder).error(placeholder).dontAnimate()
             if (contain) request.fitCenter().into(image.apply { scaleType = ImageView.ScaleType.FIT_CENTER })
             else request.centerCrop().into(image)
             image.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -7529,7 +7749,8 @@ class MainActivity : Activity() {
             showConnections = outcome == SourceLookupOutcome.CONNECTIONS_REQUIRED, outcome = outcome)
     }
 
-    private fun renderSourceLookupMessage(view: LinearLayout, lookup: PlaybackLookupResult, retry: () -> Unit) {
+    private fun renderSourceLookupMessage(view: LinearLayout, lookup: PlaybackLookupResult,
+                                          target: VideoIdentity, retry: () -> Unit) {
         val message = when (lookup.outcome) {
             SourceLookupOutcome.CHOOSE_FILE -> "Choose a file"
             SourceLookupOutcome.NO_MATCH -> if (lookup.sources.isEmpty()) "No matching source found."
@@ -7540,7 +7761,11 @@ class MainActivity : Activity() {
             SourceLookupOutcome.FILE_UNCONFIRMED -> if (lookup.emptyMessage == invalidFlagMessage) invalidFlagMessage
                 else "Couldn’t confirm a playable file for this source."
         }
-        view.addView(statusCaption(message))
+        val episode = episodeCode(target)
+        view.addView(statusCaption(if (episode == null) message else "$episode · $message"))
+        lookup.accountMiss?.let { reasons ->
+            view.addView(text("TorBox · $reasons", 15).apply { setPadding(dp(4), dp(6), dp(4), dp(6)) })
+        }
         if (lookup.outcome == SourceLookupOutcome.INCOMPLETE) view.addView(action("Retry", click = retry))
         if (lookup.showConnections) view.addView(action("Open Connections") { show("connections") })
     }
@@ -7562,6 +7787,14 @@ class MainActivity : Activity() {
     }
 
     private fun playResolved(opened: OpenedVideo) {
+        opened.episodeRequest?.let { request ->
+            if (!allowDriveEntertainment { playResolved(opened) }) return
+            if (television) closeTvDock()
+            audio?.pause()
+            motion.videoActive = true
+            startActivity(Intent(this, PlaybackActivity::class.java).putExtra(playbackMovieExtra, request))
+            return
+        }
         library.add(listOf(opened.entry))
         importedItems = library.entries()
         playVideo(opened.entry, opened.uri, opened.alternatives)
@@ -7572,7 +7805,7 @@ class MainActivity : Activity() {
         val candidates = options.lookup.candidates
         val fileUnconfirmed = options.lookup.outcome in setOf(SourceLookupOutcome.FILE_UNCONFIRMED, SourceLookupOutcome.FLAGGED)
         val showOutcome = candidates.isEmpty() || fileUnconfirmed || options.lookup.outcome == SourceLookupOutcome.CHOOSE_FILE
-        if (showOutcome) renderSourceLookupMessage(view, options.lookup) { lookupTitleSources(options.identity, view) }
+        if (showOutcome) renderSourceLookupMessage(view, options.lookup, options.identity) { lookupTitleSources(options.identity, view) }
         if (candidates.isNotEmpty()) {
             view.addView(text(if (fileUnconfirmed) "Matching files" else "Available files", 21, true))
             candidates.take(16).forEach { candidate ->
@@ -7584,7 +7817,7 @@ class MainActivity : Activity() {
                 val label = if (candidate.match == PlayMatch.POSSIBLE) "$source · Check title or year" else source
                 val open = {
                     status.text = "Opening video…"
-                    requestProviders({ scope, provider -> PlaybackLookup(applicationContext, scope, provider).open(options.identity, candidate) }) { result ->
+                    requestProviders({ scope, provider -> PlaybackLookup(applicationContext, scope, provider).selected(options.identity, candidate, candidates) }) { result ->
                         result.onSuccess(::playResolved).onFailure { status.text = failureMessage(it) }
                     }
                 }
@@ -7787,6 +8020,11 @@ class MainActivity : Activity() {
         glass.addCard(body, "Optional discovery", if (current.hasDiscoveryConfiguration())
             "Live title queries use a configured service. RSS feeds and imported catalogues search catalogue entries."
             else "External discovery is not configured. Add a source to search beyond your libraries.") {
+            addView(glass.command("Direct Torznab", SettingsGlass.connections,
+                "Search from this device · " + providerSummary(current.status(OptionalDiscovery.DIRECT_TORZNAB)),
+                trailing = SettingsGlass.chevron) {
+                localDiscoveryEndpointDialog(current, LocalDiscoverySource.LIVE)
+            })
             addView(glass.command("Local discovery sources", SettingsGlass.connections,
                 "Imported catalogues, RSS subscriptions, and live queries", trailing = SettingsGlass.chevron) {
                 localDiscoveryDialog()
@@ -7893,9 +8131,14 @@ class MainActivity : Activity() {
             glass.popup(picker, "Discovery mode", preserveScroll = true, animate = !reducedMotion) { panel, menu ->
                 DiscoveryMode.entries.forEach { choice ->
                     panel.addView(glass.command(choice.label, selected = mode == choice) {
-                        plan.setDiscoveryMode(choice)
                         menu.dismiss()
-                        render()
+                        if (choice == DiscoveryMode.DIRECT && (!providers.credentials.hasLocalDiscovery(LocalDiscoverySource.LIVE) ||
+                                providers.localDiscovery.needsLiveTest())) {
+                            localDiscoveryEndpointDialog(providers, LocalDiscoverySource.LIVE)
+                        } else {
+                            plan.setDiscoveryMode(choice)
+                            render()
+                        }
                     })
                 }
             }
@@ -7910,7 +8153,7 @@ class MainActivity : Activity() {
             DiscoveryMode.RSS, DiscoveryMode.DIRECT -> {
                 val source = if (mode == DiscoveryMode.RSS) LocalDiscoverySource.FEED else LocalDiscoverySource.LIVE
                 val dependency = if (mode == DiscoveryMode.RSS) "Searches entries from an authorized feed"
-                    else "Searches the Torznab server you configure"
+                    else "This device contacts your Torznab indexer directly"
                 container.addView(glass.command("Connection details", SettingsGlass.connections, dependency,
                     trailing = SettingsGlass.chevron) { localDiscoveryEndpointDialog(providers, source) })
             }
@@ -7953,11 +8196,12 @@ class MainActivity : Activity() {
         val tested = status.time > 0 || status.failed
         val problem = status.problem.takeIf { status.failed }
         val connected = tested && problem !in setOf(ProviderProblem.DNS, ProviderProblem.TIMEOUT,
-            ProviderProblem.TLS, ProviderProblem.UNREACHABLE, ProviderProblem.CONFIGURATION, ProviderProblem.RUNTIME)
+            ProviderProblem.TLS, ProviderProblem.CERTIFICATE, ProviderProblem.UNREACHABLE, ProviderProblem.CONFIGURATION, ProviderProblem.RUNTIME)
         val endpoint = when (problem) {
             ProviderProblem.DNS -> "DNS resolution failed"
             ProviderProblem.TIMEOUT -> "Request timed out"
-            ProviderProblem.TLS -> "TLS validation failed"
+            ProviderProblem.CERTIFICATE -> "Certificate verification failed"
+            ProviderProblem.TLS -> "TLS connection failed"
             ProviderProblem.UNREACHABLE -> "Unreachable"
             ProviderProblem.RUNTIME -> "Provider runtime unavailable"
             else -> if (connected) "HTTPS endpoint replied" else "Awaiting a connection test"
@@ -8171,7 +8415,7 @@ class MainActivity : Activity() {
     }
 
     private fun localDiscoveryEndpointDialog(current: DirectProviders, source: LocalDiscoverySource) {
-        val saved = runCatching { current.credentials.localDiscovery(source) }.getOrNull()
+        var saved = runCatching { current.credentials.localDiscovery(source) }.getOrNull()
         val feed = source == LocalDiscoverySource.FEED
         val address = field(if (feed) "HTTPS feed URL" else "HTTPS Torznab API URL").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -8185,9 +8429,10 @@ class MainActivity : Activity() {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             isSaveEnabled = false
             setSingleLine()
-            if (saved?.key?.isNotEmpty() == true) hint = "Leave blank to keep the saved credential"
+            if (saved?.key?.isNotEmpty() == true) hint = "Leave blank to keep the credential for this address"
         }
         val useCredential = android.widget.Switch(this).apply {
+            if (television) styleTvDialogControl(this@MainActivity)
             text = if (feed) "Use a bearer token" else "Use an API key"
             isChecked = saved?.key?.isNotEmpty() == true
             secret.visibility = if (isChecked) View.VISIBLE else View.GONE
@@ -8204,11 +8449,12 @@ class MainActivity : Activity() {
         val content = column().apply {
             setPadding(dp(18), dp(8), dp(18), dp(8))
             addView(text(if (feed) "Subscribe to an authorized RSS feed with torrent hashes or magnets. Orbit checks it after 24 hours on the next eligible search."
-                else "Enter a Torznab API you’re authorized to query. Orbit sends title searches to this source after the account and local catalogues cannot provide a playable file.", 14))
+                else "Enter your authorized indexer’s HTTPS API address. This device sends searches directly to the indexer. Use an independent service to search while your computer is off.", 14))
             addView(address)
             addView(useCredential)
             addView(secret)
             if (feed) addView(android.widget.Switch(this@MainActivity).apply {
+                if (television) styleTvDialogControl(this@MainActivity)
                 text = "Refresh automatically on eligible searches"
                 isChecked = current.localDiscovery.autoRefresh
                 setOnCheckedChangeListener { _, checked -> current.localDiscovery.setAutoRefresh(checked) }
@@ -8217,41 +8463,69 @@ class MainActivity : Activity() {
         }
         val dialog = AlertDialog.Builder(this).setTitle(source.label).setView(ScrollView(this).apply { addView(content) })
             .setNegativeButton("Close", null).create().apply { window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        fun formEndpoint() = source.formEndpoint(address.text.toString(), useCredential.isChecked, secret.text.toString(), saved)
         content.addView(action("Save source", true) {
-            val url = source.address(address.text.toString())
-            val key = if (useCredential.isChecked) secret.text.toString().trim().ifBlank { saved?.key.orEmpty() } else ""
-            if (url == null) {
-                address.error = "Enter a valid HTTPS address."
+            val endpoint = formEndpoint()
+            if (endpoint == null) {
+                if (source.address(address.text.toString()) == null) address.error = "Enter a valid HTTPS address."
+                else secret.error = "Enter a valid credential for this address."
                 return@action
             }
-            if (useCredential.isChecked && (key.isBlank() || key.length > 512 || key.any { it.isISOControl() || it.isWhitespace() })) {
-                secret.error = "Enter a valid credential."
-                return@action
-            }
-            requestProviders({ _, providers -> providers.localDiscovery.save(source, TorznabEndpoint(url, key)) }) { result ->
-                if (dialog.isShowing) showStatus(result.fold({ "Source saved." }, ::failureMessage))
+            val submitted = secret.text.toString()
+            requestProviders({ _, providers -> providers.localDiscovery.save(source, endpoint) }) { result ->
+                if (dialog.isShowing) {
+                    result.onSuccess {
+                        saved = endpoint
+                        if (secret.text.toString() == submitted) secret.setText("")
+                        secret.hint = if (endpoint.key.isNotEmpty()) "Leave blank to keep the credential for this address"
+                            else if (feed) "Optional bearer token" else "Optional Torznab API key"
+                    }
+                    showStatus(result.fold({
+                        if (!feed && current.localDiscovery.needsLiveTest()) "Source saved. Test the connection to use it."
+                        else "Source saved."
+                    }, ::failureMessage))
+                }
             }
         })
         if (feed) content.addView(action("Refresh now") {
-            if (!current.credentials.hasLocalDiscovery(source)) {
+            val expected = formEndpoint()?.takeIf { it.matchesDiscoveryEndpoint(saved) }
+            if (expected == null) {
                 showStatus("Save the feed before refreshing it.")
                 return@action
             }
             status.text = "Refreshing the authorized feed…"
-            requestProviders({ _, providers -> providers.localDiscovery.refreshFeed(manual = true) }) { result ->
+            requestProviders({ _, providers -> providers.localDiscovery.refreshFeed(manual = true, expected = expected) }) { result ->
                 if (dialog.isShowing) showStatus(result.fold({ if (it) "Catalogue refreshed." else "Catalogue is current." }, ::failureMessage))
             }
         })
-        else content.addView(action("Test connection") {
-            if (!current.credentials.hasLocalDiscovery(source)) {
-                showStatus("Save the Torznab source before testing it.")
-                return@action
+        else {
+            val plan = ProviderSearchPreferences(settings)
+            fun testDirect(activate: Boolean) {
+                val expected = formEndpoint()?.takeIf { it.matchesDiscoveryEndpoint(saved) }
+                if (expected == null) {
+                    showStatus("Save the Torznab source before testing it.")
+                    return
+                }
+                status.text = "Testing Torznab capabilities and search…"
+                requestProviders({ _, providers -> providers.localDiscovery.testLiveSource(expected) }) { result ->
+                    if (dialog.isShowing) showStatus(result.fold({
+                        when {
+                            !expected.matchesDiscoveryEndpoint(formEndpoint()) || !expected.matchesDiscoveryEndpoint(saved) ->
+                                "The source changed. Save and test again."
+                            !activate -> "Torznab search verified."
+                            else -> {
+                                plan.setDiscoveryMode(DiscoveryMode.DIRECT)
+                                "Direct Torznab is enabled on this device."
+                            }
+                        }
+                    }, ::failureMessage))
+                }
             }
-            status.text = "Testing Torznab capabilities and search…"
-            requestProviders({ _, providers -> providers.localDiscovery.testLiveSource() }) { result ->
-                if (dialog.isShowing) showStatus(result.fold({ "Torznab search verified." }, ::failureMessage))
+            if (plan.discoveryMode() != DiscoveryMode.DIRECT) {
+                content.addView(action("Test and use Direct Torznab") { testDirect(activate = true) })
             }
-        })
+            content.addView(action("Test connection") { testDirect(activate = false) })
+        }
         if (saved != null) content.addView(action("Remove source") {
             requestProviders({ _, providers -> providers.localDiscovery.save(source, null) }) { result ->
                 result.onSuccess { dialog.dismiss() }.onFailure { showStatus(failureMessage(it)) }
@@ -8416,6 +8690,7 @@ class MainActivity : Activity() {
                 addView(glass.command("Create sync profile") { action("create") })
                 addView(glass.command("Join a sync profile") {
                     val code = android.widget.EditText(this@MainActivity).apply {
+                        if (television) styleTvDialogControl(this@MainActivity)
                         hint = "Link code"
                         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                         setSingleLine()
@@ -8533,26 +8808,27 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun providerSecret(label: String) = field(label).apply {
+        isSaveEnabled = false
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        setSingleLine()
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+    }
+
     private fun providerDialog(provider: Provider) {
         val content = column().apply { setPadding(dp(18), dp(8), dp(18), dp(8)) }
-        fun secret(label: String) = field(label).apply {
-            isSaveEnabled = false
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
-        }
-        val key = secret(when (provider) {
+        val key = providerSecret(when (provider) {
             Provider.TORBOX -> "TorBox API key"
             Provider.ORION -> "Orion application key"
             Provider.TMDB -> "TMDB API key or read access token"
             Provider.IMDB -> "IMDb API key"
         })
-        val user = if (provider == Provider.ORION) secret("Orion user key") else null
+        val user = if (provider == Provider.ORION) providerSecret("Orion user key") else null
         val imdbFields = if (provider == Provider.IMDB) listOf(
-            secret("AWS access key ID"),
-            secret("AWS secret access key"),
-            secret("AWS session token (temporary credentials only)"),
+            providerSecret("AWS access key ID"),
+            providerSecret("AWS secret access key"),
+            providerSecret("AWS session token (temporary credentials only)"),
             field("Data Exchange dataset ID").apply { isSaveEnabled = false; setSingleLine() },
             field("Data Exchange revision ID").apply { isSaveEnabled = false; setSingleLine() },
             field("Data Exchange asset ID").apply { isSaveEnabled = false; setSingleLine() },
@@ -8673,34 +8949,92 @@ class MainActivity : Activity() {
         val status = text("Preparing a one-time Orbit transfer…", 16)
         panel.addView(status)
         val dialog = AlertDialog.Builder(this).setTitle("Import provider keys")
-            .setView(panel).setNegativeButton("Cancel", null).create()
+            .setView(ScrollView(this).apply { addView(panel) }).setNegativeButton("Cancel", null).create()
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        var pendingUser: String? = null
+        var appField: EditText? = null
         dialog.setOnDismissListener {
             cancelProviderRequest()
+            pendingUser = null
+            appField?.text?.clear()
+            status.text = ""
             if (!isDestroyed && !isFinishing) render()
         }
+
+        fun finishOrion() {
+            val app = providerSecret("Orion application key")
+            appField = app
+            val note = text("Orion user key received. Enter the application key for this TV to verify Orion.", 15)
+            panel.addView(note)
+            panel.addView(app)
+            lateinit var save: Button
+            save = action("Test and save Orion", true) {
+                val user = pendingUser ?: return@action
+                if (!save.isEnabled) return@action
+                val application = app.text.toString().trim()
+                if (application.isBlank()) {
+                    app.requestFocus()
+                    return@action
+                }
+                save.isEnabled = false
+                app.isEnabled = false
+                note.text = "Verifying Orion…"
+                requestProviders({ _, providers ->
+                    if (providers.credentials.configured(Provider.ORION)) false
+                    else {
+                        providers.connectOrion(application, user)
+                        true
+                    }
+                }) { result ->
+                    if (dialog.isShowing) result.fold({ saved ->
+                        pendingUser = null
+                        app.text.clear()
+                        panel.removeView(app)
+                        panel.removeView(save)
+                        note.text = if (saved) "Orion · connection verified and saved" else "Orion · existing credentials kept"
+                        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()
+                    }, { failure ->
+                        note.text = failureMessage(failure)
+                        save.isEnabled = true
+                        app.isEnabled = true
+                        app.requestFocus()
+                    })
+                }
+            }
+            panel.addView(save)
+            app.requestFocus()
+        }
+
         dialog.showOrbitDialog()
         requestProviders({ scope, _ -> OrbitAccountTransfer(scope).register() }) { result ->
+            if (!dialog.isShowing) return@requestProviders
             result.onSuccess { registration ->
-                status.text = "Code ${registration.code}. Sign in to your Orbit account and approve within five minutes."
+                status.text = "Open orbitmedia.app/account-sync/provider-transfer on your phone.\n" +
+                    "Code ${registration.code} · Approve within five minutes." +
+                    if (BuildConfig.FIRE_TV) "\nSelect Include Orion to bring over your saved Orion user key." else ""
                 val browser = action("Open Orbit sign-in", true) {
                     if (!openProviderPage(registration.approvalUrl)) {
-                        status.text = "On another device, open orbitmedia.app/account-sync/provider-transfer " +
-                            "and enter ${registration.code}."
+                        android.widget.Toast.makeText(this, "Open the address on another device.", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
                 panel.addView(browser)
                 requestProviders({ scope, providers ->
                     providers.importOrbitKeys(OrbitAccountTransfer(scope).await(registration))
-                }) { completed ->
+                }) completion@{ completed ->
+                    if (!dialog.isShowing) return@completion
                     panel.removeView(browser)
-                    status.text = completed.fold({ results ->
+                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).text = "Close"
+                    completed.fold({ imported ->
                         catalogueSearchResult = null
                         resetHomeCatalogue()
-                        if (results.isEmpty()) "No TorBox, IMDb or TMDB keys are saved in this Orbit account."
-                        else results.joinToString("\n\n")
-                    }, ::failureMessage)
-                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).text = "Close"
+                        pendingUser = imported.takeOrionUser()
+                        status.text = when {
+                            imported.messages.isNotEmpty() -> imported.messages.joinToString("\n")
+                            pendingUser != null -> "Transfer approved"
+                            else -> "No supported provider keys were available to import."
+                        }
+                        if (pendingUser != null) finishOrion()
+                    }, { status.text = failureMessage(it) })
                 }
             }.onFailure {
                 status.text = failureMessage(it)
@@ -8708,7 +9042,6 @@ class MainActivity : Activity() {
             }
         }
     }
-
 
     private fun chooseDownloadFolder(key: String, label: String, anchor: View? = null) {
         fun choose() {
@@ -8754,7 +9087,7 @@ class MainActivity : Activity() {
                 glass.option(this, label, location) { chooseDownloadFolder(key, label, it) }
             }
         }
-        val items = downloads.all().filter { !television || it.status == "complete" }
+        val items = downloadsShown(television, downloads.all())
         val labels = mutableMapOf<String, TextView>()
         downloadLabels = labels
         downloadStates = items.associate { it.key to it.status }
@@ -8820,7 +9153,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshDownloadProgress() {
-        val items = downloads.all()
+        val items = downloadsShown(television, downloads.all())
         if (downloadStates != items.associate { it.key to it.status }) {
             val position = pageScroll?.scrollY ?: 0
             render()
@@ -8921,6 +9254,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun applyReactiveLook() {
+        val look = reactiveAppearance.active
+        motion.reactiveBackground = look.background
+        motion.reactiveBackgroundEnabled = look.audioReactive
+        motion.reactiveEffectsEnabled = look.effects
+        motion.reactiveIntensity = look.intensity / 100f
+        motion.reactiveSensitivity = look.sensitivity / 100f
+        motion.reactiveQuality = look.quality
+        motion.reactivePalette = look.palette
+        root.elasticEnabled = look.effects
+        root.material = root.material.copy(light = look.glassLight / 100f, jelly = look.jelly / 100f)
+        if (television) tvCardMotion.update(reducedMotion, root.material, look.effects)
+        glassPreview?.let { preview ->
+            preview.elasticEnabled = look.effects
+            preview.reducedMotion = reducedMotion
+            preview.material = preview.material.copy(light = root.material.light, jelly = root.material.jelly)
+        }
+        motion.invalidate()
+    }
+
     private fun configureVisualizer() {
         val selected = visualPrefs.mode
         motion.visualizer = selected
@@ -8935,15 +9288,69 @@ class MainActivity : Activity() {
     }
 
     private fun updateAudioAnalysis() {
-        val preview = page == "settings" && settingsSection == SettingsSection.VISUALIZERS
-        val inline = television && page == "now-playing" && motion.inlineTvScope
-        setVisualizerAnalysis(motion.running && motion.visualizerVisible && (page == "visualizer" || preview || inline),
-            motion.effectiveVisualizer)
+        setVisualizerAnalysis(motion.running && motion.visualizerVisible, motion.effectiveVisualizer)
     }
 
     private fun setVisualizerAnalysis(enabled: Boolean, visual: MusicVisual) {
         // Every visualizer, the TV Oscilloscope included, reads the same full-rate playback PCM as web and Linux.
         audio?.enableAnalysis(enabled, xbox = true)
+    }
+
+    private fun dimensionVisualizerSettings(glass: SettingsGlass, parent: LinearLayout, current: MusicVisual) {
+        if (!current.dimensionFamily) return
+        if (current == MusicVisual.PRISM) {
+            val selected = visualPrefs.world()
+            glass.option(parent, "Prism environment", selected.label) { anchor ->
+                glass.popup(anchor, "Prism environment") { choices, menu ->
+                    PrismWorld.entries.forEach { world ->
+                        choices.addView(glass.command(world.label, selected = world == selected) {
+                            menu.dismiss()
+                            visualPrefs.setWorld(world)
+                            configureVisualizer()
+                            render()
+                        })
+                    }
+                }
+            }
+        } else if (current == MusicVisual.PHOSPHOR) {
+            val selected = visualPrefs.phosphorMode()
+            glass.option(parent, "Audio trace", selected.label) { anchor ->
+                glass.popup(anchor, "Audio trace") { choices, menu ->
+                    PhosphorMode.entries.forEach { trace ->
+                        choices.addView(glass.command(trace.label, selected = trace == selected) {
+                            menu.dismiss()
+                            visualPrefs.setPhosphorMode(trace)
+                            configureVisualizer()
+                            render()
+                        })
+                    }
+                }
+            }
+        }
+        val palette = visualPrefs.palette(current)
+        glass.option(parent, "Scene palette", palette.label) { anchor ->
+            glass.popup(anchor, "Scene palette") { choices, menu ->
+                DimensionPalette.entries.forEach { choice ->
+                    choices.addView(glass.command(choice.label, selected = palette == choice) {
+                        menu.dismiss()
+                        visualPrefs.setPalette(current, choice)
+                        configureVisualizer()
+                        render()
+                    })
+                }
+            }
+        }
+        glass.toggle(parent, "Ambient movement when paused", visualPrefs.ambientWhenPaused(current)) {
+            visualPrefs.setAmbientWhenPaused(current, it)
+            configureVisualizer()
+            motion.invalidate()
+        }
+    }
+
+    private fun selectedVisualizerLabel(): String = when (visualPrefs.mode) {
+        MusicVisual.PRISM -> "Prism · " + visualPrefs.world().label
+        MusicVisual.PHOSPHOR -> "Phosphor · " + visualPrefs.phosphorMode().label
+        else -> visualPrefs.mode.label
     }
 
     private fun visualizerOverlaySettings(glass: SettingsGlass, parent: LinearLayout) {
@@ -8994,6 +9401,7 @@ class MainActivity : Activity() {
             bar.removeAllViews()
             if (television) {
                 bar.pinTvGlass(GlassRole.DOCK)
+                (bar.background as? TvGlassDrawable)?.rimExempt = true
                 bar.setPadding(dp(8), dp(2), dp(8), dp(6))
             }
             bar.addView(row().apply {
@@ -9344,7 +9752,7 @@ class MainActivity : Activity() {
         setPadding(dp(9), dp(5), dp(9), dp(5))
         setTextColor(ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-            intArrayOf(muted, if (selected && !television) OrbitStyle.accentActionText else OrbitStyle.text)
+            intArrayOf(muted, if (!selected) OrbitStyle.text else if (television) TvPillColors.ink else OrbitStyle.accentActionText)
         ))
         textSize = if (television) orbitTvTextSize(14) else 14f
         background = if (television) tvActionFace(radius, selected)
@@ -9364,7 +9772,7 @@ class MainActivity : Activity() {
     private fun iconAction(label: String, vector: String, selected: Boolean = false, click: () -> Unit) =
         android.widget.ImageButton(this).apply {
             contentDescription = label
-            val icon = OrbitIcon(vector, dp(21), if (selected && !television) OrbitStyle.accentActionText else OrbitStyle.text)
+            val icon = OrbitIcon(vector, dp(21), if (!selected) OrbitStyle.text else if (television) TvPillColors.ink else OrbitStyle.accentActionText)
             setImageDrawable(icon)
             scaleType = ImageView.ScaleType.CENTER
             minimumWidth = dp(45)
@@ -9382,18 +9790,36 @@ class MainActivity : Activity() {
             } else configureClickable(this, click)
         }
 
+    private fun tvControlFace(radius: Int) =
+        orbitGlassMaterial.fallbackSurface(this, GlassRole.CONTROL, liveAccent, liveTint = false).apply {
+            cornerRadius = dp(radius).toFloat()
+        }
+
     private fun tvActionFace(radius: Int, emphasized: Boolean) = StateListDrawable().apply {
         addState(intArrayOf(-android.R.attr.state_enabled), pill(0xff172126.toInt(), radius = radius))
         addState(intArrayOf(android.R.attr.state_pressed),
-            pill(if (emphasized) 0xff294652.toInt() else 0xff23303c.toInt(), radius = radius))
-        addState(intArrayOf(), orbitGlassMaterial.fallbackSurface(this@MainActivity, GlassRole.CONTROL,
-            liveAccent, emphasized = emphasized, liveTint = emphasized).apply { cornerRadius = dp(radius).toFloat() })
+            tvPressedAction(radius, emphasized))
+        addState(intArrayOf(), if (emphasized)
+            TvGlassSurfaces.activePill(this@MainActivity, radius, orbitGlassMaterial, liveAccent)
+        else tvControlFace(radius))
     }
 
     private fun watchlistButton(saved: Boolean, toggle: () -> Boolean): android.widget.ImageButton {
         val button = iconAction("Watchlist", OrbitStyle.bookmark) {}
         val active = pill(navTint(liveAccent), liveAccent, 10)
         button.background = StateListDrawable().apply {
+            // The foreground paints focus independently. Keep the pill beneath it.
+            if (television) {
+                addState(savedWatchlistPressedState(), tvPressedAction(10, true))
+                addState(watchlistPillState(focused = true),
+                    TvGlassSurfaces.activePill(this@MainActivity, 10, orbitGlassMaterial, liveAccent))
+                addState(watchlistPillState(focused = false),
+                    TvGlassSurfaces.activePill(this@MainActivity, 10, orbitGlassMaterial, liveAccent))
+            }
+            unsavedWatchlistStates(television)?.let { (pressed, resting) ->
+                addState(pressed, tvPressedAction(10, false))
+                addState(resting, tvControlFace(10))
+            }
             addState(intArrayOf(android.R.attr.state_focused), pill(OrbitStyle.raised, OrbitStyle.text, 10))
             addState(intArrayOf(android.R.attr.state_pressed), pill(OrbitStyle.raised, liveAccent, 10))
             addState(intArrayOf(android.R.attr.state_selected), active)
@@ -9402,7 +9828,7 @@ class MainActivity : Activity() {
         fun paint(color: Int) {
             active.setColor(navTint(color))
             active.setStroke(dp(1), color)
-            (button.drawable as OrbitIcon).tint(if (button.isSelected) OrbitGlass.readableAccent(color) else OrbitStyle.text)
+            (button.drawable as OrbitIcon).tint(if (!button.isSelected) OrbitStyle.text else if (television) TvPillColors.ink else OrbitGlass.readableAccent(color))
         }
         fun select(value: Boolean) {
             button.isSelected = value
@@ -9418,14 +9844,25 @@ class MainActivity : Activity() {
     private fun configureClickable(view: View, click: () -> Unit, fill: Int = Color.TRANSPARENT,
                                    radius: Int = 10): GradientDrawable {
         view.isFocusable = true
-        val base = pill(fill, radius = radius)
-        view.background = if (television) base else StateListDrawable().apply {
+        // Retain an existing glass face or the mutable fill used by filters and live accents.
+        val glass = if (television) view.background as? TvGlassDrawable else null
+        // Detach before wrapping so View does not clear the selector’s drawable callback.
+        if (glass != null) view.background = null
+        val base = glass ?: pill(fill, radius = radius)
+        view.background = if (television) StateListDrawable().apply {
+            val pressRadius = if (glass != null) GlassRole.CARD.radius.toInt() else radius
+            addState(TvCardPress.pressedState(), tvPressedAction(pressRadius, false))
+            addState(intArrayOf(), base)
+        } else StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), pill(OrbitStyle.raised, OrbitStyle.text, radius))
             addState(intArrayOf(android.R.attr.state_pressed), pill(OrbitStyle.raised, liveAccent, radius))
             addState(intArrayOf(), base)
         }
         view.setOnClickListener { click() }
-        if (television) view.showOrbitTvFocus(radius)
+        if (television) {
+            view.showOrbitTvFocus(radius)
+            tvCardMotion.register(view)
+        }
         return base
     }
 
@@ -9472,6 +9909,23 @@ class MainActivity : Activity() {
     }
 }
 
+// StateListDrawable takes the first match. Focus stays on the TV foreground.
+internal fun unsavedWatchlistStates(television: Boolean): Pair<IntArray, IntArray>? {
+    if (!television) return null
+    val unsaved = -android.R.attr.state_selected
+    return intArrayOf(android.R.attr.state_enabled, unsaved, android.R.attr.state_pressed) to intArrayOf(unsaved)
+}
+
+internal fun savedWatchlistPressedState() = intArrayOf(
+    android.R.attr.state_enabled, android.R.attr.state_selected, android.R.attr.state_pressed
+)
+
 internal fun torBoxSaveMessage(files: List<TorBoxFile>) =
     if (files.isEmpty()) "Added to TorBox. Refresh TorBox files once it is ready."
     else "Available in your TorBox library."
+
+internal fun downloadsShown(television: Boolean, items: List<OrbitDownload>) =
+    items.filter { !television || it.status == "complete" }
+
+internal fun currentPluginSearch(generation: Long, version: Long, submitted: String, entered: CharSequence) =
+    generation == version && submitted == entered.toString().trim()

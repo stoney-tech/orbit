@@ -36,7 +36,8 @@ class PlaybackLookupTest {
         assertEquals(remakes, scopedFiles(unknown, remakes, emptySet()))
         val show = VideoIdentity("Orbit", 2024, 1, 2)
         val episode = candidate("Orbit.S01E02.mkv", show)
-        assertEquals(PlayMatch.VERIFIED, scopedFiles(show, listOf(episode), emptySet()).single().match)
+        for (complete in listOf(true, false))
+            assertEquals(PlayMatch.POSSIBLE, scopedFiles(show, listOf(episode), emptySet(), complete).single().match)
         for (bad in listOf("Fresh.Movies.2024", "Fresh.Movie.2.2024", "Fresh.Movie.Group.2023", "Fresh.Movie.1080p.2023"))
             assertNull(fileIdentity("$bad.mp4")?.let(target.match::playMatch))
     }

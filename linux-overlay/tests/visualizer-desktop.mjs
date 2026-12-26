@@ -103,7 +103,7 @@ async function screenshot(name){
  const shot=await request('Page.captureScreenshot',{format:'png'});
  writeFileSync(path.join(output,name+'.png'),Buffer.from(shot.data,'base64'));
 }
-const modes=['xbox','oscilloscope','lines'];
+const modes=['xbox','oscilloscope','lines','neon-rift','obsidian','prism','phosphor'];
 const visual='.now-playing .orbit-visualizer';
 const overlay='.orbit-visualizer-overlay';
 const settingsKey='orbit-desktop-fullscreen-visualizer-v1';
@@ -368,7 +368,7 @@ try{
   writeFileSync(path.join(output,'hardware-performance.json'),JSON.stringify({graphics,measurements},null,2));
   assert.ok(graphics&&!/swiftshader|llvmpipe|software/i.test(graphics),'hardware WebGL renderer required');
   assert.equal(measurements[0].engine,'webgl');
-  console.log('PASS hardware windowed rendering for the three modes');
+  console.log('PASS hardware windowed rendering for all selected modes');
  }else if(xboxEngine){
   await changeOptions({visibility:'always'});
   const initial=(await measure()).page;
@@ -508,8 +508,7 @@ try{
   assert.ok(await evaluate(`${audio}.currentTime<4`));
   await key('p','KeyP',80);
   await until('previous title',async()=>await title()===first);
-  await key('v','KeyV',86);
-  await modeIs('xbox');
+  for(const next of ['neon-rift','obsidian','prism','phosphor','xbox']){await key('v','KeyV',86);await modeIs(next);}
 
   for(const visibility of ['controls','immersive','track','always']){
    await changeOptions({visibility,delay:1,trackChange:false});
@@ -571,8 +570,7 @@ try{
   await evaluate(`window.__orbitTestPad={index:0,connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0,touched:false}))};
    window.__orbitPadReads=0;
    Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>{__orbitPadReads++;return [__orbitTestPad]}});`);
-  await controller(2);
-  await modeIs('xbox');
+  for(const next of ['neon-rift','obsidian','prism','phosphor','xbox']){await controller(2);await modeIs(next);}
   await controller(3);
   await toggleData('controls',false);
   await controller(3);

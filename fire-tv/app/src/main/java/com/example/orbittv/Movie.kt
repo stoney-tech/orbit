@@ -28,6 +28,7 @@ data class Movie(
     val releaseName: String? = null,
     val sourceOptions: List<PlaybackSourceOption> = emptyList(),
     val startupFallbackTried: Boolean = false,
+    val episodeFiles: List<EpisodeFile> = emptyList(),
 ) : Serializable {
 
     override fun toString(): String = "Movie(id=$id, title=$title)"
@@ -54,7 +55,7 @@ data class VideoIdentity(
     val episodeTitle: String? = null,
     val seasons: List<Int> = emptyList(),
 ) : Serializable {
-    internal val match get() = TitleIdentity(title, year, season, episode, imdb)
+    internal val match get() = TitleIdentity(title, year, season, episode, imdb, tmdb)
 }
 
 data class VideoHandoff(
@@ -62,4 +63,7 @@ data class VideoHandoff(
     val duration: Long,
     val paused: Boolean,
     val speed: Double,
+    val audioLanguage: String? = null,
+    val captionLanguage: String? = null,
+    val externalCaption: String? = null,
 ) : Serializable

@@ -9,11 +9,16 @@ const originalData = archive.subarray(8 + headerSize);
 const hash = buffer => createHash('sha256').update(buffer).digest('hex');
 const entry = (path, root = header) => path.split('/').reduce((directory, name) => directory?.files?.[name], root);
 const allowedAdditions = new Set(['mpv-settings.cjs','mpv-x11-surface.py','music-sync-server.cjs',
-  'music-sync-desktop.cjs','music-sync-youtube.cjs','youtube-local.cjs','watching-client.cjs','desktop-ui/visuals/orbit-orb-worker.js','library-pagination.cjs','universal-core.cjs','universal-plugins.cjs',
+  'music-sync-desktop.cjs','music-sync-youtube.cjs','youtube-local.cjs','watching-client.cjs','desktop-ui/visuals/orbit-orb-worker.js','desktop-ui/visuals/orbit-channel-topology.js','library-pagination.cjs','universal-core.cjs','universal-plugins.cjs',
   'playback-extras.cjs','playback-markers.cjs','playback-extras/orbit_extras_worker.py','playback-extras/orbit_playback_context.py',
   'playback-extras/orbit_subtitles.py','playback-extras/orbit_skip_markers.py','playback-extras/orbit_anime_episodes.json',
   'source-quality.cjs','source-quality-discovery.py','audio-policy.cjs']);
 const unpackedRoot=process.env.ORBIT_DESKTOP_UNPACKED_ROOT;
+// Exact already-qualified H97 B provider payloads from the maintained checkpoint.
+const checkpointProviderDigests={
+ 'norbits/norbits_torbox.py':'7dd3da11540f5860e6047a1ae41297dd45f0849b94dd217b08bbbee3a9d30b33',
+ 'norbits/orbit_torrent.py':'15bb96ecf7c3c79c34ba086a5e834e46882e7f8c081700cff447da4459c2345d',
+};
 function recordUnpackedPayload(directory,prefix=''){
  for(const [name,file] of Object.entries(directory.files)){
   const location=prefix+name;
@@ -24,7 +29,7 @@ function recordUnpackedPayload(directory,prefix=''){
   if(digest===file.integrity.hash&&bytes.length===file.size)continue;
   // The maintained desktop checkpoint already contains the updated unpacked
   // dispatcher. Keep its bytes and account for the legacy header digest.
-  if(location!=='autostream.py')throw Error('Unexpected unpacked payload change: '+location);
+  if(location!=='autostream.py'&&checkpointProviderDigests[location]!==digest)throw Error('Unexpected unpacked payload change: '+location);
   file.size=bytes.length;
   file.integrity.hash=digest;
   file.integrity.blocks=[];

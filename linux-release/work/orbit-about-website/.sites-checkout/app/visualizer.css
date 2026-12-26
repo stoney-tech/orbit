@@ -66,3 +66,6 @@
  .orbit-visualizer-settings-grid {grid-template-columns:minmax(0,1fr);}
  .orbit-visualizer-preview {grid-row:1;min-height:155px;}
 }
+
+.orbit-visualizer-signal-status {position:absolute;z-index:2;top:68px;left:24px;max-width:min(28rem,80%);padding:8px 12px;border-radius:10px;background:#0a101adc;color:#dce9f8;font-size:.82rem;pointer-events:none;}
+.orbit-visualizer-preview .orbit-visualizer-signal-status {top:14px;left:12px;}

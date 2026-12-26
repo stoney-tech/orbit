@@ -136,7 +136,11 @@ class OrbitMediaProvider : ContentProvider() {
             } catch (_: CancellationException) {
                 throw ErrnoException("Orbit video seek", OsConstants.EINTR)
             } catch (failure: Exception) {
-                if (rangeMetrics != null) session.trace?.rangeReadFailed(requestedStart)
+                if (rangeMetrics != null) {
+                    val cause = if (failure is TorBoxPrefetchFailure) failure.cause else failure
+                    val reason = (cause as? java.io.IOException)?.let(::openFailure) ?: OpenFailure.TRANSPORT
+                    session.trace?.rangeReadFailed(requestedStart, reason)
+                }
                 if (failure is TorBoxPrefetchFailure) {
                     session.trace?.stage("TorBox prefetch failed · ${(failure.cause as? ProviderFailure)?.problem ?: failure.cause?.javaClass?.simpleName}")
                     throw ErrnoException("TorBox prefetch failed", OsConstants.EIO)
@@ -200,6 +204,10 @@ class OrbitMediaProvider : ContentProvider() {
                     System.currentTimeMillis() + 6 * 60 * 60 * 1000L,
                     cache, scope.playbackTrace, transfer)
                 if (sessions.size > 4) sessions.remove(sessions.keys.first())
+            }
+            scope.onCancellation {
+                val stale = synchronized(sessions) { sessions.remove(id) }
+                stale?.readers?.forEach { it.close() }
             }
             return uri(context, "stream", id)
         }

@@ -55,7 +55,8 @@ function capture(paint,mode,signal,dt,overrides={},accent='#68e7c9',idle=false){
 }
 
 test('only the requested styles remain and removed preferences are written as Xbox',()=>{
- assert.deepEqual(visualModes,['xbox','oscilloscope','lines']);
+ assert.deepEqual(visualModes,['xbox','oscilloscope','lines','neon-rift','obsidian','prism','phosphor']);
+ assert.equal(validVisualMode('Plasma Terrain'),'neon-rift');
  for(const mode of ['Waveform','waterfall','spectrum','terrain','artwork','future-mode']){
   const data=new Map([['orbit-visualizer',mode]]);
   const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};
@@ -201,10 +202,14 @@ function scheduler({playing=true,reducedMotion=false,scopeStyle='classic'}={}){
  let now=0,frame,timer,draws=0,energy=.0005,refs=0,reads=0;
  const effects=[],events={addEventListener(){},removeEventListener(){}};
  const win={...events,setTimeout(fn,ms){timer={fn,due:now+ms};return 1;}};
- const surface={...events,clientWidth:width,clientHeight:height,getContext:()=>({setTransform(){}})};
+ const surface={...events,dataset:{},clientWidth:width,clientHeight:height,getContext:()=>({setTransform(){}})};
  const analyser={fftSize:1024,getFloatTimeDomainData(pcm){pcm.fill(energy);}};
- const api={...localModule('visualizer-idle'),useEffect:f=>effects.push(f),useRef:v=>({current:refs++?v:surface}),
+ const scheduling={};
+ const schedulingJs=ts.transpileModule(fs.readFileSync(path.join(appDirectory,'visualizer-scheduler.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ new Function('exports','requestAnimationFrame','cancelAnimationFrame',schedulingJs)(scheduling,fn=>{frame=fn;return 1;},()=>{frame=undefined;});
+ const api={...localModule('visualizer-idle'),...scheduling,useEffect:f=>effects.push(f),useRef:v=>({current:refs++?v:surface}),
   useState:v=>[v,()=>{}],jsx(){},jsxs(){},readTheme:()=>({motion:true,colors:{}}),artistVisual:()=>null,
+  readDisplayedAppearance:()=>({effectsEnabled:true}),dimensionSeed:()=>.5,isDimensionMode:()=>false,musicChannelPower:()=>energy,TerrainAutoQuality:class{reset(){}},
   readVisualizerOptions:()=>({scopeStyle}),xboxDelta:x=>x,xboxHighScale:()=>1,liveOrbitAccent:x=>x,
   createMusicVisual:()=>()=>{draws++;},silentMusicSignal,musicAnalysis(){reads++;return silentMusicSignal;}};
  const exports={};

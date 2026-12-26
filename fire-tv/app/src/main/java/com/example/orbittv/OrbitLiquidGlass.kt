@@ -17,6 +17,9 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ViewTreeObserver
 import android.view.FrameMetrics
 import android.view.View
 import android.view.Window
@@ -37,7 +40,7 @@ internal enum class GlassAdjustment(val label: String) {
     TRANSPARENCY("Transparency"), DIFFUSION("Blur intensity"), REFRACTION("Refraction strength"),
     THICKNESS("Optical thickness"), ROUGHNESS("Surface roughness"), EDGE("Edge reflection"),
     LIGHT("Internal illumination"), SATURATION("Tint saturation"), SHADOW("Shadow"),
-    RGB("RGB intensity"), MOTION("Animation intensity"),
+    RGB("RGB intensity"), MOTION("Animation intensity"), JELLY("Glass elasticity"),
 }
 
 internal data class GlassMaterial(
@@ -57,6 +60,7 @@ internal data class GlassMaterial(
     val tint: Int = 0xffaeb8ff.toInt(),
     val motion: Float = .5f,
     val tvTintStrength: Float = .5f,
+    val jelly: Float = .5f,
 ) {
     val opacity get() = (mode.opacity + (.5f - transmission) * .45f).coerceIn(.36f, .93f)
     val glassTint get() = if (mode == GlassAppearance.TINTED) ColorUtils.blendARGB(mode.tint, tint, saturation * .28f)
@@ -65,7 +69,7 @@ internal data class GlassMaterial(
 }
 
 internal class GlassPreferences(private val settings: SharedPreferences) {
-    private fun key(control: GlassAdjustment) = "glass-${control.name.lowercase(java.util.Locale.ROOT)}"
+    internal fun key(control: GlassAdjustment) = "glass-${control.name.lowercase(java.util.Locale.ROOT)}"
     fun value(control: GlassAdjustment) = settings.getInt(key(control), 50).coerceIn(0, 100)
     fun adjust(control: GlassAdjustment, value: Int) = settings.edit().putInt(key(control), value).apply()
     var mode: GlassAppearance
@@ -89,7 +93,7 @@ internal class GlassPreferences(private val settings: SharedPreferences) {
             fraction(GlassAdjustment.DIFFUSION), fraction(GlassAdjustment.REFRACTION), fraction(GlassAdjustment.THICKNESS),
             fraction(GlassAdjustment.ROUGHNESS), fraction(GlassAdjustment.EDGE), fraction(GlassAdjustment.LIGHT),
             fraction(GlassAdjustment.SATURATION), fraction(GlassAdjustment.SHADOW), fraction(GlassAdjustment.RGB), tint,
-            fraction(GlassAdjustment.MOTION))
+            fraction(GlassAdjustment.MOTION), jelly = fraction(GlassAdjustment.JELLY))
     }
 
     fun restore() {
@@ -124,9 +128,13 @@ internal fun GlassMaterial.fallbackSurface(context: Context, role: GlassRole,
     val alpha = if (reducedTransparency) 255 else ((surfaceOpacity(role) + .23f).coerceAtMost(.98f) * 255).roundToInt()
     return android.graphics.drawable.GradientDrawable().apply {
         cornerRadius = role.radius * density
-        colors = intArrayOf(
-            ColorUtils.setAlphaComponent(ColorUtils.blendARGB(overlay, Color.WHITE, light * .11f), alpha),
-            ColorUtils.setAlphaComponent(overlay, alpha))
+        val localTint = if (accent == Color.TRANSPARENT) glassTint else accent
+        val upper = ColorUtils.blendARGB(ColorUtils.blendARGB(overlay, localTint, light * .13f), Color.WHITE, light * .09f)
+        val center = ColorUtils.blendARGB(overlay, Color.BLACK, .14f)
+        val returnLight = ColorUtils.blendARGB(overlay, localTint, light * .06f)
+        setColors(intArrayOf(ColorUtils.setAlphaComponent(upper, alpha), ColorUtils.setAlphaComponent(overlay, alpha),
+            ColorUtils.setAlphaComponent(center, alpha), ColorUtils.setAlphaComponent(returnLight, alpha)),
+            floatArrayOf(0f, .24f, .66f, 1f))
         orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR
         setStroke(density.roundToInt().coerceAtLeast(1),
             ColorUtils.setAlphaComponent(Color.WHITE, if (reducedTransparency) 79 else (26 + 57 * edge).roundToInt()))
@@ -141,12 +149,24 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
     internal var menuDismiss: (() -> Unit)? = null
     internal var menuRequestClose: (() -> Unit)? = null
     var reducedMotion = false
+        set(value) {
+            if (field == value) return
+            field = value
+            updateElasticPolicy()
+        }
+    var elasticEnabled = true
+        set(value) {
+            if (field == value) return
+            field = value
+            updateElasticPolicy()
+        }
     var allowMenus = true
     var opticalBackdrop = true
         set(value) {
             if (field == value) return
             field = value
             observePacing()
+            updateElasticPolicy()
             invalidate()
         }
 
@@ -156,6 +176,7 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
             field = value
             if (BuildConfig.FIRE_TV) TvGlassSurfaces.refresh(context, value, accent)
             observePacing()
+            updateElasticPolicy()
             invalidate()
         }
     var backdrop = OrbitStyle.background
@@ -218,10 +239,42 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
         val severe = status >= PowerManager.THERMAL_STATUS_SEVERE
         if (dim != severe) {
             dim = severe
-            invalidate()
+            updateElasticPolicy()
         }
     }
     private var listening = false
+    private val focusPosition = IntArray(2)
+    private val surfacePosition = IntArray(2)
+    private val focusChanges = ViewTreeObserver.OnGlobalFocusChangeListener { _, focused ->
+        if (focused != null && elasticAllowed()) {
+            for (lens in surfaces) lens.focusArrived(focused)
+        }
+    }
+
+    private fun elasticAllowed(): Boolean = elasticEnabled && !reducedMotion && !material.reducedTransparency &&
+        material.motion > 0f && material.jelly > 0f && opticalBackdrop && !dim && android.animation.ValueAnimator.areAnimatorsEnabled() &&
+        isAttachedToWindow && windowVisibility == VISIBLE
+
+    private fun updateElasticPolicy() {
+        val allowed = elasticAllowed()
+        if (!allowed) surfaces.forEach { it.cancelSpring() }
+        if (BuildConfig.FIRE_TV && monitorPacing) TvGlassSurfaces.updateMotion(context, allowed, material.jelly)
+        invalidate()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && elasticAllowed()) {
+            for (lens in surfaces) lens.pointerArrived(event.x, event.y)
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_ENTER && elasticAllowed()) {
+            for (lens in surfaces) lens.pointerArrived(event.x, event.y)
+        }
+        return super.dispatchHoverEvent(event)
+    }
 
     init {
         setBackgroundColor(backdrop)
@@ -232,13 +285,20 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
 
     fun glassSurface(surface: View?, radius: Float = 24f) = bind(dock, surface, GlassRole.DOCK, radius)
     fun playbackSurface(surface: View?) = bind(dock, surface, GlassRole.PLAYBACK, GlassRole.PLAYBACK.radius)
+    // A late fade/detach must not erase a new page's dock.
+    fun releasePlaybackSurface(owner: View) {
+        if (dock.surface === owner && dock.role == GlassRole.PLAYBACK) playbackSurface(null)
+    }
     fun headerSurface(surface: View?) = bind(header, surface, GlassRole.HEADER, GlassRole.HEADER.radius)
     fun inputSurface(surface: View?) = bind(input, surface, GlassRole.INPUT, GlassRole.INPUT.radius)
     fun menuSurface(surface: View?) = bind(menu, surface, GlassRole.MENU, GlassRole.MENU.radius)
 
     private fun bind(lens: Lens, surface: View?, role: GlassRole, radius: Float) {
         if (lens.surface === surface && lens.role == role && lens.radius == radius) return
+        val newlyVisible = lens.surface !== surface && surface != null
         lens.surface = surface
+        lens.cancelSpring()
+        if (newlyVisible && elasticAllowed()) lens.pulse(.5f, .2f)
         lens.updateRole(role)
         lens.radius = radius
         listenForThermalStatus()
@@ -291,6 +351,8 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        viewTreeObserver.addOnGlobalFocusChangeListener(focusChanges)
+        updateElasticPolicy()
         listenForThermalStatus()
         observePacing()
     }
@@ -298,11 +360,15 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (visibility != VISIBLE) releaseBackdrop()
+        updateElasticPolicy()
         listenForThermalStatus()
         observePacing()
     }
 
     override fun onDetachedFromWindow() {
+        if (viewTreeObserver.isAlive) viewTreeObserver.removeOnGlobalFocusChangeListener(focusChanges)
+        surfaces.forEach { it.cancelSpring() }
+        if (BuildConfig.FIRE_TV && monitorPacing) TvGlassSurfaces.updateMotion(context, false, material.jelly)
         menuDismiss?.invoke()
         if (listening) power?.removeThermalStatusListener(thermal)
         listening = false
@@ -345,10 +411,15 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
             material.quality == VisualQuality.AUTO -> if (lowRam || runningLow) VisualQuality.LOW else VisualQuality.BALANCED
             else -> material.quality
         }
+        val elastic = elasticAllowed()
+        val now = SystemClock.uptimeMillis()
         var pixelsLeft = MAX_LENS_PIXELS
         showingOptics = false
+        var settling = false
         for (lens in surfaces) {
             lens.locate()
+            lens.updateSpring(now, elastic)
+            settling = settling || lens.settling
             val used = if (quality != VisualQuality.LOW && lens.visible) lens.prepare(canvas, quality, pixelsLeft) else 0
             if (used > 0) {
                 pixelsLeft -= used
@@ -378,6 +449,7 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
             menu.draw(canvas, tvRim)
             drawChild(canvas, menus, time)
         }
+        if (settling) postInvalidateOnAnimation()
     }
 
     private fun recordBackdrop() {
@@ -395,7 +467,7 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
 
     private fun releaseBackdrop() {
         showingOptics = false
-        surfaces.forEach { it.release() }
+        surfaces.forEach { it.cancelSpring(); it.release() }
         if (scene.hasDisplayList()) scene.discardDisplayList()
         sceneDirty = true
     }
@@ -417,6 +489,50 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
         private var applied: GlassMaterial? = null
         private var appliedQuality = VisualQuality.LOW
         private var appliedCorner = -1f
+        private val spring = GlassEdgeSpring()
+        private var anchorX = .5f
+        private var anchorY = .5f
+        private var elasticOffset = 0f
+        private var appliedElastic = Float.NaN
+        private var appliedAnchorX = Float.NaN
+        private var appliedAnchorY = Float.NaN
+        private val elasticShape = RectF()
+        val settling get() = spring.active
+
+        fun cancelSpring() {
+            spring.cancel()
+            elasticOffset = 0f
+        }
+
+        fun pulse(x: Float, y: Float) {
+            anchorX = x.coerceIn(0f, 1f)
+            anchorY = y.coerceIn(0f, 1f)
+            spring.trigger(SystemClock.uptimeMillis())
+            this@OrbitGlassScene.invalidate()
+        }
+
+        fun pointerArrived(x: Float, y: Float) {
+            if (visible && shape.contains(x, y)) {
+                pulse((x - shape.left) / shape.width(), (y - shape.top) / shape.height())
+            }
+        }
+
+        fun focusArrived(focused: View) {
+            val view = surface ?: return
+            if (view.width <= 0 || view.height <= 0) return
+            var ancestor: View? = focused
+            while (ancestor != null && ancestor !== view) ancestor = ancestor.parent as? View
+            if (ancestor !== view) return
+            focused.getLocationOnScreen(focusPosition)
+            view.getLocationOnScreen(surfacePosition)
+            pulse((focusPosition[0] - surfacePosition[0] + focused.width * .5f) / view.width,
+                (focusPosition[1] - surfacePosition[1] + focused.height * .5f) / view.height)
+        }
+
+        fun updateSpring(now: Long, allowed: Boolean) {
+            if (!allowed || !visible) cancelSpring()
+            else elasticOffset = spring.offset(now, minOf(shape.width(), shape.height()), px, material.jelly)
+        }
         private var tvFace: TvGlassDrawable? = null
         private val tvRimPath by lazy(LazyThreadSafetyMode.NONE) { Path() }
         private val innerRim by lazy(LazyThreadSafetyMode.NONE) { RectF() }
@@ -473,7 +589,8 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
             val x = shape.left - left
             val y = shape.top - top
             if (tileChanged || applied != material || appliedQuality != quality || appliedCorner != corner ||
-                relative.left != x || relative.top != y || relative.right != shape.width() || relative.bottom != shape.height()) {
+                relative.left != x || relative.top != y || relative.right != shape.width() || relative.bottom != shape.height() ||
+                appliedElastic != elasticOffset || appliedAnchorX != anchorX || appliedAnchorY != anchorY) {
                 try {
                     val program = shader as? RuntimeShader ?: RuntimeShader(OPTICS).also { shader = it }
                     val strength = when (quality) {
@@ -494,10 +611,15 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
                         if (material.mode == GlassAppearance.ADAPTIVE) 1f else 0f,
                         if (quality > VisualQuality.BALANCED) 1f else 0f)
                     program.setColorUniform("tint", material.glassTint)
+                    program.setFloatUniform("saturation", material.saturation)
+                    program.setFloatUniform("elastic", anchorX * 2f - 1f, anchorY * 2f - 1f, elasticOffset)
                     node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(program, "scene"))
                     applied = material
                     appliedQuality = quality
                     appliedCorner = corner
+                    appliedElastic = elasticOffset
+                    appliedAnchorX = anchorX
+                    appliedAnchorY = anchorY
                     relative.set(x, y, shape.width(), shape.height())
                 } catch (failure: IllegalArgumentException) {
                     android.util.Log.w("OrbitGlass", "Optical shader unavailable on this graphics pipeline", failure)
@@ -540,7 +662,11 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
                 face.draw(canvas)
             } else if (node.hasDisplayList()) canvas.drawRenderNode(node)
             else {
-                val fill = if (material.reducedTransparency) 1f else (material.surfaceOpacity(role) + .23f).coerceAtMost(.98f)
+                val fill = when {
+                    material.reducedTransparency -> 1f
+                    role == GlassRole.PLAYBACK -> (material.surfaceOpacity(role) + .12f).coerceIn(.76f, .94f)
+                    else -> (material.surfaceOpacity(role) + .23f).coerceAtMost(.98f)
+                }
                 paint.color = ColorUtils.setAlphaComponent(material.glassTint, (255 * fill * alpha).roundToInt())
                 canvas.drawRoundRect(shape, corner, corner, paint)
                 paint.style = Paint.Style.STROKE
@@ -550,6 +676,7 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
                 canvas.drawRoundRect(shape, corner, corner, paint)
                 paint.style = Paint.Style.FILL
             }
+            if ((BuildConfig.FIRE_TV || !node.hasDisplayList()) && elasticOffset != 0f) drawElasticReflection(canvas)
             if (!BuildConfig.FIRE_TV && material.mode == GlassAppearance.RGB && !material.reducedTransparency && material.rgb > 0f) {
                 paint.color = ColorUtils.setAlphaComponent(accent, (25f * material.rgb * alpha).roundToInt())
                 canvas.drawRoundRect(shape, corner, corner, paint)
@@ -569,10 +696,42 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
             tvRimPath.addRoundRect(innerRim, curve, curve, Path.Direction.CW)
             val state = canvas.save()
             canvas.clipPath(tvRimPath)
-            // One translated underlay replay, clipped to the lip. No offscreen screenshot or readback.
+            // Reuse the same underlay display list. Opposing curved lips shift the transmitted scene
+            // in opposite directions. The bounded focus impulse changes only their optical displacement.
             val shift = minOf(8f * px, inset) * material.refraction
-            canvas.translate(-shift * .65f, -shift)
+            val xFlex = elasticOffset * (anchorX * 2f - 1f)
+            val yFlex = elasticOffset * (anchorY * 2f - 1f)
+            val middle = shape.centerY()
+            val top = canvas.save()
+            canvas.clipRect(shape.left, shape.top, shape.right, middle)
+            canvas.translate(-shift * .65f - xFlex, -shift - yFlex)
             canvas.drawRenderNode(scene)
+            canvas.restoreToCount(top)
+            val bottom = canvas.save()
+            canvas.clipRect(shape.left, middle, shape.right, shape.bottom)
+            canvas.translate(shift * .65f - xFlex, shift - yFlex)
+            canvas.drawRenderNode(scene)
+            canvas.restoreToCount(bottom)
+            canvas.restoreToCount(state)
+        }
+
+        private fun drawElasticReflection(canvas: Canvas) {
+            val inset = (4f * px - elasticOffset).coerceAtLeast(px)
+            elasticShape.set(shape)
+            elasticShape.inset(inset, inset)
+            if (elasticShape.isEmpty) return
+            val state = canvas.save()
+            val x = shape.left + anchorX * shape.width()
+            val y = shape.top + anchorY * shape.height()
+            val radius = (minOf(shape.width(), shape.height()) * .75f).coerceAtLeast(px)
+            canvas.clipRect(x - radius, y - radius, x + radius, y + radius)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = px
+            paint.color = ColorUtils.setAlphaComponent(accent,
+                (kotlin.math.abs(elasticOffset) * 22f * material.edge * alpha).roundToInt().coerceIn(0, 62))
+            val curve = (corner - inset).coerceAtLeast(0f)
+            canvas.drawRoundRect(elasticShape, curve, curve, paint)
+            paint.style = Paint.Style.FILL
             canvas.restoreToCount(state)
         }
 
@@ -595,6 +754,8 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
             uniform float corner;
             uniform float4 optics;
             uniform float4 light;
+            uniform float saturation;
+            uniform float3 elastic;
             layout(color) uniform half4 tint;
 
             half3 sampleScene(float2 xy) {
@@ -611,7 +772,9 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
                 float rim = 1.0 - smoothstep(0.0, optics.z, -edge);
                 float2 straight = q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
                 float2 normal = sign(local) * (curveLength > 0.001 ? curved / curveLength : straight);
-                float2 samplePoint = xy - normal * (optics.x * rim * rim);
+                float2 toAnchor = local / max(halfSize, float2(1.0)) - elastic.xy;
+                float localFlex = exp(-dot(toAnchor, toAnchor) * 1.8) * elastic.z;
+                float2 samplePoint = xy - normal * ((optics.x + localFlex) * rim * rim);
                 float diffusion = optics.y * (1.0 - 0.42 * rim);
                 half3 background = sampleScene(samplePoint) * 0.40;
                 background += 0.15 * (sampleScene(samplePoint + float2(diffusion, 0.0)) +
@@ -625,14 +788,23 @@ internal class OrbitGlassScene(context: Context, private val monitorPacing: Bool
                         sampleScene(samplePoint + diagonal * float2(1.0, -1.0)));
                 }
                 float luminance = dot(background, half3(0.2126, 0.7152, 0.0722));
+                // Preserve recognisable colours from the scene. Saturation increases chroma around
+                // its own luminance, never adds an unrelated white or blue cast.
+                half3 localColor = clamp(half3(luminance) + (background - half3(luminance)) *
+                    (1.0 + 0.52 * saturation), 0.0, 1.0);
                 float opacity = clamp(optics.w + light.z * smoothstep(0.18, 0.68, luminance) * 0.24, 0.0, 0.93);
-                half3 transmitted = mix(background, tint.rgb, opacity);
+                half3 transmitted = mix(localColor, tint.rgb, opacity);
                 transmitted *= min(1.0, 0.35 / max(dot(transmitted, half3(0.2126, 0.7152, 0.0722)), 0.001));
-                float facing = 0.36 + 0.64 * max(0.0, dot(normal, normalize(float2(-0.57, -0.82))));
+                float facing = 0.23 + 0.77 * max(0.0, dot(normal, normalize(float2(-0.57, -0.82))));
                 float glint = exp(-abs(edge + 0.9) * 0.68) * (0.06 + light.x * 0.20) * facing;
-                float reflection = rim * rim * (0.026 + luminance * 0.19) * light.y;
-                transmitted += glint * mix(half3(0.76, 0.82, 0.85), background, 0.36);
-                transmitted += reflection * (half3(0.31) + background) * facing;
+                float reflection = rim * rim * (0.031 + luminance * 0.24) * light.y;
+                // Local grazing reflection reuses the existing bounded tile.
+                float falloff = smoothstep(-0.95, 0.75, -local.y / max(halfSize.y, 1.0));
+                transmitted += (localColor - transmitted) * (0.08 * falloff * light.y);
+                transmitted += glint * mix(half3(0.76, 0.82, 0.85), localColor, 0.52);
+                transmitted += reflection * (half3(0.18) + localColor * 1.15) * facing;
+                float brightest = max(transmitted.r, max(transmitted.g, transmitted.b));
+                transmitted *= min(1.0, 0.86 / max(brightest, 0.001));
                 float mask = 1.0 - smoothstep(-0.75, 0.75, edge);
                 return half4(clamp(transmitted, 0.0, 1.0) * mask, mask);
             }

@@ -31,3 +31,7 @@ Keep credentials, keys, tokens and account-bearing URLs out of logs, screenshots
 ## Tests
 
 Run the relevant tests once, without automatic retries, and report the pass/fail counts.
+
+## Local development shortcut
+
+After the required reads, see [Local Orbit checks](docs/DEV_WORKFLOW.md). Use `python3 -B scripts/orbit-dev.py doctor` from the verified app checkout. Plan intended paths before edits and the actual diff against the verified base afterward. Preserve user work separately. Keep one owner per output and test, reuse only verified input trees and distinguish host, package and device evidence. This shortcut leaves required verification, publication rules and the existing backlog in force. Preview private debug assemblies with build --platform android or fire-tv. Use a new external receipt directory with --run for each actual assembly. Keep wrapper builds serial and preserve verified warm state. See the local workflow for the Linux overlay and quota checks. Check the selected temporary mount, user quota and effective memory through the visible cgroup root. A standalone receipt volume needs 144 MiB and 193 inodes.

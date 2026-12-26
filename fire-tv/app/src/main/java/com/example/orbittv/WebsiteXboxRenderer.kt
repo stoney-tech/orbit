@@ -13,6 +13,7 @@ internal class WebsiteXboxRenderer(assets: AssetManager) {
     private val audio = ByteBuffer.allocateDirect(WebsiteXboxMath.xboxWaveSize)
     private val program = glCreateProgram()
     private val uniforms: IntArray
+    private val position: Int
     private var bufferedWidth = 0
     private var bufferedHeight = 0
     private var index = 0
@@ -46,7 +47,7 @@ internal class WebsiteXboxRenderer(assets: AssetManager) {
         glGenBuffers(1, quad, 0)
         glBindBuffer(GL_ARRAY_BUFFER, quad[0])
         glBufferData(GL_ARRAY_BUFFER, vertices.size * 4, data, GL_STATIC_DRAW)
-        val position = glGetAttribLocation(program, "position")
+        position = glGetAttribLocation(program, "position")
         glEnableVertexAttribArray(position)
         glVertexAttribPointer(position, 2, GL_FLOAT, false, 0, 0)
         glGenTextures(textures.size, textures, 0)
@@ -74,7 +75,13 @@ internal class WebsiteXboxRenderer(assets: AssetManager) {
         error(reason)
     }
 
-    fun draw(frame: WebsiteXboxFrame, width: Int, height: Int, surfaceWidth: Int = width, surfaceHeight: Int = height) {
+    fun draw(frame: WebsiteXboxFrame, width: Int, height: Int, surfaceWidth: Int = width, surfaceHeight: Int = height,
+             present: Boolean = true): Int {
+        glUseProgram(program)
+        glBindBuffer(GL_ARRAY_BUFFER, quad[0])
+        glEnableVertexAttribArray(position)
+        glVertexAttribPointer(position, 2, GL_FLOAT, false, 0, 0)
+        glDisable(GL_DEPTH_TEST)
         glActiveTexture(GL_TEXTURE0)
         if (width != bufferedWidth || height != bufferedHeight) {
             for (target in targets.indices) {
@@ -112,10 +119,14 @@ internal class WebsiteXboxRenderer(assets: AssetManager) {
         glBindFramebuffer(GL_FRAMEBUFFER, targets[index])
         glDrawArrays(GL_TRIANGLES, 0, 6)
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
-        glViewport(0, 0, surfaceWidth, surfaceHeight)
         glBindTexture(GL_TEXTURE_2D, textures[index])
-        glUniform1f(uniforms[8], 1f)
-        glDrawArrays(GL_TRIANGLES, 0, 6)
+        if (present) {
+            glViewport(0, 0, surfaceWidth, surfaceHeight)
+            glUniform1f(uniforms[8], 1f)
+            glDrawArrays(GL_TRIANGLES, 0, 6)
+        }
+        glDisableVertexAttribArray(position)
+        return textures[index]
     }
 
     fun dispose() {
