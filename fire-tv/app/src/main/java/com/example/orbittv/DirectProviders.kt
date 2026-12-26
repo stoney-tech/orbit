@@ -1275,6 +1275,7 @@ internal class DirectProviders(
     }
 
     fun addToTorBox(source: DiscoveredSource, cachedOnly: Boolean = false, policy: TorBoxSearchPolicy? = null): Long? {
+        if (FireTvReview.additionsBlocked()) throw ProviderFailure("This check cannot add downloads.")
         if (!torrentHash.matches(source.hash)) throw ProviderFailure("This reference is invalid.")
         val account = torBox()
         val reservation = account.id to source.hash

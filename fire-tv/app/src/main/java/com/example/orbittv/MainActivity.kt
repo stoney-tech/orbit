@@ -8020,6 +8020,11 @@ class MainActivity : Activity() {
         glass.addCard(body, "Optional discovery", if (current.hasDiscoveryConfiguration())
             "Live title queries use a configured service. RSS feeds and imported catalogues search catalogue entries."
             else "External discovery is not configured. Add a source to search beyond your libraries.") {
+            addView(glass.command("Direct Torznab", SettingsGlass.connections,
+                "Search from this device · " + providerSummary(current.status(OptionalDiscovery.DIRECT_TORZNAB)),
+                trailing = SettingsGlass.chevron) {
+                localDiscoveryEndpointDialog(current, LocalDiscoverySource.LIVE)
+            })
             addView(glass.command("Local discovery sources", SettingsGlass.connections,
                 "Imported catalogues, RSS subscriptions, and live queries", trailing = SettingsGlass.chevron) {
                 localDiscoveryDialog()
@@ -8126,9 +8131,14 @@ class MainActivity : Activity() {
             glass.popup(picker, "Discovery mode", preserveScroll = true, animate = !reducedMotion) { panel, menu ->
                 DiscoveryMode.entries.forEach { choice ->
                     panel.addView(glass.command(choice.label, selected = mode == choice) {
-                        plan.setDiscoveryMode(choice)
                         menu.dismiss()
-                        render()
+                        if (choice == DiscoveryMode.DIRECT && (!providers.credentials.hasLocalDiscovery(LocalDiscoverySource.LIVE) ||
+                                providers.localDiscovery.needsLiveTest())) {
+                            localDiscoveryEndpointDialog(providers, LocalDiscoverySource.LIVE)
+                        } else {
+                            plan.setDiscoveryMode(choice)
+                            render()
+                        }
                     })
                 }
             }
@@ -8143,7 +8153,7 @@ class MainActivity : Activity() {
             DiscoveryMode.RSS, DiscoveryMode.DIRECT -> {
                 val source = if (mode == DiscoveryMode.RSS) LocalDiscoverySource.FEED else LocalDiscoverySource.LIVE
                 val dependency = if (mode == DiscoveryMode.RSS) "Searches entries from an authorized feed"
-                    else "Searches the Torznab server you configure"
+                    else "This device contacts your Torznab indexer directly"
                 container.addView(glass.command("Connection details", SettingsGlass.connections, dependency,
                     trailing = SettingsGlass.chevron) { localDiscoveryEndpointDialog(providers, source) })
             }
@@ -8405,7 +8415,7 @@ class MainActivity : Activity() {
     }
 
     private fun localDiscoveryEndpointDialog(current: DirectProviders, source: LocalDiscoverySource) {
-        val saved = runCatching { current.credentials.localDiscovery(source) }.getOrNull()
+        var saved = runCatching { current.credentials.localDiscovery(source) }.getOrNull()
         val feed = source == LocalDiscoverySource.FEED
         val address = field(if (feed) "HTTPS feed URL" else "HTTPS Torznab API URL").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -8419,7 +8429,7 @@ class MainActivity : Activity() {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             isSaveEnabled = false
             setSingleLine()
-            if (saved?.key?.isNotEmpty() == true) hint = "Leave blank to keep the saved credential"
+            if (saved?.key?.isNotEmpty() == true) hint = "Leave blank to keep the credential for this address"
         }
         val useCredential = android.widget.Switch(this).apply {
             if (television) styleTvDialogControl(this@MainActivity)
@@ -8439,7 +8449,7 @@ class MainActivity : Activity() {
         val content = column().apply {
             setPadding(dp(18), dp(8), dp(18), dp(8))
             addView(text(if (feed) "Subscribe to an authorized RSS feed with torrent hashes or magnets. Orbit checks it after 24 hours on the next eligible search."
-                else "Enter a Torznab API you’re authorized to query. Orbit sends title searches to this source after the account and local catalogues cannot provide a playable file.", 14))
+                else "Enter your authorized indexer’s HTTPS API address. This device sends searches directly to the indexer. Use an independent service to search while your computer is off.", 14))
             addView(address)
             addView(useCredential)
             addView(secret)
@@ -8453,41 +8463,69 @@ class MainActivity : Activity() {
         }
         val dialog = AlertDialog.Builder(this).setTitle(source.label).setView(ScrollView(this).apply { addView(content) })
             .setNegativeButton("Close", null).create().apply { window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        fun formEndpoint() = source.formEndpoint(address.text.toString(), useCredential.isChecked, secret.text.toString(), saved)
         content.addView(action("Save source", true) {
-            val url = source.address(address.text.toString())
-            val key = if (useCredential.isChecked) secret.text.toString().trim().ifBlank { saved?.key.orEmpty() } else ""
-            if (url == null) {
-                address.error = "Enter a valid HTTPS address."
+            val endpoint = formEndpoint()
+            if (endpoint == null) {
+                if (source.address(address.text.toString()) == null) address.error = "Enter a valid HTTPS address."
+                else secret.error = "Enter a valid credential for this address."
                 return@action
             }
-            if (useCredential.isChecked && (key.isBlank() || key.length > 512 || key.any { it.isISOControl() || it.isWhitespace() })) {
-                secret.error = "Enter a valid credential."
-                return@action
-            }
-            requestProviders({ _, providers -> providers.localDiscovery.save(source, TorznabEndpoint(url, key)) }) { result ->
-                if (dialog.isShowing) showStatus(result.fold({ "Source saved." }, ::failureMessage))
+            val submitted = secret.text.toString()
+            requestProviders({ _, providers -> providers.localDiscovery.save(source, endpoint) }) { result ->
+                if (dialog.isShowing) {
+                    result.onSuccess {
+                        saved = endpoint
+                        if (secret.text.toString() == submitted) secret.setText("")
+                        secret.hint = if (endpoint.key.isNotEmpty()) "Leave blank to keep the credential for this address"
+                            else if (feed) "Optional bearer token" else "Optional Torznab API key"
+                    }
+                    showStatus(result.fold({
+                        if (!feed && current.localDiscovery.needsLiveTest()) "Source saved. Test the connection to use it."
+                        else "Source saved."
+                    }, ::failureMessage))
+                }
             }
         })
         if (feed) content.addView(action("Refresh now") {
-            if (!current.credentials.hasLocalDiscovery(source)) {
+            val expected = formEndpoint()?.takeIf { it.matchesDiscoveryEndpoint(saved) }
+            if (expected == null) {
                 showStatus("Save the feed before refreshing it.")
                 return@action
             }
             status.text = "Refreshing the authorized feed…"
-            requestProviders({ _, providers -> providers.localDiscovery.refreshFeed(manual = true) }) { result ->
+            requestProviders({ _, providers -> providers.localDiscovery.refreshFeed(manual = true, expected = expected) }) { result ->
                 if (dialog.isShowing) showStatus(result.fold({ if (it) "Catalogue refreshed." else "Catalogue is current." }, ::failureMessage))
             }
         })
-        else content.addView(action("Test connection") {
-            if (!current.credentials.hasLocalDiscovery(source)) {
-                showStatus("Save the Torznab source before testing it.")
-                return@action
+        else {
+            val plan = ProviderSearchPreferences(settings)
+            fun testDirect(activate: Boolean) {
+                val expected = formEndpoint()?.takeIf { it.matchesDiscoveryEndpoint(saved) }
+                if (expected == null) {
+                    showStatus("Save the Torznab source before testing it.")
+                    return
+                }
+                status.text = "Testing Torznab capabilities and search…"
+                requestProviders({ _, providers -> providers.localDiscovery.testLiveSource(expected) }) { result ->
+                    if (dialog.isShowing) showStatus(result.fold({
+                        when {
+                            !expected.matchesDiscoveryEndpoint(formEndpoint()) || !expected.matchesDiscoveryEndpoint(saved) ->
+                                "The source changed. Save and test again."
+                            !activate -> "Torznab search verified."
+                            else -> {
+                                plan.setDiscoveryMode(DiscoveryMode.DIRECT)
+                                "Direct Torznab is enabled on this device."
+                            }
+                        }
+                    }, ::failureMessage))
+                }
             }
-            status.text = "Testing Torznab capabilities and search…"
-            requestProviders({ _, providers -> providers.localDiscovery.testLiveSource() }) { result ->
-                if (dialog.isShowing) showStatus(result.fold({ "Torznab search verified." }, ::failureMessage))
+            if (plan.discoveryMode() != DiscoveryMode.DIRECT) {
+                content.addView(action("Test and use Direct Torznab") { testDirect(activate = true) })
             }
-        })
+            content.addView(action("Test connection") { testDirect(activate = false) })
+        }
         if (saved != null) content.addView(action("Remove source") {
             requestProviders({ _, providers -> providers.localDiscovery.save(source, null) }) { result ->
                 result.onSuccess { dialog.dismiss() }.onFailure { showStatus(failureMessage(it)) }

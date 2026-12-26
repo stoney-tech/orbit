@@ -8,6 +8,8 @@ internal object FireTvMemberReview {
         it == ProviderSearchMethod.TORBOX || it == ProviderSearchMethod.TORBOX_API || it == ProviderSearchMethod.LOCAL
     }
 
+    fun allowReference(blockAdditions: Boolean, alreadyOwned: Boolean) = !blockAdditions || alreadyOwned
+
     // Never choose one account item from a partial page or between two plausible downloads.
     fun ambiguous(page: TorBoxSearchPage) = page.incomplete || page.hasMore ||
         page.hits.filter { it.mayMatch }.map { it.download }.distinct().size > 1

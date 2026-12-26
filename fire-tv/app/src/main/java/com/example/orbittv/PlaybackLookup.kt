@@ -528,7 +528,11 @@ internal class PlaybackLookup(
         val referenceBudget = mutableMapOf<ProviderSearchMethod, Int>()
         val fileLimit = 8
         val referenceLimit = 2
-        fun remainingReferences() = cached.values.filter { it.source.hash !in queued && quality.permits(it.height) }
+        val blockAdditions = FireTvReview.additionsBlocked()
+        fun remainingReferences() = cached.values.filter {
+            it.source.hash !in queued && quality.permits(it.height) &&
+                FireTvMemberReview.allowReference(blockAdditions, it.source.hash in ownedTorrents)
+        }
         while (tried.size < fileLimit) {
             scope.check()
             val known = rank(candidates.values.filter { it.entry.uri !in tried && quality.permits(height(it)) }).firstOrNull()

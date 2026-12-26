@@ -17,6 +17,13 @@ class FireTvMemberReviewTest {
         assertTrue(FireTvMemberReview.methods(ProviderSearchMethod.entries).none { it.externalDiscovery })
     }
 
+    @Test fun noAdditionsReviewLeavesNormalDiscoveryIntactAndOnlyResolvesOwnedReferences() {
+        for (owned in listOf(true, false)) {
+            assertTrue(FireTvMemberReview.allowReference(blockAdditions = false, alreadyOwned = owned))
+            assertEquals(owned, FireTvMemberReview.allowReference(blockAdditions = true, alreadyOwned = owned))
+        }
+    }
+
     @Test fun incompleteOrAmbiguousPageCannotTriggerAnArbitraryItemRead() {
         val hit = TorBoxSearchHit(TorBoxDownload(group, 31), null, true)
         val other = hit.copy(download = TorBoxDownload(group, 32))

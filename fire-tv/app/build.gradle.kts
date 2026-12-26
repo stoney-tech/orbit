@@ -31,7 +31,8 @@ val generateWebsiteXbox = tasks.register<GenerateWebsiteXbox>("generateWebsiteXb
 }
 
 // Private forward updates retain the separate green H101 lab identity.
-val privateH112 = providers.gradleProperty("orbitH112").orNull == "true"
+val privateH119 = providers.gradleProperty("orbitH119").orNull == "true"
+val privateH112 = privateH119 || providers.gradleProperty("orbitH112").orNull == "true"
 val privateH109 = privateH112 || providers.gradleProperty("orbitH109").orNull == "true"
 val privateH108 = providers.gradleProperty("orbitH108").orNull == "true"
 val privateH107 = providers.gradleProperty("orbitH107").orNull == "true"
@@ -121,8 +122,9 @@ androidComponents.beforeVariants(androidComponents.selector().withFlavor("screen
 androidComponents.onVariants(androidComponents.selector().withFlavor("screen" to "fireTv").withBuildType("release")) { variant ->
     variant.buildConfigFields?.put("PUBLIC_BETA", BuildConfigField("boolean", "true", "Show third-party license notices."))
     for (output in variant.outputs) {
-        output.versionCode.set(if (privateH112) 34 else if (privateH109) 33 else if (privateH108) 32 else if (privateH107) 31 else if (privateH106) 30 else 29)
+        output.versionCode.set(if (privateH119) 35 else if (privateH112) 34 else if (privateH109) 33 else if (privateH108) 32 else if (privateH107) 31 else if (privateH106) 30 else 29)
         output.versionName.set(when {
+            privateH119 -> "1.9.17-firetv-preview.52-h119"
             privateH112 -> "1.9.17-firetv-preview.52-h112"
             privateH109 -> "1.9.17-firetv-preview.52-h109"
             privateH108 -> "1.9.17-firetv-preview.52-h108"

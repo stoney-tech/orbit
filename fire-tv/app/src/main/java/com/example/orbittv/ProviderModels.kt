@@ -267,13 +267,24 @@ private val collectionSuffix = Regex("""\s+complete (?:series|seasons?)\b.*""", 
 private val discDirectory = Regex("""(?:disc|disk)\s+\d{1,3}""", RegexOption.IGNORE_CASE)
 private val specialMember = Regex("""\bspecials?(?:\s+\d+)?$""", RegexOption.IGNORE_CASE)
 
+private val releaseDirectoryPrefix = Regex("""www\.[a-z]{2,63}\.[a-z]{2,24} +- +""", RegexOption.IGNORE_CASE)
+
 // A file ID may have a display label, a different leaf and nested directories.
 // Combine evidence only within that ID. A conflicting coordinate vetoes the whole member.
 private fun memberIdentity(name: String, folder: String, parent: String?, otherLabels: List<String>): TitleIdentity? {
     val base = spacedFileName(cleanName(name))
     val leaves = (listOf(base) + otherLabels.map(::spacedFileName)).distinct()
-    val folders = (parent.orEmpty().split('/').asReversed() + folder)
-        .filter(String::isNotBlank).map(::spacedFileName).distinct()
+    // Some providers repeat the complete release name in a decorated directory.
+    // Only the redundant component may be ignored. Keep every other path constraint.
+    val redundant = folder.takeIf { mediaFile(name) && name.substringBeforeLast('.') == it &&
+        releaseTag.containsMatchIn(base) && episodeMarkers(base).size == 1 }
+    val directories = parent.orEmpty().split('/').asReversed().filterNot { directory ->
+        if (redundant == null || !directory.endsWith(redundant)) return@filterNot false
+        val prefix = directory.dropLast(redundant.length)
+        releaseDirectoryPrefix.matches(prefix) && !auxiliaryFile.containsMatchIn(spacedFileName(prefix)) &&
+            prefix.split('.').none { specialMember.matches(it.substringBefore(' ')) }
+    }
+    val folders = (directories + folder).filter(String::isNotBlank).map(::spacedFileName).distinct()
     val releaseStart = releaseTag.find(base)?.range?.first ?: base.length
     val head = base.take(releaseStart).trim()
     if (auxiliaryFile.matches(head.substringAfterLast(" - ")) ||

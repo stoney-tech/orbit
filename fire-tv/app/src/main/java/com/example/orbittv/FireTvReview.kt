@@ -7,6 +7,7 @@ import android.util.Log
 /** Private, opt-in, process-local observation. Never supplies a title, source or playback action. */
 internal object FireTvReview {
     @Volatile private var ownedReview = false
+    @Volatile private var readOnlyDiscovery = false
     private var series: String? = null
     private var until = 0L
     private var season = 0
@@ -29,11 +30,17 @@ internal object FireTvReview {
         until = SystemClock.elapsedRealtime() + 600_000
         ownedReview = BuildConfig.MEMBER_REVIEW && intent.getBooleanExtra("reviewExistingOnly", false) &&
             season > 0 && episode > 0
+        readOnlyDiscovery = BuildConfig.MEMBER_REVIEW && BuildConfig.FIRE_TV &&
+            intent.getBooleanExtra("reviewNoAdditions", false) && season > 0 && episode > 0
         emit(if (ownedReview) "armed existingOnly=true" else "armed")
+        if (readOnlyDiscovery) emit("detail Account additions blocked for this review")
     }
 
     private fun expected(id: VideoIdentity?) = enabled() && id != null && id.imdb == series &&
         id.season == season && id.episode == episode
+
+    // Keep the no-write boundary for a late reply even after the observer stops logging.
+    fun additionsBlocked() = readOnlyDiscovery
 
     fun existingOnly(id: VideoIdentity): Boolean {
         if (!ownedReview || !enabled()) return false
