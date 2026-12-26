@@ -60,3 +60,7 @@ Trace `OrbitMotionView` and `render()` on a Fire Stick or a low-RAM Android devi
 This source update covers episode identity and discovery diagnostics, verified-source recovery and cancellation, TV focus and transport, native Android progress labels, shared visualizer inputs, desktop packaging checks and platform-specific fullscreen handling. The local workflow is documented in [Local Orbit checks](../DEV_WORKFLOW.md).
 
 Controlled TV playback verified a switch to another eligible source without an additional selection, plus pause, seek and cold restoration. The isolated Android run verified the returning Resume label. Desktop fixture checks cover exact matching and ready-file startup recovery. These scopes do not establish live provider availability, speaker audibility, physical handset latency, sustained graphics performance or native Windows operation. The branch contains source and tests only. Release qualification remains open.
+
+## Paired episode result limit · 2026-12-26
+
+The computer adapter applied its 30-reference limit before episode matching. A synthetic 100-row search reproduced a valid label falling outside that window at rank 45. The updated adapter places matching title and episode labels first while preserving provider order within each group. It keeps original metadata intact and never submits a release. The initial regression failed and the corrected eight-case offline suite passed. The client still verifies the actual child and requires explicit confirmation for an undated episode when the edition cannot be verified.
