@@ -44,6 +44,16 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     private var seeking = false
     private var waitingForInitialSeek = false
     private var resumePosition = 0L
+    private var episodeFileKey: String? = null
+    private var pendingSeekMs = 0L
+    private var recheckSeekPosition = false
+    private var restoredSelection = false
+    private var firstAdvancePending = false
+    private val episodeProgress = AndroidEpisodeProgress()
+    internal val hasTrustedTime get() = episodeProgress.hasVerifiedProgress
+    internal val playbackWanted get() = wantsPlayback
+    internal var episodeFailure = OpenFailure.PLAYER
+        private set
     private var watching: WatchingSync? = null
     private var watchIdentity: WatchIdentity? = null
     private var watchSession: WatchPlayback? = null
@@ -111,15 +121,27 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
                               val language: String?, val externalFile: String?, val audioDescription: String? = null)
 
     private val timeout = Runnable {
-        if (!playbackPrepared || playbackBuffering) fail(
-            if (playbackPrepared) "The video stopped receiving data." else "The video took too long to open.")
+        if (!playbackPrepared || (playbackBuffering || firstAdvancePending) &&
+            (episodeFileKey == null || wantsPlayback && visible && !seeking && !paused)) {
+            episodeFailure = OpenFailure.TIMEOUT
+            fail(if (playbackPrepared) "The video stopped receiving data." else "The video took too long to open.")
+        }
     }
     private val networkWatch = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = post { refreshCachePlan() }
         override fun onLost(network: Network) = post { refreshCachePlan() }
     }
     private val seekTimeout = Runnable {
-        if (seeking && nativeReady && playbackPrepared) finishSeek()
+        if (seeking && nativeReady && playbackPrepared) {
+            if (episodeFileKey == null) finishSeek()
+            else if (waitingForInitialSeek) {
+                episodeFailure = OpenFailure.TIMEOUT
+                fail("The saved position could not be reached.")
+            } else if (playbackBuffering || MPVLib.getPropertyBoolean("seeking") == true) {
+                // The decoder is still working. Let native restart/position settle it.
+                recheckSeekPosition = true
+            } else finishSeek(atDeadline = true)
+        }
     }
     private val saveTick = object : Runnable {
         override fun run() {
@@ -142,6 +164,7 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
             (source.authority == requireContext().packageName + ".media" && source.pathSegments.firstOrNull() == "stream")
         if (onlineInput) cachePlan = VideoBuffering(settings).plan(requireContext())
         resumeKey = mediaKey(movie.resumeSource ?: source.toString())
+        episodeFileKey = movie.sourceKey?.takeIf { movie.episodeFiles.isNotEmpty() }?.let(::mediaKey)
         if (source.authority == requireContext().packageName + ".media") {
             playbackTrace = OrbitMediaProvider.playbackTrace(source)
             playbackTrace?.stage("Connecting to mpv")
@@ -151,7 +174,7 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         watchIdentity = WatchIdentity.of(movie.identity)
         if (watchIdentity != null) {
             watching = WatchingSync.get(requireContext())
-            watchSession = watching?.start(watchIdentity)
+            watchSession = watching?.let(::startWatch)
         }
         resumePosition = watching?.record(watchIdentity)?.resume ?: positions.getLong(resumeKey, 0L)
         lastSaved = resumePosition
@@ -269,8 +292,10 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
             applyCaptionAppearance()
             surface?.holder?.takeIf { it.surface.isValid }?.let(::surfaceCreated)
         } catch (_: LinkageError) {
+            episodeFailure = OpenFailure.GLOBAL
             fail("The mpv player could not start on this Android device.")
         } catch (_: RuntimeException) {
+            episodeFailure = OpenFailure.GLOBAL
             fail("The video player could not start. Try opening the video again.")
         }
     }
@@ -373,7 +398,23 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     override fun eventProperty(property: String, value: Double) = post {
         when (property) {
             "time-pos" -> {
-                playbackPosition = toMillis(value)
+                if (episodeFileKey == null) playbackPosition = toMillis(value)
+                else if (playbackPrepared && value.isFinite() && value >= 0.0) {
+                    if (recheckSeekPosition && seeking && value > 0.0 && playbackError == null) {
+                        // A property callback may be queued from before the seek. Read the
+                        // current native position once and keep the original deadline.
+                        recheckSeekPosition = false
+                        if (MPVLib.getPropertyBoolean("seeking") == false) finishSeek()
+                        return@post
+                    }
+                    episodeProgress.observe(toMillis(value), playbackDuration, SystemClock.elapsedRealtime(),
+                        playbackRunning && !playbackBuffering && !seeking && !waitingForInitialSeek, speed)
+                    if (firstAdvancePending && episodeProgress.checkpoint > playbackPosition) {
+                        firstAdvancePending = false
+                        main.removeCallbacks(timeout)
+                    }
+                    playbackPosition = episodeProgress.checkpoint
+                }
                 val trace = playbackTrace
                 if (trace != null && !reportedVideo && playbackPosition > 0 &&
                     MPVLib.getPropertyBoolean("vo-configured") == true) {
@@ -392,18 +433,23 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
 
     override fun eventProperty(property: String, value: Boolean) = post {
         when (property) {
-            "pause" -> paused = value
+            "pause" -> {
+                if (episodeFileKey != null && paused && !value) episodeProgress.discontinuity(SystemClock.elapsedRealtime())
+                paused = value
+            }
             "seekable" -> markerSeekable = value
             "paused-for-cache" -> {
                 if (playbackBuffering != value) playbackTrace?.stage(if (value) "Buffering" else "Buffering ended")
+                if (episodeFileKey != null && playbackBuffering != value)
+                    episodeProgress.discontinuity(SystemClock.elapsedRealtime())
                 playbackBuffering = value
                 host()?.publishVideoTransport()
                 if (playbackPrepared) {
                     main.removeCallbacks(timeout)
-                    if (value) main.postDelayed(timeout, 40_000)
+                    if (value || firstAdvancePending && !paused) main.postDelayed(timeout, 40_000)
                 }
             }
-            "eof-reached" -> if (value) completed()
+            "eof-reached" -> if (value && (episodeFileKey == null || !seeking && playbackPrepared)) completed()
         }
     }
 
@@ -432,6 +478,17 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
                 val transition = handoff
                 val position = if (transition == null) resumePosition else
                     transition.position.takeIf { compatibleTimeline(transition.duration, playbackDuration) } ?: 0L
+                if (episodeFileKey != null) {
+                    if (transition != null && !compatibleEpisodeHandoff(transition, playbackDuration) ||
+                        position > 0 && (!markerSeekable || position >= playbackDuration)) {
+                        episodeFailure = OpenFailure.TIMELINE
+                        fail("This file cannot resume on the same timeline.")
+                        return@post
+                    }
+                    firstAdvancePending = playbackDuration > 0
+                    episodeProgress.reset(position, SystemClock.elapsedRealtime())
+                    playbackPosition = position
+                }
                 if (position in 1 until playbackDuration) {
                     waitingForInitialSeek = true
                     seekPlayback(position)
@@ -442,7 +499,10 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
             MpvEvent.MPV_EVENT_AUDIO_RECONFIG -> if (playbackPrepared) refreshAudioPreferences()
             MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
                 if (playbackPrepared) playbackStarted = true
-                if (seeking && MPVLib.getPropertyBoolean("seeking") != true) finishSeek()
+                if (seeking && MPVLib.getPropertyBoolean("seeking") != true) {
+                    finishSeek()
+                    recheckSeekPosition = seeking && episodeFileKey != null && !waitingForInitialSeek
+                }
                 if (initialCache && playbackPrepared && !paused) {
                     initialCache = false
                     cachePlan?.let { MPVLib.setPropertyDouble("options/cache-pause-wait", it.recoverySeconds.toDouble()) }
@@ -456,9 +516,24 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         }
     }
 
-    private fun finishSeek() {
+    private fun finishSeek(atDeadline: Boolean = false) {
+        if (playbackError != null) return
+        val actual = if (atDeadline && MPVLib.getPropertyBoolean("seeking") != false) null
+            else MPVLib.getPropertyDouble("time-pos")
+        if (episodeFileKey != null) {
+            val measured = actual?.takeIf { it.isFinite() && it >= 0.0 }?.let(::toMillis)
+            when (episodeProgress.settleSeek(pendingSeekMs, measured, playbackDuration, SystemClock.elapsedRealtime(),
+                requireExact = waitingForInitialSeek, atDeadline = atDeadline)) {
+                AndroidEpisodeProgress.Settlement.PENDING -> return
+                AndroidEpisodeProgress.Settlement.TIMED_OUT -> {
+                    episodeFailure = OpenFailure.TIMEOUT
+                    fail("The video did not confirm the seek position.")
+                    return
+                }
+                AndroidEpisodeProgress.Settlement.CONFIRMED -> playbackPosition = episodeProgress.checkpoint
+            }
+        } else playbackPosition = toMillis(actual ?: playbackPosition / 1000.0)
         main.removeCallbacks(seekTimeout)
-        playbackPosition = toMillis(MPVLib.getPropertyDouble("time-pos") ?: playbackPosition / 1000.0)
         seeking = false
         if (waitingForInitialSeek) {
             waitingForInitialSeek = false
@@ -473,6 +548,10 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         if (!value && host()?.requestVideoAudioFocus() == false) return
         MPVLib.setPropertyBoolean("pause", value)
         paused = value
+        if (episodeFileKey != null && playbackPrepared && (playbackBuffering || firstAdvancePending)) {
+            main.removeCallbacks(timeout)
+            if (!paused && !seeking) main.postDelayed(timeout, 40_000)
+        }
         updateReadAhead()
         host()?.publishVideoTransport()
     }
@@ -543,8 +622,13 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         OrbitMediaProvider.seek(streamUri)
         ended = false
         seeking = true
+        recheckSeekPosition = false
         main.removeCallbacks(seekTimeout)
-        main.postDelayed(seekTimeout, 3000)
+        if (episodeFileKey != null) {
+            pendingSeekMs = position.coerceIn(0, playbackDuration)
+            episodeProgress.discontinuity(SystemClock.elapsedRealtime())
+        }
+        main.postDelayed(seekTimeout, if (episodeFileKey != null && waitingForInitialSeek) 40_000L else 3000L)
         MPVLib.command(arrayOf("seek", (position.coerceIn(0, playbackDuration) / 1000.0).toString(), "absolute+exact"))
     }
 
@@ -598,6 +682,19 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
                 externalFile, if (kind == "audio") audioTrackLabels[id] else null)
         }
         host()?.updateTrackAvailability(tracks.isNotEmpty())
+        val transfer = handoff
+        if (episodeFileKey != null && !restoredSelection && tracks.isNotEmpty() && transfer != null) {
+            restoredSelection = true
+            transfer.audioLanguage?.let { language ->
+                tracks.firstOrNull { it.kind == "audio" && it.language == language }?.let { chooseTrack("audio", it.id) }
+            }
+            val external = transfer.externalCaption
+            if (transfer.captionsOff) chooseTrack("sub", null)
+            else if (external != null) attachSubtitle(external, "Subtitles", transfer.captionLanguage.orEmpty())
+            else transfer.captionLanguage?.let { language ->
+                tracks.firstOrNull { it.kind == "sub" && it.language == language }?.let { chooseTrack("sub", it.id) }
+            }
+        }
     }
 
     internal fun chooseTrack(kind: String, id: Int?) {
@@ -639,13 +736,16 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
 
     internal fun saveBeforeExit(significant: Boolean = false) {
         if (!playbackPrepared || seeking || ended || playbackError != null || !isAdded || resumeKey.isBlank()) return
+        if (episodeFileKey != null && !hasTrustedTime) return
         if (positions.getLong("session:$resumeKey", 0L) != revision ||
             playbackPosition !in 0 until playbackDuration) return
-        if (playbackPosition != lastSaved) {
+        if (playbackPosition != lastSaved ||
+            episodeFileKey?.let { positions.getString("source:$resumeKey", null) != it } == true) {
             lastSaved = playbackPosition
             positions.edit().putLong(resumeKey, playbackPosition)
                 .putLong("updated:$resumeKey", System.currentTimeMillis())
-                .putLong("duration:$resumeKey", playbackDuration).remove("watched:$resumeKey").apply()
+                .putLong("duration:$resumeKey", playbackDuration).remove("watched:$resumeKey")
+                .also { edit -> episodeFileKey?.let { edit.putString("source:$resumeKey", it) } }.apply()
         }
         val now = android.os.SystemClock.elapsedRealtime()
         if (significant || now - watchSavedAt >= 20_000) {
@@ -654,14 +754,23 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
         }
     }
 
+    private fun startWatch(sync: WatchingSync): WatchPlayback? {
+        val started = sync.start(watchIdentity)
+        return if (episodeFileKey == null) started else host()?.episodeWatchPlayback(started)
+    }
+
     private fun submitWatching(position: Long, duration: Long, status: String) {
         val sync = watching ?: return
-        val session = watchSession ?: sync.start(watchIdentity)?.also { watchSession = it }
+        val session = watchSession ?: startWatch(sync)?.also { watchSession = it }
         sync.checkpoint(session, position, duration, status)
     }
 
     private fun completed() {
-        if (ended || !isAdded) return
+        if (ended || !isAdded || playbackError != null) return
+        if (episodeFileKey != null && !episodeProgress.canComplete(playbackDuration, SystemClock.elapsedRealtime())) {
+            if (!seeking) fail("The episode ended before the expected duration.")
+            return
+        }
         ended = true
         wantsPlayback = false
         if (positions.getLong("session:$resumeKey", 0L) == revision) {
@@ -676,7 +785,9 @@ class PlaybackVideoFragment : Fragment(), SurfaceHolder.Callback, MPVLib.EventOb
     private fun fail(message: String) {
         if (playbackError != null) return
         playbackTrace?.stage("Playback failed · $message")
-        saveBeforeExit()
+        saveBeforeExit(significant = episodeFileKey != null)
+        if (episodeFileKey != null && episodeFailure == OpenFailure.PLAYER)
+            playbackTrace?.rangeFailure?.let { episodeFailure = it }
         playbackError = message
         playbackBuffering = false
         setPaused(true)

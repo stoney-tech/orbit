@@ -38,7 +38,8 @@ internal class OrbitMusicSignal {
 /** A read-only tap on the PCM Media3 sends to the audio sink. */
 @OptIn(UnstableApi::class)
 internal class OrbitAudioAnalysis(
-    private var visualizerWorker: java.util.concurrent.ExecutorService? = null
+    private var visualizerWorker: java.util.concurrent.ExecutorService? = null,
+    private val stereoClockNanos: () -> Long = System::nanoTime
 ) : BaseAudioProcessor() {
     @Volatile private var analyzing = false
     private val samples by lazy { FloatArray(1 shl 16) }
@@ -55,6 +56,11 @@ internal class OrbitAudioAnalysis(
     private var xboxPublishedGeneration = -1
     private var fullRateFrames = 0L
     private var fullRateFirstUs = C.TIME_UNSET
+    private var fullRateTimedFrom = 0L
+    private var stereoCapture: PlaybackStereo? = null
+    private var stereoEpoch = 0L
+    private var stereoLastHead = C.TIME_UNSET
+    private var stereoHeadNanos = 0L
     private var xboxLastEnd = -1L
     private var closed = false
     @Volatile var playbackPositionUs = C.TIME_UNSET
@@ -92,6 +98,7 @@ internal class OrbitAudioAnalysis(
         }
         analyzing = value
         xboxEnabled = captureXbox
+        if (!captureXbox) stereoCapture = null
     }
 
     override fun onConfigure(input: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
@@ -140,8 +147,12 @@ internal class OrbitAudioAnalysis(
         val format = inputAudioFormat
         if (firstSampleUs == C.TIME_UNSET) firstSampleUs = inputPresentationUs
         val fullRate = xboxEnabled
-        if (fullRate && fullRateFirstUs == C.TIME_UNSET) fullRateFirstUs = inputPresentationUs
+        if (fullRate && fullRateFirstUs == C.TIME_UNSET) {
+            fullRateFirstUs = inputPresentationUs
+            fullRateTimedFrom = fullRateFrames
+        }
         val power = if (fullRate) playbackPower else null
+        val stereo = if (fullRate) stereoCapture else null
         val scale = 1f / (32768f * format.channelCount)
         val order = input.order()
         input.order(ByteOrder.LITTLE_ENDIAN)
@@ -162,6 +173,7 @@ internal class OrbitAudioAnalysis(
             if (power != null) {
                 val index = fullRateFrames.toInt() and fullRateSamples.lastIndex
                 power.record(index, sumSquares, format.channelCount)
+                stereo?.record(index, left, right)
                 // Match Web Audio's speaker downmix for 5.1 as well as ordinary mono/stereo PCM.
                 val sample = if (format.channelCount == 6) (
                     (left + right) * .70710677f + input.getShort(offset + 4) +
@@ -239,9 +251,19 @@ internal class OrbitAudioAnalysis(
 
     @Synchronized
     fun copyXboxInto(target: WebsiteXboxSignal, parked: Boolean = false) {
+        if (xboxEnabled && !closed && target.wantsStereo) {
+            if (stereoCapture == null) {
+                // Allocate only on an explicit scope request. Queued audio before this point is
+                // deliberately unavailable in the stereo ring, so never extrapolate from mono.
+                stereoCapture = PlaybackStereo(fullRateSamples.size, fullRateFrames)
+                stereoEpoch++
+                stereoLastHead = C.TIME_UNSET
+            }
+        } else stereoCapture = null
         val end = if (xboxEnabled) fullRateEnd() else -1L
         if (end < 0L) {
             target.silence()
+            publishStereo(target)
             return
         }
         // The FFT worker publishes asynchronously. The gate must see this poll's energy immediately.
@@ -249,6 +271,7 @@ internal class OrbitAudioAnalysis(
         if (parked && rms < VisualizerIdle.wakeRms) {
             target.silence()
             target.pcmRms = rms
+            publishStereo(target)
             return
         }
         val submit = !workerBusy && end != xboxLastEnd
@@ -260,27 +283,66 @@ internal class OrbitAudioAnalysis(
             xboxPublished.audioTimeUs = playbackPositionUs
             xboxPublishedGeneration = fullRateGeneration
         }
-        if (xboxPublishedGeneration == fullRateGeneration) target.copyFrom(xboxPublished) else target.silence()
+        if (xboxPublishedGeneration == fullRateGeneration) target.copyFrom(xboxPublished, includeStereo = false)
+        else target.silence()
         target.pcmRms = rms
+        publishStereo(target)
         if (!submit) return
         // One job owns both the input window and its metadata until workerBusy is released.
         // Executor submission publishes these writes. A flush invalidates the generation only.
         xboxJob.source = fullRateGeneration
         xboxJob.rate = nativeRate
         xboxJob.timestamp = playbackPositionUs
+        xboxJob.mediaPosition = if (playbackPositionUs != C.TIME_UNSET) playbackPositionUs else end * 1_000_000L / nativeRate
+        xboxJob.rms = rms
+        xboxJob.captureNanos = System.nanoTime()
+        xboxJob.wantsReactive = target.wantsReactive
         workerBusy = true
         xboxLastEnd = end
         worker().execute(xboxJob)
+    }
+
+    private fun publishStereo(target: WebsiteXboxSignal) {
+        if (!target.wantsStereo) {
+            target.clearStereo()
+            return
+        }
+        val stereo = stereoCapture
+        val head = playbackPositionUs
+        if (stereo == null || head == C.TIME_UNSET || fullRateFirstUs == C.TIME_UNSET ||
+            head < fullRateFirstUs || nativeRate <= 0) {
+            target.stereo.silence(stereoEpoch)
+            return
+        }
+        val now = stereoClockNanos()
+        if (head != stereoLastHead) {
+            stereoLastHead = head
+            stereoHeadNanos = now
+        }
+        if (now - stereoHeadNanos > 350_000_000L) {
+            target.stereo.silence(stereoEpoch)
+            return
+        }
+        // Do not use the legacy fallback to the queued tail. Phosphor requires an actual audio
+        // clock and a complete window ending there. The first known PTS can follow unknown data.
+        val end = fullRateTimedFrom + (head - fullRateFirstUs) * nativeRate / 1_000_000L
+        val positionUs = fullRateFirstUs + (end - fullRateTimedFrom) * 1_000_000L / nativeRate
+        stereo.copyInto(target.stereo, end, fullRateFrames, fullRateTimedFrom, inputAudioFormat.channelCount,
+            nativeRate, positionUs, stereoHeadNanos, stereoEpoch)
     }
 
     private val xboxJob = object : Runnable {
         var source = 0
         var rate = 0
         var timestamp = 0L
+        var mediaPosition = 0L
+        var rms = 0f
+        var captureNanos = 0L
+        var wantsReactive = false
 
         override fun run() {
             try {
-                xboxDsp.measure(xboxInput, rate, source, xboxOutput)
+                xboxDsp.measure(xboxInput, rate, source, xboxOutput, mediaPosition, rms, captureNanos, wantsReactive)
                 xboxOutput.audioTimeUs = timestamp
                 synchronized(this@OrbitAudioAnalysis) {
                     if (!closed && xboxEnabled && fullRateGeneration == source) {
@@ -299,6 +361,7 @@ internal class OrbitAudioAnalysis(
         closed = true
         analyzing = false
         clear()
+        stereoCapture = null
         visualizerWorker?.shutdownNow()
     }
 
@@ -329,8 +392,13 @@ internal class OrbitAudioAnalysis(
     private fun clearFullRate() {
         fullRateFrames = 0L
         fullRateFirstUs = C.TIME_UNSET
+        fullRateTimedFrom = 0L
         xboxLastEnd = -1L
         fullRateGeneration++
         xboxPublishedGeneration = -1
+        stereoEpoch++
+        stereoLastHead = C.TIME_UNSET
+        stereoHeadNanos = 0L
+        stereoCapture?.reset(0L)
     }
 }

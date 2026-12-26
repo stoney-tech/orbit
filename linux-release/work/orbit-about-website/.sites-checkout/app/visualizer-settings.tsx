@@ -3,7 +3,7 @@
 import {useEffect,useState} from 'react';
 import Visualizer from './visualizer';
 import {
- readVisualMode,readVisualizerOptions,scopeStyleLabels,scopeStyles,validVisualMode,visualizerChangeEvent,visualizerDefaults,visualizerRanges,
+ readVisualMode,readVisualizerOptions,scopeStyleLabels,scopeStyles,validVisualMode,dimensionPalettes,paletteLabels,prismWorlds,prismWorldLabels,phosphorTraces,phosphorTraceLabels,validPalette,validPrismWorld,validPhosphorTrace,isDimensionMode,visualizerChangeEvent,visualizerDefaults,visualizerRanges,
  visualModes,visualModeLabels,writeVisualMode,writeVisualizerOptions,type VisualMode,type VisualizerOptions,
 } from './visualizer-preferences';
 
@@ -13,6 +13,10 @@ const names:Record<Dial,string>={
 };
 const controls:Record<VisualMode,readonly Dial[]>={
  xbox:['speed','sensitivity','brightness'],
+ 'neon-rift':['speed','sensitivity','brightness'],
+ obsidian:['speed','sensitivity','brightness'],
+ prism:['speed','sensitivity','brightness'],
+ phosphor:['sensitivity','brightness','glow','thickness'],
  oscilloscope:['sensitivity','smoothing','thickness','brightness','glow'],
  lines:['speed','sensitivity','smoothing','thickness','brightness','glow'],
 };
@@ -68,17 +72,34 @@ export default function VisualizerSettings({analyser,playing,color,reducedMotion
       {scopeStyles.map(value=><option key={value} value={value}>{scopeStyleLabels[value]}{value==='strands'?' (preview)':''}</option>)}
      </select>
     </label>}
+    {isDimensionMode(mode)&&<label>Palette
+     <select aria-label="Visualizer palette" value={options.palette} onChange={event=>update({...options,palette:validPalette(event.target.value)})}>
+      {dimensionPalettes.map(palette=><option value={palette} key={palette}>{paletteLabels[palette]}</option>)}
+     </select>
+    </label>}
+    {mode==='prism'&&<label>Prism environment
+     <select aria-label="Prism environment" value={options.world} onChange={event=>update({...options,world:validPrismWorld(event.target.value)})}>
+      {prismWorlds.map(world=><option value={world} key={world}>{prismWorldLabels[world]}</option>)}
+     </select>
+    </label>}
+    {mode==='phosphor'&&<label>Trace
+     <select aria-label="Phosphor trace" value={options.trace} onChange={event=>update({...options,trace:validPhosphorTrace(event.target.value)})}>
+      {phosphorTraces.map(trace=><option value={trace} key={trace}>{phosphorTraceLabels[trace]}</option>)}
+     </select>
+     <small>Uses the player's actual samples. A mono or silent channel remains a line; the phase-delay view is derived.</small>
+    </label>}
     {controls[mode].map(key=>{
-     const [min,max,step]=visualizerRanges[key];
+     const [min,max,step]=visualizerRanges[key];const label=key==='speed'&&mode==='prism'?'Travel speed':names[key];
      return <label className="orbit-visualizer-dial" key={key}>
-      <span>{names[key]} <output>{showValue(key,options[key])}</output></span>
-      <input type="range" aria-label={names[key]} min={min} max={max} step={step} value={options[key]}
+      <span>{label} <output>{showValue(key,options[key])}</output></span>
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={options[key]}
        onChange={event=>update({...options,[key]:Number(event.target.value)})}/>
      </label>;
     })}
-    {mode==='xbox'&&<label>Render quality
+    {(mode==='xbox'||isDimensionMode(mode))&&<label>Render quality
      <select aria-label="Visualizer render quality" value={options.quality}
-      onChange={event=>update({...options,quality:event.target.value==='high'?'high':'balanced'})}>
+      onChange={event=>update({...options,quality:event.target.value as VisualizerOptions['quality']})}>
+      {isDimensionMode(mode)&&<><option value="auto">Auto</option><option value="low">Low</option></>}
       <option value="balanced">Balanced</option><option value="high">High</option>
      </select>
     </label>}
@@ -87,7 +108,7 @@ export default function VisualizerSettings({analyser,playing,color,reducedMotion
    </div>
    <figure className="orbit-visualizer-preview" aria-label="Live visualizer preview">
     <Visualizer mode={mode} analyser={analyser} playing={playing} color={color} reducedMotion={reducedMotion} preview/>
-    <figcaption>{visualModeLabels[mode]}{mode==='oscilloscope'&&options.scopeStyle==='strands'?' · '+scopeStyleLabels.strands:''}</figcaption>
+    <figcaption>{visualModeLabels[mode]}{mode==='prism'?' · '+prismWorldLabels[options.world]:''}{mode==='phosphor'?' · '+phosphorTraceLabels[options.trace]:''}{mode==='oscilloscope'&&options.scopeStyle==='strands'?' · '+scopeStyleLabels.strands:''}</figcaption>
    </figure>
   </div>
  </section>;

@@ -53,10 +53,10 @@ internal data class PlayerEpisode(
 internal data class PlayerSource(val entry: MediaEntry, val label: String, val detail: String = "",
                                  val cachedReference: Boolean = false)
 
-internal class PlayerMedia(private val context: Context, private val movie: Movie) {
+internal class PlayerMedia(private val context: Context, var movie: Movie) {
     private val library = OrbitLibrary(context)
     private val downloads = OrbitDownloads(context)
-    val currentSource = movie.sourceKey ?: movie.resumeSource ?: movie.videoUrl.orEmpty()
+    val currentSource get() = movie.sourceKey ?: movie.resumeSource ?: movie.videoUrl.orEmpty()
     val identity = movie.identity ?: library.entries().firstOrNull { it.uri == currentSource }?.playbackIdentity()
     private val catalogue get() = identity?.takeIf { it.season != null }?.let { show ->
         show.tmdb?.let { CatalogueItem(it, true, show.title, "", show.year, null) }

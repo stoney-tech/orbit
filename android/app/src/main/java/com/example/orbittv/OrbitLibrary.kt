@@ -203,6 +203,15 @@ internal class OrbitLibrary(private val context: Context) {
 
     fun progress(entry: MediaEntry) = synced(entry)?.resume ?: video.getLong(entry.id, 0)
 
+    fun resumeHandoff(entry: MediaEntry): VideoHandoff? {
+        val position = progress(entry)
+        if (position <= 0 || watched(entry)) return null
+        val duration = synced(entry)?.duration ?: video.getLong("duration:" + entry.id, 0L)
+        return VideoHandoff(position, duration, false, 1.0)
+    }
+
+    fun lastPlayingFile(entry: MediaEntry) = video.getString("source:" + entry.id, null)
+
     fun progressFraction(entry: MediaEntry): Float? {
         val duration = synced(entry)?.duration ?: video.getLong("duration:" + entry.id, 0)
         return if (duration > 0 && progress(entry) > 0) (progress(entry).toFloat() / duration).coerceIn(0f, 1f) else null

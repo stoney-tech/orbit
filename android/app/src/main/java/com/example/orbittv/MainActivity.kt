@@ -237,6 +237,7 @@ class MainActivity : Activity() {
     private lateinit var foreground: FrameLayout
     private lateinit var motion: OrbitMotionView
     private val glassPrefs by lazy { GlassPreferences(settings) }
+    private val reactiveAppearance by lazy { ReactiveAppearancePanel(settings, glassPrefs, ::applyReactiveLook) }
     private var glassPreview: OrbitGlassScene? = null
     private var floatingSearchBar: LinearLayout? = null
     private var updateCatalogueDockForIme: ((Boolean) -> Unit)? = null
@@ -444,6 +445,11 @@ class MainActivity : Activity() {
             restoreAnimation(savedInstanceState)
             onVisualActivity = ::setVisualizerAnalysis
             sampleXbox = { target, parked -> audio?.sampleXbox(target, parked) ?: target.silence() }
+            dimensionSeed = {
+                val entry = audio?.current
+                DimensionMotion.artistSeed(entry?.artist.orEmpty(), entry?.album.orEmpty())
+            }
+            musicPlaying = { audio?.playing == true }
             onColor = { color ->
                 liveAccent = color
                 root.accent = color
@@ -476,6 +482,9 @@ class MainActivity : Activity() {
         root.requestApplyInsets()
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
             if (root.dismissMenu()) return@registerOnBackInvokedCallback
+            if (page == "settings" && settingsSection == SettingsSection.APPEARANCE && reactiveAppearance.cancel()) {
+                return@registerOnBackInvokedCallback
+            }
             if (visualizerFullscreen) {
                 leaveVisualizer()
                 return@registerOnBackInvokedCallback
@@ -542,6 +551,15 @@ class MainActivity : Activity() {
         super.onResume()
         applyInterfaceWindow()
         motion.videoActive = false
+        // Playback covers this view. Refresh only its action so focus and scroll stay put.
+        if (page == "details" && ::body.isInitialized) {
+            selectedVideo?.let { entry ->
+                body.findViewWithTag<TextView>("play-title")?.let { button ->
+                    val label = detailPlayLabel(entry, library.progress(entry))
+                    if (button.contentDescription != label) button.setIconLabel(label, OrbitStyle.play, true)
+                }
+            }
+        }
         motion.running = true
         musicSync.preferences.registerOnSharedPreferenceChangeListener(musicSyncChanges)
         watching.setForeground(true, watchingChanged)
@@ -1319,7 +1337,7 @@ class MainActivity : Activity() {
         val footer = row().apply { gravity = Gravity.CENTER_VERTICAL }
         val center = row().apply { gravity = Gravity.CENTER }
         val controls = row().apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        val cycle = iconAction("Cycle visualizer", OrbitStyle.waves) {}.apply {
+        val cycle = iconAction("Choose visualizer", OrbitStyle.waves) {}.apply {
             stateDescription = visualPrefs.mode.label
         }
         val cyclePosition = FrameLayout.LayoutParams(dp(45), dp(46), Gravity.TOP or Gravity.END).apply {
@@ -1346,30 +1364,42 @@ class MainActivity : Activity() {
             bar.addView(footer, LinearLayout.LayoutParams(-1, -2))
         }
         root.foreground.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        root.playbackSurface(bar)
+        if (overlay != VisualOverlay.IMMERSIVE) root.playbackSurface(bar)
         root.opticalBackdrop = visualPrefs.mode == MusicVisual.LINES
         fun visibility(view: View, visible: Boolean, keepSpace: Boolean = false) {
             val hidden = if (keepSpace) View.INVISIBLE else View.GONE
-            view.animate().cancel()
+            val anim = view.animate()
+            anim.cancel()
+            // The optical surface is drawn by the parent, outside this View's
+            // display list. Bind and unbind it with the actual controls.
+            if (view === bar) {
+                if (visible) root.playbackSurface(bar)
+                anim.setUpdateListener { root.invalidate() }
+            }
             if (visible) {
+                if (view.visibility == View.VISIBLE && view.alpha == 1f) return
                 if (view.visibility != View.VISIBLE) view.alpha = 0f
                 view.visibility = View.VISIBLE
-                view.animate().alpha(1f).setDuration(if (reducedMotion) 0 else 160).start()
+                anim.alpha(1f).setDuration(if (reducedMotion) 0 else 160).start()
             } else if (view.visibility == View.VISIBLE) {
-                view.animate().alpha(0f).setDuration(if (reducedMotion) 0 else 160)
-                    .withEndAction { view.visibility = hidden }.start()
+                anim.alpha(0f).setDuration(if (reducedMotion) 0 else 160)
+                    .withEndAction {
+                        view.visibility = hidden
+                        if (view === bar) root.releasePlaybackSurface(bar)
+                    }.start()
             } else view.visibility = hidden
         }
         lateinit var exit: View
         val hide = Runnable {
-            if (bar.hasFocus() || cycle.hasFocus()) return@Runnable
+            if (root.menuRequestClose != null) return@Runnable
+            if (bar.hasFocus() || cycle.hasFocus()) pageView.requestFocus()
             when (overlay) {
                 VisualOverlay.ALWAYS -> Unit
-                VisualOverlay.AUTO_HIDE, VisualOverlay.TRACK -> {
+                VisualOverlay.TRACK -> {
                     if (showTransport) visibility(center, false, true)
                     visibility(controls, false, true)
                 }
-                VisualOverlay.IMMERSIVE -> visibility(bar, false, true)
+                VisualOverlay.AUTO_HIDE, VisualOverlay.IMMERSIVE -> visibility(bar, false, true)
             }
             if (overlay != VisualOverlay.ALWAYS) visibility(cycle, false, true)
         }
@@ -1383,7 +1413,11 @@ class MainActivity : Activity() {
         }
         bar.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) = Unit
-            override fun onViewDetachedFromWindow(view: View) { bar.removeCallbacks(hide) }
+            override fun onViewDetachedFromWindow(view: View) {
+                bar.removeCallbacks(hide)
+                bar.animate().setUpdateListener(null).cancel()
+                root.releasePlaybackSurface(bar)
+            }
         })
         exit = iconAction("Exit fullscreen", OrbitStyle.close) { leaveVisualizer() }
         var slider: SeekBar? = null
@@ -1411,14 +1445,48 @@ class MainActivity : Activity() {
                 controls.addView(slider, LinearLayout.LayoutParams(dp(103), dp(44)))
             } else controls.addView(iconAction("Music volume", OrbitStyle.volume) { reveal(); volumeDialog() })
         }
-        stage.stateDescription = visualPrefs.mode.label
-        cycle.setOnClickListener {
-            val next = MusicVisual.entries[(visualPrefs.mode.ordinal + 1) % MusicVisual.entries.size]
-            selectVisualizer(next)
-            root.opticalBackdrop = next == MusicVisual.LINES
-            stage.stateDescription = next.label
-            cycle.stateDescription = next.label
+        stage.stateDescription = selectedVisualizerLabel()
+        fun refreshChoice() {
+            stage.stateDescription = selectedVisualizerLabel()
+            cycle.stateDescription = selectedVisualizerLabel()
             reveal()
+        }
+        cycle.setOnClickListener {
+            reveal()
+            val glass = SettingsGlass(this, liveAccent)
+            glass.popup(cycle, "Visualizers") { panel, menu ->
+                for (mode in MusicVisual.entries) {
+                    panel.addView(glass.command(mode.label, OrbitStyle.waves, selected = mode == visualPrefs.mode) {
+                        menu.dismiss()
+                        selectVisualizer(mode)
+                        root.opticalBackdrop = mode == MusicVisual.LINES
+                        refreshChoice()
+                    })
+                }
+                if (visualPrefs.mode == MusicVisual.PRISM) {
+                    panel.addView(glass.label("Prism environments", 13, color = OrbitStyle.muted))
+                    PrismWorld.entries.forEach { world ->
+                        panel.addView(glass.command(world.label, selected = world == visualPrefs.world()) {
+                            menu.dismiss()
+                            visualPrefs.setWorld(world)
+                            configureVisualizer()
+                            motion.invalidate()
+                            refreshChoice()
+                        })
+                    }
+                } else if (visualPrefs.mode == MusicVisual.PHOSPHOR) {
+                    panel.addView(glass.label("Audio trace", 13, color = OrbitStyle.muted))
+                    PhosphorMode.entries.forEach { trace ->
+                        panel.addView(glass.command(trace.label, selected = trace == visualPrefs.phosphorMode()) {
+                            menu.dismiss()
+                            visualPrefs.setPhosphorMode(trace)
+                            configureVisualizer()
+                            motion.invalidate()
+                            refreshChoice()
+                        })
+                    }
+                }
+            }
         }
         controls.addView(exit)
         if (!showTransport) center.visibility = View.GONE
@@ -1428,7 +1496,10 @@ class MainActivity : Activity() {
             if (event.action == android.view.KeyEvent.ACTION_DOWN &&
                 (key == android.view.KeyEvent.KEYCODE_DPAD_CENTER || key == android.view.KeyEvent.KEYCODE_ENTER) &&
                 (controls.visibility != View.VISIBLE || bar.visibility != View.VISIBLE)) {
-                reveal(); exit.requestFocus(); true
+                reveal()
+                if (!showTransport || center.findViewWithTag<View>("visualizer-transport-play-pause")?.requestFocus() != true)
+                    exit.requestFocus()
+                true
             } else false
         }
         if (overlay != VisualOverlay.ALWAYS) pageView.requestFocus()
@@ -1476,12 +1547,13 @@ class MainActivity : Activity() {
                 center.addView(iconAction(if (playing) "Pause" else "Play", if (playing) OrbitStyle.pause else OrbitStyle.play) {
                     audio?.toggle()
                     reveal()
-                })
+                }.apply { tag = "visualizer-transport-play-pause" })
                 center.addView(iconAction("Next track", OrbitStyle.next) { audio?.next(); reveal() })
                 isPlaying = playing
             }
         }
         fullscreenRefresh?.invoke()
+        updateMusicTimeline()
         bar.requestApplyInsets()
     }
 
@@ -1676,6 +1748,7 @@ class MainActivity : Activity() {
     private var headerLayout: View.OnLayoutChangeListener? = null
 
     private fun renderPage() {
+        reactiveAppearance.detach()
         rememberScroll()
         pageScroll = null
         pendingScrollRestore = null
@@ -1739,6 +1812,7 @@ class MainActivity : Activity() {
         root.opticalBackdrop = !drive
         root.allowMenus = !drive
         root.reducedMotion = reducedMotion
+        applyReactiveLook()
         motion.lowDecoration = drive && drivePrefs.choice("quality", "Adaptive") != "High" && !visualizerFullscreen
         motion.decorativeFrameDelay = if (drive && drivePrefs.choice("quality", "Adaptive") == "Reduced") 60 else 32
         if (drive) motion.targetIntensity *= drivePrefs.number("intensity", 45) / 100f
@@ -2933,15 +3007,22 @@ class MainActivity : Activity() {
     private fun iconLabelAction(label: String, icon: String, primary: Boolean = false, rounded: Boolean = false,
                                 click: () -> Unit) =
         action(label, primary, if (rounded) 24 else 11, click).apply {
-            val graphic = OrbitIcon(icon, dp(16), if (primary) OrbitStyle.accentActionText else OrbitStyle.text)
-            graphic.setBounds(0, 0, dp(16), dp(16))
-            text = android.text.SpannableString("\uFFFC  $label").apply {
-                setSpan(android.text.style.ImageSpan(graphic, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
-                    0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            contentDescription = label
+            setIconLabel(label, icon, primary)
             setPadding(dp(12), dp(6), dp(12), dp(6))
         }
+
+    private fun TextView.setIconLabel(label: String, icon: String, primary: Boolean) {
+        val graphic = OrbitIcon(icon, dp(16), if (primary) OrbitStyle.accentActionText else OrbitStyle.text)
+        graphic.setBounds(0, 0, dp(16), dp(16))
+        text = android.text.SpannableString("\uFFFC  $label").apply {
+            setSpan(android.text.style.ImageSpan(graphic, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
+                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        contentDescription = label
+    }
+
+    private fun detailPlayLabel(entry: MediaEntry, progress: Long) =
+        if (progress > 0 && !library.watched(entry)) "Resume" else "Play"
 
     private fun videoFileMeta(entry: MediaEntry): String {
         val name = entry.originalName.ifBlank { entry.uri.substringAfterLast('/') }
@@ -3622,7 +3703,7 @@ class MainActivity : Activity() {
         left.addView(text(entry.title, 30, true).apply { isAccessibilityHeading = true })
         left.addView(text(item?.let(::catalogueMeta) ?: if (series != null) "Series" else videoFileMeta(entry), 15)
             .apply { setTextColor(muted) })
-        val play = iconLabelAction(if (progress > 0 && !library.watched(entry)) "Resume" else "Play", OrbitStyle.play, true) {
+        val play = iconLabelAction(detailPlayLabel(entry, progress), OrbitStyle.play, true) {
             when {
                 series != null && entry.uri.startsWith("orbit-sync://") -> lookupTitleSources(series.identity, lookupResults)
                 entry.uri.startsWith("orbit-sync://") -> resolveViewingEntry(entry, lookupResults)
@@ -3860,6 +3941,7 @@ class MainActivity : Activity() {
                             motion.invalidate()
                         }
                     }
+                    dimensionVisualizerSettings(glass, this, current)
                     val quality = visualPrefs.quality(current)
                     glass.option(this, "Rendering quality", quality.label) { anchor ->
                         glass.popup(anchor, "Rendering quality") { choices, menu ->
@@ -4101,7 +4183,17 @@ class MainActivity : Activity() {
             body.addView(query)
             val status = text("", 14)
             val results = column()
-            body.addView(action("Search sources") { searchPluginSources(query.text.toString().trim(), status, results) })
+            query.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    // Invalidate even if the user types the original text again before a reply.
+                    cancelProviderRequest()
+                    status.text = ""
+                    results.removeAllViews()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+            body.addView(action("Search sources") { searchPluginSources(query, status, results) })
             if (pluginCatalogue.enabled(localLibraryPluginId)) body.addView(action("Local library") {
                 pluginSelection = PluginSelection(null, null, "Local library")
                 show("plugin-library")
@@ -4154,7 +4246,8 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun searchPluginSources(query: String, status: TextView, results: LinearLayout) {
+    private fun searchPluginSources(field: EditText, status: TextView, results: LinearLayout) {
+        val query = field.text.toString().trim()
         cancelProviderRequest()
         results.removeAllViews()
         if (query.length !in 2..160) { status.text = "Enter between 2 and 160 characters."; return }
@@ -4170,7 +4263,7 @@ class MainActivity : Activity() {
             val servers = if (pluginCatalogue.enabled(jellyfinPluginId)) runCatching(jellyfin::connections) else Result.success(emptyList())
             val connections = servers.getOrDefault(emptyList())
             runOnUiThread {
-                if (generation != requestVersion || isDestroyed) return@runOnUiThread
+                if (isDestroyed || !currentPluginSearch(generation, requestVersion, query, field.text)) return@runOnUiThread
                 if (connections.isEmpty()) {
                     status.text = servers.exceptionOrNull()?.let(::failureMessage)
                         ?: if (results.childCount == 0) "No matching media." else ""
@@ -4182,7 +4275,7 @@ class MainActivity : Activity() {
                 for (connection in connections) providerExecutor.submit {
                     val response = runCatching { jellyfin.browse(connection.id, null, query, 0, scope) }
                     runOnUiThread update@{
-                        if (generation != requestVersion || isDestroyed) return@update
+                        if (isDestroyed || !currentPluginSearch(generation, requestVersion, query, field.text)) return@update
                         response.onSuccess { renderPluginRows(results, connection, it.items) }
                             .onFailure { failure = failureMessage(it) }
                         if (--remaining == 0) status.text = failure ?: if (results.childCount == 0) "No matching media." else ""
@@ -4295,12 +4388,15 @@ class MainActivity : Activity() {
                 }
             }
         }
+        reactiveAppearance.addTo(parent, glass)
     }
 
     private fun glassMaterialSettings(glass: SettingsGlass, parent: LinearLayout) {
         val preview = OrbitGlassPreview.create(this).apply {
             material = glassPrefs.material()
             accent = liveAccent
+            reducedMotion = this@MainActivity.reducedMotion
+            elasticEnabled = reactiveAppearance.active.effects
         }
         glassPreview = preview
         fun updatePreview() {
@@ -4547,11 +4643,13 @@ class MainActivity : Activity() {
         button?.isEnabled = false
         status.visibility = View.VISIBLE
         status.text = if (TorBoxRef.parse(entry.uri) == null) "Opening video…" else "Opening video from TorBox…"
-        requestProviders({ scope, _ -> resolveVideo(applicationContext, entry, scope) }) { result ->
+        requestProviders({ scope, providers ->
+            PlaybackLookup(applicationContext, scope, providers).openSaved(entry)
+        }) { result ->
             button?.isEnabled = true
-            result.onSuccess { uri ->
+            result.onSuccess { opened ->
                 status.visibility = View.GONE
-                playVideo(entry, uri)
+                if (opened.episodeRequest != null) playResolved(opened) else playVideo(entry, opened.uri)
             }.onFailure { status.text = failureMessage(it) }
         }
     }
@@ -5406,6 +5504,13 @@ class MainActivity : Activity() {
     }
 
     private fun playResolved(opened: OpenedVideo) {
+        opened.episodeRequest?.let { request ->
+            if (!allowDriveEntertainment { playResolved(opened) }) return
+            audio?.pause()
+            motion.videoActive = true
+            startActivity(Intent(this, PlaybackActivity::class.java).putExtra(playbackMovieExtra, request))
+            return
+        }
         library.add(listOf(opened.entry))
         importedItems = library.entries()
         playVideo(opened.entry, opened.uri, opened.alternatives)
@@ -5428,7 +5533,7 @@ class MainActivity : Activity() {
                 val label = if (candidate.match == PlayMatch.POSSIBLE) "$source · Check title or year" else source
                 val open = {
                     status.text = "Opening video…"
-                    requestProviders({ scope, provider -> PlaybackLookup(applicationContext, scope, provider).open(options.identity, candidate) }) { result ->
+                    requestProviders({ scope, provider -> PlaybackLookup(applicationContext, scope, provider).selected(options.identity, candidate, candidates) }) { result ->
                         result.onSuccess(::playResolved).onFailure { status.text = failureMessage(it) }
                     }
                 }
@@ -6733,6 +6838,25 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun applyReactiveLook() {
+        val look = reactiveAppearance.active
+        motion.reactiveBackground = look.background
+        motion.reactiveBackgroundEnabled = look.audioReactive
+        motion.reactiveEffectsEnabled = look.effects
+        motion.reactiveIntensity = look.intensity / 100f
+        motion.reactiveSensitivity = look.sensitivity / 100f
+        motion.reactiveQuality = look.quality
+        motion.reactivePalette = look.palette
+        root.elasticEnabled = look.effects
+        root.material = root.material.copy(light = look.glassLight / 100f, jelly = look.jelly / 100f)
+        glassPreview?.let { preview ->
+            preview.elasticEnabled = look.effects
+            preview.reducedMotion = reducedMotion
+            preview.material = preview.material.copy(light = root.material.light, jelly = root.material.jelly)
+        }
+        motion.invalidate()
+    }
+
     private fun configureVisualizer() {
         val selected = visualPrefs.mode
         motion.visualizer = selected
@@ -6746,13 +6870,69 @@ class MainActivity : Activity() {
     }
 
     private fun updateAudioAnalysis() {
-        val preview = page == "settings" && settingsSection == SettingsSection.VISUALIZERS
-        setVisualizerAnalysis(motion.running && motion.visualizerVisible && (page == "visualizer" || preview), motion.visualizer)
+        setVisualizerAnalysis(motion.running && motion.visualizerVisible, motion.visualizer)
     }
 
     private fun setVisualizerAnalysis(enabled: Boolean, visual: MusicVisual) {
         // Every visualizer reads the same full-rate playback PCM window as the web and Linux players.
         audio?.enableAnalysis(enabled, xbox = true)
+    }
+
+    private fun dimensionVisualizerSettings(glass: SettingsGlass, parent: LinearLayout, current: MusicVisual) {
+        if (!current.dimensionFamily) return
+        if (current == MusicVisual.PRISM) {
+            val selected = visualPrefs.world()
+            glass.option(parent, "Prism environment", selected.label) { anchor ->
+                glass.popup(anchor, "Prism environment") { choices, menu ->
+                    PrismWorld.entries.forEach { world ->
+                        choices.addView(glass.command(world.label, selected = world == selected) {
+                            menu.dismiss()
+                            visualPrefs.setWorld(world)
+                            configureVisualizer()
+                            render()
+                        })
+                    }
+                }
+            }
+        } else if (current == MusicVisual.PHOSPHOR) {
+            val selected = visualPrefs.phosphorMode()
+            glass.option(parent, "Audio trace", selected.label) { anchor ->
+                glass.popup(anchor, "Audio trace") { choices, menu ->
+                    PhosphorMode.entries.forEach { trace ->
+                        choices.addView(glass.command(trace.label, selected = trace == selected) {
+                            menu.dismiss()
+                            visualPrefs.setPhosphorMode(trace)
+                            configureVisualizer()
+                            render()
+                        })
+                    }
+                }
+            }
+        }
+        val palette = visualPrefs.palette(current)
+        glass.option(parent, "Scene palette", palette.label) { anchor ->
+            glass.popup(anchor, "Scene palette") { choices, menu ->
+                DimensionPalette.entries.forEach { choice ->
+                    choices.addView(glass.command(choice.label, selected = palette == choice) {
+                        menu.dismiss()
+                        visualPrefs.setPalette(current, choice)
+                        configureVisualizer()
+                        render()
+                    })
+                }
+            }
+        }
+        glass.toggle(parent, "Ambient movement when paused", visualPrefs.ambientWhenPaused(current)) {
+            visualPrefs.setAmbientWhenPaused(current, it)
+            configureVisualizer()
+            motion.invalidate()
+        }
+    }
+
+    private fun selectedVisualizerLabel(): String = when (visualPrefs.mode) {
+        MusicVisual.PRISM -> "Prism · " + visualPrefs.world().label
+        MusicVisual.PHOSPHOR -> "Phosphor · " + visualPrefs.phosphorMode().label
+        else -> visualPrefs.mode.label
     }
 
     private fun visualizerOverlaySettings(glass: SettingsGlass, parent: LinearLayout) {
@@ -7200,3 +7380,6 @@ class MainActivity : Activity() {
 internal fun torBoxSaveMessage(files: List<TorBoxFile>) =
     if (files.isEmpty()) "Added to TorBox. Refresh TorBox files once it is ready."
     else "Available in your TorBox library."
+
+internal fun currentPluginSearch(generation: Long, version: Long, submitted: String, entered: CharSequence) =
+    generation == version && submitted == entered.toString().trim()

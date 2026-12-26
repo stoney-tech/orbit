@@ -58,6 +58,11 @@ class PlaybackActivity : FragmentActivity() {
     private val playerMedia by lazy { PlayerMedia(applicationContext, requireNotNull(media)) }
     private var nextButton: ImageButton? = null
     private var nextEpisode: PlayerEpisode? = null
+    private var upNext = FireTvUpNext()
+    private var upNextCard: FireTvUpNextCard? = null
+    private var catalogueRequest: RequestScope? = null
+    private var checkedCatalogue = false
+    private var localNextPending = false
     private var openingMessage = "Opening video…"
     private var askedToRetry = false
     private var volumeOpen = false
@@ -78,7 +83,7 @@ class PlaybackActivity : FragmentActivity() {
     private var tvLoadingIndicator: FireTvLoadingIndicator? = null
     private var tvSeekPreview: FireTvSeekPreview? = null
     private var tvSeekReadout: FireTvSeekReadout? = null
-    private var tvSeekTarget: Long? = null
+    private val tvTransport = FireTvTransport()
     private var tvRevealPress: RemotePress? = null
 
     private data class RemotePress(val key: Int, val device: Int, val started: Long) {
@@ -178,7 +183,11 @@ class PlaybackActivity : FragmentActivity() {
         }
         panels = PlaybackPanels(this, chrome, playerMedia, { fragment }) { open ->
             tracksOpen = open
-            if (open) clearTvSeekReadout()
+            if (open) {
+                clearTvSeekReadout()
+                upNext.suspendClock()
+                upNextCard?.hide(root)
+            }
             revealControls()
         }
         val identity = playerMedia.identity
@@ -237,7 +246,7 @@ class PlaybackActivity : FragmentActivity() {
         top.addView(tracksButton)
         if (identity?.episode != null && identity.season != null) {
             nextButton = control("Next episode", OrbitStyle.next) {
-                nextEpisode?.let(::openEpisode)
+                nextEpisode?.let { openEpisode(it) }
             }.apply {
                 visibility = View.GONE
                 if (tvPlayerLayout) (layoutParams as LinearLayout.LayoutParams).marginStart = dp(5)
@@ -430,8 +439,17 @@ class PlaybackActivity : FragmentActivity() {
             setOnClickListener {
                 val player = fragment ?: return@setOnClickListener
                 visibleMarker?.let { markers.skip(player, it) }
+                if (tvPlayerLayout) returnMarkerFocus()
                 visibility = View.GONE
-                if (tvPlayerLayout && timeline.isEnabled) timeline.requestFocus()
+            }
+        }
+        if (tvPlayerLayout && nextButton != null) {
+            savedInstanceState?.let {
+                upNext = FireTvUpNext(it.getBoolean("up-next-dismissed"),
+                    it.getBoolean("up-next-ended"), it.getLong("up-next-elapsed"))
+            }
+            upNextCard = FireTvUpNextCard(this, ::advanceUpNext, ::cancelUpNext).also {
+                root.addView(it, FrameLayout.LayoutParams(dp(316), -2, Gravity.BOTTOM or Gravity.END))
             }
         }
         val skipPosition = FrameLayout.LayoutParams(-2, dp(48),
@@ -442,6 +460,13 @@ class PlaybackActivity : FragmentActivity() {
             } else skipPosition.topMargin = chrome.paddingTop + dp(76)
             skipPosition.marginEnd = maxOf(chrome.paddingLeft, chrome.paddingRight) + dp(16)
             skipMarkerButton.layoutParams = skipPosition
+            upNextCard?.let { card ->
+                val layout = card.layoutParams as FrameLayout.LayoutParams
+                layout.bottomMargin = skipPosition.bottomMargin
+                layout.marginEnd = skipPosition.marginEnd
+                layout.width = minOf(dp(316), (resources.displayMetrics.widthPixels - 2 * layout.marginEnd).coerceAtLeast(1))
+                card.layoutParams = layout
+            }
         }
         root.addView(skipMarkerButton, skipPosition)
         if (tvPlayerLayout) bottom.addOnLayoutChangeListener { _, _, topEdge, _, bottomEdge, _, oldTop, _, oldBottom ->
@@ -472,16 +497,24 @@ class PlaybackActivity : FragmentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { exitOrFinish() }
         }
-        if (savedInstanceState == null) {
+        val initial = requireNotNull(media)
+        if (BuildConfig.FIRE_TV && initial.episodeFiles.isNotEmpty()) {
+            if (savedInstanceState == null) beginEpisode(initial)
+            else if (fragment == null) { finish(); return }
+        } else if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction().replace(R.id.video_container, PlaybackVideoFragment()).commit()
         }
         mediaControlsBound = bindService(Intent(this, OrbitAudioService::class.java), mediaConnection, Context.BIND_AUTO_CREATE)
+        localNextPending = upNextCard != null
         if (nextButton != null) episodeWorker.execute {
-            val next = findNext { playerMedia.episodes(it) }
+            val next = runCatching { findNext { playerMedia.episodes(it) } }.getOrNull()
             runOnUiThread {
-                if (next == null || nextEpisode != null || isFinishing || isDestroyed) return@runOnUiThread
-                nextEpisode = next
-                nextButton?.visibility = View.VISIBLE
+                localNextPending = false
+                if (next == null || isFinishing || isDestroyed) return@runOnUiThread
+                if (!tvPlayerLayout && nextEpisode != null) return@runOnUiThread
+                val show = playerMedia.identity ?: return@runOnUiThread
+                nextEpisode = if (tvPlayerLayout) preferredNext(show, nextEpisode, next) else next
+                if (nextEpisode != null) nextButton?.visibility = View.VISIBLE
             }
         }
     }
@@ -498,11 +531,23 @@ class PlaybackActivity : FragmentActivity() {
         else if (chrome.visibility == View.VISIBLE) scheduleControlHide()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (upNextCard != null) {
+            outState.putBoolean("up-next-dismissed", upNext.dismissed)
+            outState.putBoolean("up-next-ended", upNext.verifiedEnd)
+            outState.putLong("up-next-elapsed", upNext.elapsed)
+        }
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onPause() {
+        if (attemptStatus?.isShown == true && !isFinishing) finish()
+        upNext.suspendClock()
         root.removeCallbacks(ticker)
         root.removeCallbacks(hide)
         root.removeCallbacks(hideTransportFeedback)
         tvRevealPress = null
+        tvTransport.cancelSeek()
         tvTransportFeedback?.visibility = View.INVISIBLE
         tvLoadingIndicator?.showStatus(null)
         clearTvSeekReadout()
@@ -516,7 +561,10 @@ class PlaybackActivity : FragmentActivity() {
         if (::markers.isInitialized) markers.close()
         if (::panels.isInitialized) panels.destroy()
         pluginHistory?.close()
-        episodeRequest?.cancel()
+        cancelEpisodeRequest()
+        catalogueRequest?.cancel()
+        episodeSession?.cycle?.cancel()
+        streamRequest?.cancel()
         episodeWorker.shutdownNow()
         mediaControls?.releaseVideo(this)
         if (mediaControlsBound) unbindService(mediaConnection)
@@ -530,6 +578,11 @@ class PlaybackActivity : FragmentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (episodeSession != null && event.keyCode == KeyEvent.KEYCODE_MEDIA_STOP) {
+            if (event.action == KeyEvent.ACTION_DOWN) stopFromMediaSession()
+            return true
+        }
+        if (attemptStatus?.isShown == true) return super.dispatchKeyEvent(event)
         if (!television || !::timeline.isInitialized) return super.dispatchKeyEvent(event)
         val down = event.action == KeyEvent.ACTION_DOWN
         val tap = down && event.repeatCount == 0
@@ -595,6 +648,31 @@ class PlaybackActivity : FragmentActivity() {
                 return true
             }
         }
+        val card = upNextCard?.takeIf { it.isShown }
+        if (card != null && (card.hasFocus() || hidden)) {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (tap) (if (key == KeyEvent.KEYCODE_DPAD_LEFT) card.playNow else card.cancelButton).requestFocus()
+                return true
+            }
+            if (select) {
+                if (tap) {
+                    tvRevealPress = RemotePress(key, event.deviceId, event.downTime)
+                    (if (card.cancelButton.hasFocus()) card.cancelButton else card.playNow).performClick()
+                }
+                return true
+            }
+            if (!hidden && key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (tap) timeline.requestFocus()
+                return true
+            }
+        }
+        if (hiddenIntroSelect(hidden, select, skipMarkerButton.isShown, visibleMarker?.kind)) {
+            if (tap) {
+                tvRevealPress = RemotePress(key, event.deviceId, event.downTime)
+                skipMarkerButton.performClick()
+            }
+            return true
+        }
         if (hidden && (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)) {
             if (down && !resolvingEpisode && fragment?.playbackError == null) {
                 seekTvStep(backward = key == KeyEvent.KEYCODE_DPAD_LEFT)
@@ -602,7 +680,7 @@ class PlaybackActivity : FragmentActivity() {
             return true
         }
         if (hidden || (!tracksOpen && currentFocus === root && select)) {
-            if (select || key == KeyEvent.KEYCODE_DPAD_UP) {
+            if (select || key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (tap) {
                     // The reveal owns this gesture, including its repeats and release.
                     tvRevealPress = RemotePress(key, event.deviceId, event.downTime)
@@ -610,7 +688,7 @@ class PlaybackActivity : FragmentActivity() {
                 }
                 return true
             }
-            return key == KeyEvent.KEYCODE_DPAD_DOWN
+            return false
         }
         // Keep the standard focused-view click for a fresh Select on a visible control.
         if (select && down && event.repeatCount > 0) return true
@@ -625,7 +703,7 @@ class PlaybackActivity : FragmentActivity() {
         val up = key == KeyEvent.KEYCODE_DPAD_UP
         val target = when {
             focused === timeline -> if (up) {
-                if (skipMarkerButton.isShown) skipMarkerButton else tvTrackMenuButton()
+                card?.playNow ?: if (skipMarkerButton.isShown) skipMarkerButton else tvTrackMenuButton()
             } else transportButton
             focused === transportButton && up -> if (timeline.isEnabled) timeline else tvTrackMenuButton()
             focused === skipMarkerButton && up -> tvTrackMenuButton()
@@ -714,15 +792,17 @@ class PlaybackActivity : FragmentActivity() {
         val length = player.playbackDuration
         val position = player.playbackPosition
         visibleMarker = markers.update(player, tracksOpen || resolvingEpisode || seeking)
-        val showMarker = visibleMarker != null && (!television || chrome.visibility == View.VISIBLE)
+        if (tvPlayerLayout) updateUpNext(player)
+        val showMarker = visibleMarker != null && upNextCard?.isShown != true &&
+            (!television || chrome.visibility == View.VISIBLE || (tvPlayerLayout && visibleMarker?.kind == "intro"))
         if (!showMarker && tvPlayerLayout && skipMarkerButton.hasFocus()) {
-            if (!timeline.isEnabled || !timeline.requestFocus()) transportButton?.requestFocus()
+            returnMarkerFocus()
         }
         skipMarkerButton.visibility = if (showMarker) View.VISIBLE else View.GONE
         visibleMarker?.let { updateLabel(skipMarkerButton, if (it.kind == "intro") "Skip intro" else "Skip credits") }
         mediaControls?.videoChanged(this)
         pluginHistory?.update(position, !isPlaying, player.playbackPrepared)
-        if (!player.markerSeekInProgress) tvSeekTarget = null
+        if (!player.markerSeekInProgress) tvTransport.cancelSeek()
         if (!seeking && chrome.visibility == View.VISIBLE) {
             val size = length.coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
             if (timeline.max != size) timeline.max = size
@@ -731,7 +811,7 @@ class PlaybackActivity : FragmentActivity() {
                 if (timeline.keyProgressIncrement != step) timeline.keyProgressIncrement = step
             }
             timeline.isEnabled = length > 0
-            val shownPosition = tvSeekTarget ?: position
+            val shownPosition = tvTransport.pendingMs ?: position
             if (timeline.progress.toLong() != shownPosition && length > 0) {
                 timeline.progress = shownPosition.coerceIn(0, size.toLong()).toInt()
             }
@@ -759,16 +839,36 @@ class PlaybackActivity : FragmentActivity() {
     internal fun publishVideoTransport() { mediaControls?.videoChanged(this) }
     internal fun requestsVideoAudio() = fragment?.videoAudioRequested == true
     internal fun resumeFromMediaSession(userInitiated: Boolean) {
-        if (television && userInitiated) setTvPlayback(true) else fragment?.resumePlayback()
+        if (television && userInitiated) setTvPlayback(true, fromSession = true) else fragment?.resumePlayback()
     }
     internal fun pauseFromMediaSession(userInitiated: Boolean) {
-        if (television && userInitiated) setTvPlayback(false) else fragment?.pausePlayback()
+        if (television && userInitiated) setTvPlayback(false, fromSession = true) else fragment?.pausePlayback()
     }
+    internal fun resumeFromAudioFocus() { fragment?.resumeFromAudioFocus() }
+
+    internal fun showPausedStart() {
+        if (isFinishing || isDestroyed) return
+        tvLoadingIndicator?.showStatus(null)
+        revealTvControls(focusTransport = true)
+        android.widget.Toast.makeText(this, "Video paused. Press Play to try again.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     internal fun pauseFromAudioFocus() { fragment?.pauseForAudioFocus() }
     internal fun stopFromMediaSession() {
         fragment?.pausePlayback()
         finish()
     }
+    internal fun skipFromMediaSession(offset: Long) {
+        if (!tvPlayerLayout) {
+            seekFromMediaSession((videoTransport().position + offset).coerceAtLeast(0))
+            return
+        }
+        if (isFinishing || isDestroyed || resolvingEpisode ||
+            !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        revealTvSeekControls()
+        seekOnTelevision(offset)
+    }
+
     internal fun seekFromMediaSession(position: Long) {
         if (tvPlayerLayout) {
             revealTvSeekControls()
@@ -863,8 +963,8 @@ class PlaybackActivity : FragmentActivity() {
         if (season == show.season) {
             val next = entries.firstOrNull { it.playable && it.currentNumber > (show.episode ?: 0) }
             if (next != null) {
-                nextEpisode = next
-                nextButton?.visibility = View.VISIBLE
+                nextEpisode = if (tvPlayerLayout) preferredNext(show, nextEpisode, next) else next
+                if (nextEpisode != null) nextButton?.visibility = View.VISIBLE
             }
         }
     }
@@ -878,21 +978,107 @@ class PlaybackActivity : FragmentActivity() {
         }.firstOrNull()
     }
 
+    private fun findNextWithMetadata(scope: RequestScope) = findNext { season ->
+        val metadata = runCatching { playerMedia.seasonMetadata(season, scope) }.getOrDefault(emptyList())
+        scope.check()
+        playerMedia.episodes(season, metadata)
+    }
+
+    // Fill gaps in the local episode list with the existing EOF catalogue lookup.
+    // No media is resolved until the viewer or the countdown requests it.
+    private fun checkNextCatalogue() {
+        if (checkedCatalogue) return
+        checkedCatalogue = true
+        val show = playerMedia.identity ?: return
+        val local = nextEpisode
+        if (local != null && local.identity.season == show.season &&
+            local.currentNumber == (show.episode ?: 0) + 1) return
+        if (!playerMedia.canLoadMetadata()) return
+        val scope = RequestScope()
+        catalogueRequest = scope
+        episodeWorker.execute {
+            val next = runCatching { findNextWithMetadata(scope) }.getOrNull()
+            runOnUiThread {
+                if (scope !== catalogueRequest || isFinishing || isDestroyed) return@runOnUiThread
+                catalogueRequest = null
+                if (next != null) {
+                    nextEpisode = preferredNext(show, nextEpisode, next)
+                    if (nextEpisode != null) nextButton?.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+
+    private fun updateUpNext(player: PlaybackVideoFragment) {
+        val card = upNextCard ?: return
+        if (upNext.dismissed || upNext.advancing) return
+        // After recreation a completed episode may have a paused, zero-position
+        // fragment because completion cleared its resume point. Only a seek/replay leaves EOF.
+        if (upNext.verifiedEnd && (tvTransport.pendingMs != null ||
+            (player.playbackRunning && player.playbackPosition < player.playbackDuration))) {
+            upNext.leftEnd()
+        }
+        if (!player.playbackPrepared || player.playbackError != null || resolvingEpisode ||
+            seeking || player.markerSeekInProgress || tracksOpen || isFinishing) {
+            card.hide(root)
+            upNext.suspendClock()
+            return
+        }
+        val start = creditsStartMs(player.playbackDuration, player.markerSeekable, markers.creditsStart(),
+            styling.getInt("player-up-next-lead", 45))
+        val position = if (upNext.verifiedEnd) player.playbackDuration else player.playbackPosition
+        if (start != null && position >= start - 30_000L) checkNextCatalogue()
+        val next = nextEpisode
+        val pending = localNextPending || catalogueRequest != null
+        if (start == null || next == null || pending || position < start) {
+            card.hide(root)
+            if (start != null && position < start) upNext.resetClock() else upNext.suspendClock()
+            if (upNext.verifiedEnd && styling.getBoolean("player-auto-next", false) &&
+                upNext.claimAtEnd(cardEligible = start != null && next != null, lookupPending = pending)) {
+                openNextAtEnd(advance = upNext)
+            }
+            return
+        }
+        val remaining = upNext.countdown(SystemClock.elapsedRealtime(), styling.getInt("player-up-next-countdown", 10),
+            styling.getBoolean("player-auto-next", false),
+            hasWindowFocus() && (upNext.verifiedEnd || (player.playbackRunning && !player.playbackBuffering)))
+        if (remaining == 0) advanceUpNext()
+        else card.show(next, remaining, chrome.visibility != View.VISIBLE && !chrome.hasFocus())
+    }
+
+    private fun cancelUpNext() {
+        upNext.cancel()
+        upNextCard?.hide(root)
+    }
+
+    private fun advanceUpNext() {
+        val next = nextEpisode ?: return
+        val player = fragment ?: return
+        if (resolvingEpisode || isFinishing || isDestroyed || player.playbackError != null || !upNext.claimAdvance()) return
+        player.saveBeforeExit(significant = true)
+        openEpisode(next, advance = upNext)
+    }
+
     internal fun episodeCompleted() {
+        // The foreground ticker decides eligibility once any temporary blockers clear.
+        if (upNextCard != null) {
+            upNext.reachedEnd()
+            return
+        }
         if (!styling.getBoolean("player-auto-next", false) || playerMedia.identity?.episode == null ||
             resolvingEpisode || isFinishing || isDestroyed) return
-        openResolved("Opening next episode…", automatic = true) { scope ->
-            val next = findNext { season ->
-                val metadata = runCatching { playerMedia.seasonMetadata(season, scope) }.getOrDefault(emptyList())
-                scope.check()
-                playerMedia.episodes(season, metadata)
-            } ?: return@openResolved null
+        openNextAtEnd()
+    }
+
+    private fun openNextAtEnd(advance: FireTvUpNext? = null) {
+        openResolved("Opening next episode…", automatic = true, advance = advance) { scope ->
+            val next = findNextWithMetadata(scope) ?: return@openResolved null
             resolveEpisode(next, scope)
         }
     }
 
-    internal fun openEpisode(episode: PlayerEpisode) {
-        openResolved("Finding source…") { scope ->
+    internal fun openEpisode(episode: PlayerEpisode, advance: FireTvUpNext? = null) {
+        openResolved("Finding source…", advance = advance) { scope ->
             resolveEpisode(episode, scope) ?: throw ProviderFailure("No playable copy of this episode was found in your library.")
         }
     }
@@ -906,6 +1092,7 @@ class PlaybackActivity : FragmentActivity() {
             return null
         }
         scope.check()
+        opened.episodeRequest?.let { return it }
         OrbitLibrary(applicationContext).let { library ->
             library.add(listOf(opened.entry))
             library.played(opened.entry)
@@ -916,29 +1103,63 @@ class PlaybackActivity : FragmentActivity() {
 
     internal fun switchSource(source: PlayerSource) {
         val current = media ?: return
-        openResolved("Opening source…", preservePlaybackSettings = true) { scope ->
+        val session = episodeSession
+        if (session != null && !source.cachedReference) {
+            val target = session.target
+            val id = source.entry.playbackIdentity() ?: return
+            val match = target.playMatch(id) ?: return
+            val file = session.request.episodeFiles.firstOrNull { it.locator == source.entry.uri }
+                ?: EpisodeFile(source.entry.uri, source.entry.originalName, id, match == PlayMatch.VERIFIED)
+            val select = {
+                fragment?.let(session::retain)
+                beginEpisode(current.copy(episodeFiles = listOf(file) + session.request.episodeFiles.filter { it.key != file.key },
+                    sourceKey = file.locator, handoff = session.handoff))
+            }
+            if (file.verified) select()
+            else AlertDialog.Builder(this).setTitle("Confirm playback source")
+                .setMessage("Does this file match ${target.match.display}?\n\n${file.name}")
+                .setPositiveButton("Play this file") { _, _ -> select() }.setNegativeButton("Cancel", null).showOrbitDialog()
+            return
+        }
+        if (session != null) fragment?.let(session::retain)
+        val switch = FireTvFailureRecovery.SourceSwitch(current, playerMedia.currentSource,
+            source.entry.uri, fragment?.playbackError != null)
+        openResolved("Opening source…", sourceSwitch = switch) { scope ->
             val opened = if (source.cachedReference) {
                 val identity = playerMedia.identity ?: throw ProviderFailure("This cached reference needs a verified title.")
                 PlaybackLookup(applicationContext, scope).openCachedMagnet(identity, source.entry.uri)
             } else OpenedVideo(source.entry, playerMedia.resolve(source.entry, scope))
-            val previous = playerMedia.currentSource
-            val alternatives = listOf(PlaybackSourceOption(previous, current.releaseName.orEmpty(),
-                resolutionTag(current.releaseName.orEmpty()))) + current.sourceOptions.filter { it.locator != source.entry.uri }
-            current.copy(videoUrl = opened.uri, sourceKey = opened.entry.uri, releaseName = opened.entry.originalName,
-                sourceOptions = alternatives.distinctBy { it.locator }.take(20), resumeSource = current.resumeSource ?: previous,
-                startupFallbackTried = true)
+            opened.episodeRequest?.let { selected ->
+                val other = current.episodeFiles.filterNot { file -> selected.episodeFiles.any { it.key == file.key } }
+                selected.copy(episodeFiles = selected.episodeFiles + other, resumeSource = current.resumeSource)
+            } ?: switch.resolved(opened)
         }
+    }
+
+    private fun cancelEpisodeRequest() {
+        val request = episodeRequest ?: return
+        episodeRequest = null
+        request.cancel()
+        upNext.releaseAdvance()
     }
 
     private fun openResolved(
         message: String,
         automatic: Boolean = false,
-        preservePlaybackSettings: Boolean = false,
-        failureAction: (() -> Unit)? = null,
+        sourceSwitch: FireTvFailureRecovery.SourceSwitch? = null,
+        fallbackError: String? = null,
+        advance: FireTvUpNext? = null,
         resolve: (RequestScope) -> Movie?,
     ) {
+        upNext.suspendClock()
+        upNextCard?.hide(root)
+        if (catalogueRequest != null) {
+            catalogueRequest?.cancel()
+            catalogueRequest = null
+            checkedCatalogue = false
+        }
         val scope = RequestScope()
-        episodeRequest?.cancel()
+        cancelEpisodeRequest()
         episodeRequest = scope
         resolvingEpisode = true
         openingMessage = message
@@ -953,26 +1174,55 @@ class PlaybackActivity : FragmentActivity() {
                 episodeRequest = null
                 result.onSuccess { movie ->
                     if (movie != null) {
-                        val video = fragment
-                        val handoff = video?.takeIf { preservePlaybackSettings }?.let {
-                            val sameFile = movie.sourceKey == playerMedia.currentSource
-                            VideoHandoff(if (sameFile) it.playbackPosition else 0L, it.playbackDuration,
-                                !it.playbackRunning, it.speed)
+                        val handoff = if (movie.episodeFiles.isNotEmpty() && sourceSwitch != null) episodeSession?.handoff
+                            else fragment?.let {
+                            sourceSwitch?.handoff(movie, it.playbackPosition, it.playbackDuration, it.speed,
+                                it.playbackError != null, it.playbackWanted, it.playbackRunning)
                         }
-                        replaceVideo(movie.copy(handoff = handoff ?: movie.handoff))
-                    }
+                        replaceVideo(movie.copy(handoff = handoff ?: movie.handoff), when {
+                            fallbackError != null -> "automatic fallback after failure: $fallbackError"
+                            sourceSwitch != null -> "source switch"
+                            automatic -> "automatic episode advance"
+                            advance != null -> "Up Next / next episode advance"
+                            else -> "episode or source open"
+                        })
+                    } else advance?.releaseAdvance()
                 }.onFailure {
+                    val recovery = FireTvFailureRecovery.recoveryMessage(fallbackError, sourceSwitch, it)
+                    if (it !is ChooseFile) advance?.releaseAdvance()
                     if (it is ChooseFile) {
                         val choice = it
+                        val cancelRecovery = FireTvFailureRecovery.chooseFileCancelRecovery(
+                            fallbackError, sourceSwitch, fragment?.playbackError)
+                        var pickerHandled = false
+                        // Released exactly once on cancel or dismiss; a selection keeps the claim for the file open.
+                        fun releaseChoice() {
+                            if (pickerHandled) return
+                            pickerHandled = true
+                            advance?.releaseAdvance()
+                        }
+                        fun cancelPicker() {
+                            if (!pickerHandled && BuildConfig.FIRE_TV && cancelRecovery != null) {
+                                showPlaybackFailure(cancelRecovery)
+                            }
+                            releaseChoice()
+                        }
                         AlertDialog.Builder(this).setTitle("Choose a file")
                             .setItems(choice.files.map { file -> file.entry.originalName.ifBlank { file.entry.title } }.toTypedArray()) { _, index ->
-                                openResolved("Opening source…") { request ->
-                                    val file = PlaybackLookup(applicationContext, request).open(choice.target, choice.files[index])
-                                    Movie(title = choice.target.title, videoUrl = file.uri, resumeSource = file.entry.uri,
+                                // Selection dismisses the picker but transfers its claim to the file open.
+                                if (pickerHandled) return@setItems
+                                pickerHandled = true
+                                val retry = sourceSwitch?.takeIf { it.recovering }
+                                openResolved("Opening source…", sourceSwitch = retry, advance = advance) { request ->
+                                    val file = PlaybackLookup(applicationContext, request).selected(choice.target, choice.files[index], choice.files)
+                                    file.episodeRequest ?: retry?.resolved(file) ?: Movie(title = choice.target.title, videoUrl = file.uri, resumeSource = file.entry.uri,
                                         identity = choice.target, releaseName = file.entry.originalName)
                                 }
-                            }.setNegativeButton("Cancel", null).showOrbitDialog()
-                    } else if (failureAction != null) failureAction()
+                            }.setNegativeButton("Cancel") { _, _ -> cancelPicker() }
+                            .setOnCancelListener { cancelPicker() }
+                            .setOnDismissListener { releaseChoice() }
+                            .showOrbitDialog()
+                    } else if (recovery != null) showPlaybackFailure(recovery)
                     else if (!automatic) AlertDialog.Builder(this)
                         .setMessage((it as? ProviderFailure)?.message ?: "Orbit could not open this source.")
                         .setPositiveButton("Close", null).showOrbitDialog()
@@ -997,7 +1247,14 @@ class PlaybackActivity : FragmentActivity() {
 
     private fun scheduleControlHide() {
         root.removeCallbacks(hide)
-        if (canAutoHideControls()) root.postDelayed(hide, 3000)
+        if (canAutoHideControls()) root.postDelayed(hide, FireTvTransport.IDLE_MS)
+    }
+
+    private fun returnMarkerFocus() {
+        if (chrome.visibility != View.VISIBLE) root.requestFocus()
+        else if (!timeline.isEnabled || !timeline.requestFocus()) {
+            if (transportButton?.requestFocus() != true) root.requestFocus()
+        }
     }
 
     private fun hideControls() {
@@ -1005,7 +1262,8 @@ class PlaybackActivity : FragmentActivity() {
         if (television && (chrome.hasFocus() || skipMarkerButton.hasFocus())) root.requestFocus()
         chrome.visibility = View.INVISIBLE
         clearTvSeekReadout()
-        if (television) skipMarkerButton.visibility = View.GONE
+        if (television && !(tvPlayerLayout && visibleMarker?.kind == "intro")) skipMarkerButton.visibility = View.GONE
+        upNextCard?.takeIf { it.isShown && !it.hasFocus() }?.playNow?.requestFocus()
         fragment?.placeSubtitlesAboveControls(false)
     }
 
@@ -1030,11 +1288,17 @@ class PlaybackActivity : FragmentActivity() {
         fragment?.let { setTvPlayback(!it.videoAudioRequested) }
     }
 
-    private fun setTvPlayback(play: Boolean) {
+    private fun setTvPlayback(play: Boolean, fromSession: Boolean = false) {
         val player = fragment ?: return
-        if (player.videoAudioRequested == play) return
-        if (play) player.resumePlayback() else player.pausePlayback()
-        if (player.videoAudioRequested != play) return
+        val changed = FireTvTransport.changePlayback(
+            play, player.videoAudioRequested, BuildConfig.FIRE_TV && player.awaitingFocus,
+            refreshIdle = fromSession && tvPlayerLayout && chrome.visibility == View.VISIBLE,
+            resetIdle = ::scheduleControlHide,
+        ) {
+            if (play) player.resumePlayback() else player.pausePlayback()
+            player.videoAudioRequested
+        }
+        if (!changed) return
         if (tvLoadingIndicator?.isShown != true) {
             tvTransportFeedback?.apply {
                 setImageDrawable(OrbitIcon(if (play) OrbitStyle.play else OrbitStyle.pause,
@@ -1054,11 +1318,9 @@ class PlaybackActivity : FragmentActivity() {
             showTvSeekReadout(FireTvSeekReadout(player.playbackPosition, null, length))
             return
         }
-        val position = tvSeekTarget?.takeIf { player.markerSeekInProgress } ?: player.playbackPosition
-        val target = skipPosition(position, length, offset)
-        if (target != position) {
-            player.seekPlayback(target)
-            tvSeekTarget = target.takeIf { player.markerSeekInProgress }
+        val target = tvTransport.skip(player.playbackPosition, length, offset, player.markerSeekInProgress) {
+            player.seekPlayback(it)
+            player.markerSeekInProgress
         }
         showTvSeekReadout(FireTvSeekReadout(player.playbackPosition, target, length))
     }
@@ -1068,9 +1330,9 @@ class PlaybackActivity : FragmentActivity() {
         if (!player.playbackPrepared || player.playbackError != null) return
         val length = player.playbackDuration
         val target = position.takeIf { length > 0 }?.coerceIn(0, length)
-        if (target != null) {
-            player.seekPlayback(target)
-            tvSeekTarget = target.takeIf { player.markerSeekInProgress }
+        if (target != null) tvTransport.seekTo(target) {
+            player.seekPlayback(it)
+            player.markerSeekInProgress
         }
         showTvSeekReadout(FireTvSeekReadout(player.playbackPosition, target, length))
     }
@@ -1095,7 +1357,7 @@ class PlaybackActivity : FragmentActivity() {
         val preview = tvSeekPreview ?: return
         val chromeHidden = chrome.visibility != View.VISIBLE
         preview.showReadout(tvSeekReadout.takeIf { chromeHidden }, orbitControlAccent)
-        if (!chromeHidden) fragment?.let { updateVideoTimes(tvSeekTarget ?: it.playbackPosition, it.playbackDuration) }
+        if (!chromeHidden) fragment?.let { updateVideoTimes(tvTransport.pendingMs ?: it.playbackPosition, it.playbackDuration) }
     }
 
     private fun updateVideoTimes(position: Long, length: Long) {
@@ -1149,9 +1411,151 @@ class PlaybackActivity : FragmentActivity() {
         revealControls()
     }
 
+    // The Activity, transport owner and loading surface survive every attempt. Only
+    // its released mpv fragment and per-file subtitle/marker state are replaced.
+    private var episodeSession: FireTvEpisodeSession? = null
+    private var episodeWatch: WatchPlayback? = null
+
+    // A replacement fragment must share the sequence and last checkpoint of the
+    // original episode. A sign-out or account change must never reuse the old owner.
+    internal fun episodeWatchPlayback(started: WatchPlayback?): WatchPlayback? {
+        if (episodeSession == null) return started
+        return continuingEpisodeWatch(episodeWatch, started).also { episodeWatch = it }
+    }
+    private var streamRequest: RequestScope? = null
+    private var attemptStatus: LinearLayout? = null
+
+    private fun beginEpisode(movie: Movie) {
+        cancelEpisodeRequest()
+        episodeSession?.cycle?.cancel()
+        val session = FireTvEpisodeSession(applicationContext, movie)
+        episodeSession = session
+        openNextFile(session)
+    }
+
+    private fun releaseEpisodeStream() {
+        tvTransport.cancelSeek()
+        clearTvSeekReadout()
+        val player = fragment
+        if (player != null) {
+            player.releasePlayback("episode source closed")
+            supportFragmentManager.beginTransaction().remove(player).commitNow()
+        }
+        streamRequest?.cancel()
+        streamRequest = null
+    }
+
+    private fun openNextFile(session: FireTvEpisodeSession) {
+        if (isDestroyed || isFinishing || episodeSession !== session) return
+        if (supportFragmentManager.isStateSaved) { finish(); return }
+        releaseEpisodeStream()
+        val attempt = session.next()
+        if (attempt == null) {
+            resolvingEpisode = false
+            attemptStatus?.visibility = View.GONE
+            tvLoadingIndicator?.showStatus(null)
+            showEpisodeFailure(session)
+            return
+        }
+        val scope = RequestScope()
+        episodeRequest = scope
+        resolvingEpisode = true
+        askedToRetry = false
+        openingMessage = if (attempt.first) "Opening video…" else "Trying next source…"
+        panels.close(false)
+        upNext.suspendClock()
+        upNextCard?.hide(root)
+        chrome.visibility = View.INVISIBLE
+        val strip = attemptStatus ?: row().also { box ->
+            box.addView(label("", 16))
+            box.addView(Button(this).apply {
+                text = "Cancel"
+                setOnClickListener { finish() }
+            }, LinearLayout.LayoutParams(-2, dp(48)).apply { marginStart = dp(16) })
+            root.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { topMargin = dp(70) })
+            attemptStatus = box
+        }
+        (strip.getChildAt(0) as TextView).text = openingMessage
+        strip.visibility = View.VISIBLE
+        strip.getChildAt(1).requestFocus()
+        val trace = PlaybackDiagnostics.begin(session.target)
+        scope.playbackTrace = trace
+        trace.stage("Episode source ${attempt.ordinal} · ${session.cycle.reasons}")
+        episodeWorker.execute {
+            val result = runCatching { scope.limitSearch(40_000) { session.resolve(scope, attempt).also { scope.check() } } }
+            runOnUiThread {
+                if (episodeRequest !== scope || session !== episodeSession || !session.cycle.owns(attempt) ||
+                    isFinishing || isDestroyed || supportFragmentManager.isStateSaved) {
+                    scope.cancel()
+                    return@runOnUiThread
+                }
+                episodeRequest = null
+                result.onSuccess { uri ->
+                    streamRequest = scope
+                    val opened = session.opened(attempt, uri)
+                    intent.putExtra(playbackMovieExtra, opened)
+                    playerMedia.movie = opened
+                    markers.close()
+                    subtitles.destroy()
+                    extrasContext = PlaybackExtrasContext(opened)
+                    markers = PlaybackMarkers(this, extrasContext)
+                    subtitles = PlaybackSubtitles(this, extrasContext, { fragment }) { panels.subtitleResultsChanged() }
+                    resolvingEpisode = false
+                    strip.visibility = View.GONE
+                    root.requestFocus()
+                    supportFragmentManager.beginTransaction().replace(R.id.video_container, PlaybackVideoFragment()).commitNow()
+                }.onFailure { failure ->
+                    scope.cancel()
+                    if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) {
+                        finish()
+                        return@onFailure
+                    }
+                    val reason = openFailure(failure)
+                    trace.stage("Source rejected · ${reason.label}")
+                    if (session.cycle.fail(attempt, reason)) openNextFile(session)
+                }
+            }
+        }
+    }
+
+    private fun showEpisodeFailure(session: FireTvEpisodeSession) {
+        val reason = session.cycle.reasons.ifBlank { "No eligible files remain." }
+        AlertDialog.Builder(this).setTitle("No source could play this episode").setMessage(reason)
+            .setPositiveButton("Retry") { _, _ ->
+                beginEpisode(session.request.copy(handoff = session.handoff, resumeSource = media?.resumeSource))
+            }
+            .setNeutralButton("Choose source") { _, _ ->
+                val files = session.request.episodeFiles
+                AlertDialog.Builder(this).setTitle("Choose source")
+                    .setItems(files.map { it.name.ifBlank { "Saved file" } }.toTypedArray()) { _, index ->
+                        val file = files[index]
+                        val choose = {
+                            beginEpisode(session.request.copy(episodeFiles = listOf(file),
+                                sourceKey = file.locator, resumeSource = media?.resumeSource, handoff = session.handoff))
+                        }
+                        if (file.verified) choose()
+                        else AlertDialog.Builder(this).setTitle("Confirm playback source")
+                            .setMessage("Does this file match ${session.target.match.display}?\n\n${file.name}")
+                            .setPositiveButton("Play this file") { _, _ -> choose() }
+                            .setNegativeButton("Back") { _, _ -> finish() }.setOnCancelListener { finish() }.showOrbitDialog()
+                    }.setNegativeButton("Back") { _, _ -> finish() }.setOnCancelListener { finish() }.showOrbitDialog()
+            }
+            .setNegativeButton("Back") { _, _ -> finish() }
+            .setOnCancelListener { finish() }.showOrbitDialog()
+    }
+
+    override fun finish() {
+        episodeSession?.cycle?.cancel()
+        cancelEpisodeRequest()
+        super.finish()
+    }
+
     private fun exitOrFinish() {
+        if (episodeSession != null && resolvingEpisode) { finish(); return }
         if (panels.open) {
             panels.close()
+        } else if (upNextCard?.isShown == true) {
+            cancelUpNext()
         } else if (volumeOpen) {
             collapseVolumeControl()
             if (television) scheduleControlHide()
@@ -1169,24 +1573,30 @@ class PlaybackActivity : FragmentActivity() {
         val player = fragment ?: return
         val error = player.playbackError ?: return
         askedToRetry = true
+        episodeSession?.let { session ->
+            val attempt = session.attempt ?: return
+            if (!session.cycle.fail(attempt, player.episodeFailure)) return
+            session.retain(player)
+            resolvingEpisode = true
+            openingMessage = "Trying next source…"
+            // A failure can arrive inside a fragment transaction. Tear down only after it exits.
+            root.post { if (episodeSession === session && fragment === player && !isFinishing) openNextFile(session) }
+            return
+        }
         tvLoadingIndicator?.showStatus(null)
         clearTvSeekReadout()
         panels.close()
         revealControls()
         val current = media
         val target = playerMedia.identity
-        if (player.allowsSourceFallback && !player.playbackStarted && current != null && target != null && !current.startupFallbackTried) {
-            // A ready alternative was already verified by source selection. Never add a new reference here.
-            val alternative = playerMedia.savedSourceOptions(target).firstOrNull {
-                !it.cachedReference && it.entry.uri != playerMedia.currentSource
+        if (current != null && target != null) {
+            val fallback = FireTvFailureRecovery.fallback(current, playerMedia.currentSource,
+                player.allowsSourceFallback, player.playbackStarted, player.timedOutBeforeUnpause, player.speed) {
+                playerMedia.savedSourceOptions(target)
             }
-            if (alternative != null) {
-                val handoff = VideoHandoff(0L, 0L, current.handoff?.paused == true, player.speed)
-                openResolved("Opening another verified source…", failureAction = { showPlaybackFailure(error) }) { scope ->
-                    val resolved = playerMedia.resolve(alternative.entry, scope)
-                    current.copy(videoUrl = resolved, sourceKey = alternative.entry.uri,
-                        resumeSource = alternative.entry.uri, releaseName = alternative.entry.originalName,
-                        handoff = handoff, startupFallbackTried = true)
+            if (fallback != null) {
+                openResolved("Opening another verified source…", fallbackError = error) { scope ->
+                    fallback.movie.copy(videoUrl = playerMedia.resolve(fallback.entry, scope))
                 }
                 return
             }
@@ -1204,18 +1614,17 @@ class PlaybackActivity : FragmentActivity() {
 
     private fun retryVideo() {
         val current = media ?: return
-        val movie = current.copy(handoff = fragment?.takeIf {
-            it.playbackPrepared && (BuildConfig.FIRE_TV || !it.markerSeekInProgress)
-        }?.let {
-            VideoHandoff(it.playbackPosition, it.playbackDuration, paused = false, it.speed)
+        val movie = current.copy(handoff = fragment?.let {
+            FireTvFailureRecovery.retryHandoff(current, it.playbackPrepared, it.markerSeekInProgress,
+                it.playbackPosition, it.playbackDuration, it.speed)
         } ?: current.handoff)
         val ref = TorBoxRef.parse(playerMedia.currentSource)
         if (ref == null) {
-            replaceVideo(movie)
+            replaceVideo(movie, "Try again")
             return
         }
         val scope = RequestScope()
-        episodeRequest?.cancel()
+        cancelEpisodeRequest()
         episodeRequest = scope
         resolvingEpisode = true
         revealControls()
@@ -1226,7 +1635,7 @@ class PlaybackActivity : FragmentActivity() {
                 resolvingEpisode = false
                 episodeRequest = null
                 result.onSuccess { uri ->
-                    replaceVideo(movie.copy(videoUrl = uri))
+                    replaceVideo(movie.copy(videoUrl = uri), "Try again (TorBox source reopened)")
                 }.onFailure { failure ->
                     AlertDialog.Builder(this).setMessage((failure as? ProviderFailure)?.message
                         ?: "Orbit could not reopen this source.")
@@ -1236,8 +1645,9 @@ class PlaybackActivity : FragmentActivity() {
         }
     }
 
-    private fun replaceVideo(movie: Movie) {
-        fragment?.releasePlayback()
+    private fun replaceVideo(movie: Movie, reason: String) {
+        if (BuildConfig.FIRE_TV) OrbitMpvDiag.log("replaceVideo reason=$reason")
+        fragment?.releasePlayback("replaceVideo: $reason")
         startActivity(Intent(this, PlaybackActivity::class.java).putExtra(playbackMovieExtra, movie))
         finish()
     }

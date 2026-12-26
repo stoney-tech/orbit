@@ -1,6 +1,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {Library} = require('../../baseline/library-db.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const baseline = path.resolve(__dirname, '../../baseline');
+const exportedBaseline = path.resolve(__dirname, '../../linux-release/work/orbit-ui-native/baseline');
+const {Library} = require(path.join(fs.existsSync(baseline) ? baseline : exportedBaseline, 'library-db.cjs'));
 const {describeMedia, listMedia} = require('../library-pagination.cjs');
 
 test('library paging matches the checkpoint and eliminates per-item queries', () => {

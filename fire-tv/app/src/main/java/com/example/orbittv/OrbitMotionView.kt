@@ -35,16 +35,38 @@ internal class OrbitMotionView(context: Context) : View(context) {
     var reducedMotion = false
     var cycling = false
     var backgroundEnabled = true
+        set(value) { if (field != value) { field = value; scheduleDimensionBackdrop() } }
     var targetIntensity = 1f
     var lowDecoration = false
     var decorativeFrameDelay = 32L
     var backgroundSpeed = 1f
+    var reactiveBackground = ReactiveBackground.EXISTING
+        set(value) {
+            if (field == value) return
+            field = value
+            backdropFailed = null
+            scheduleDimensionBackdrop()
+        }
+    var reactiveBackgroundEnabled = false
+    var reactiveEffectsEnabled = true
+        set(value) { if (field != value) { field = value; scheduleDimensionBackdrop() } }
+    var reactivePalette = DimensionPalette.ORIGINAL
+    var dimensionSeed: () -> Float = { .31f }
+    var musicPlaying: () -> Boolean = { false }
+    var reactiveSensitivity = 1f
+    var reactiveIntensity = 1f
+        set(value) { if (field != value) { field = value; scheduleDimensionBackdrop() } }
+    var reactiveQuality = VisualQuality.AUTO
     /** Set while fullscreen video covers the app, so the ambient backdrop stops redrawing underneath it. */
     var videoActive = false
         set(value) {
             if (field == value) return
             field = value
-            if (!value) invalidate()
+            if (value) {
+                removeDimensionBackdrop()
+                stopVisualAnalysis()
+            } else scheduleDimensionBackdrop()
+            invalidate()
         }
     var tvBackgroundStyle: TvAmbientStyle? = null
     var tvBackgroundBase = OrbitStyle.background
@@ -79,7 +101,10 @@ internal class OrbitMotionView(context: Context) : View(context) {
         set(value) {
             if (field == value) return
             field = value
-            if (value) tvAmbient?.releaseVividArtwork()
+            if (value) {
+                tvAmbient?.releaseVividArtwork()
+                removeDimensionBackdrop()
+            } else scheduleDimensionBackdrop()
         }
     var running = false
         set(value) {
@@ -91,10 +116,13 @@ internal class OrbitMotionView(context: Context) : View(context) {
             }
             if (value) {
                 xboxSurface?.onResume()
+                dimensionStage?.onResume()
+                scheduleDimensionBackdrop()
             } else {
                 xboxSurface?.onPause()
-                if (visualActive) onVisualActivity?.invoke(false, effectiveVisualizer)
-                visualActive = false
+                dimensionStage?.onPause()
+                removeDimensionBackdrop()
+                stopVisualAnalysis()
             }
             lastFrame = 0L
             invalidate()
@@ -103,6 +131,28 @@ internal class OrbitMotionView(context: Context) : View(context) {
     var onVisualActivity: ((Boolean, MusicVisual) -> Unit)? = null
     private var visualActive = false
     private var activeMode: MusicVisual? = null
+    private var terrainFallbackSlot: FrameLayout? = null
+    private val terrainHistoryDelegate = lazy(LazyThreadSafetyMode.NONE) { ReactiveTerrainHistory() }
+    private val terrainHistory by terrainHistoryDelegate
+    private val reactiveBackdrop by lazy(LazyThreadSafetyMode.NONE) { ReactiveBackdropVisual() }
+    private val fallbackBackdrop by lazy(LazyThreadSafetyMode.NONE) { ReactiveBackdropVisual() }
+    private val backdropQuality by lazy(LazyThreadSafetyMode.NONE) { ReactiveTerrainQuality(if (compactGraphics) 1 else 2) }
+    private val fallbackQuality by lazy(LazyThreadSafetyMode.NONE) { ReactiveTerrainQuality(if (compactGraphics) 1 else 2) }
+    private var reactiveLight = 0f
+    private var backgroundNeedsAudio = false
+    private var lastReactivePoll = -idlePollMs
+
+    private fun stopVisualAnalysis() {
+        if (visualActive) onVisualActivity?.invoke(false, activeMode ?: visualizer)
+        visualActive = false
+        activeMode = null
+        backgroundNeedsAudio = false
+        lastReactivePoll = -idlePollMs
+        reactiveLight = 0f
+        if (terrainHistoryDelegate.isInitialized()) terrainHistory.reset()
+        cancelAmbientFrame()
+        removeCallbacks(pollAudio)
+    }
     val visualizerVisible get() = visualActive
 
     fun saveAnimation(state: android.os.Bundle) {
@@ -141,6 +191,54 @@ internal class OrbitMotionView(context: Context) : View(context) {
     private val xboxMotion = WebsiteXboxMotion()
     private val xboxSignal by lazy(LazyThreadSafetyMode.NONE) { WebsiteXboxSignal() }
     private var xboxSurface: WebsiteXboxSurface? = null
+    private var dimensionStage: OrbitDimensionSurface? = null
+    private var dimensionBackdrop: OrbitDimensionSurface? = null
+    private var backdropFailed: ReactiveBackground? = null
+    private var phosphorHint: TextView? = null
+    private var dimensionQuietSince = 0L
+    private val dimensionMotion by lazy(LazyThreadSafetyMode.NONE) { DimensionMotion() }
+    private val dimensionBackgroundMotion by lazy(LazyThreadSafetyMode.NONE) { DimensionMotion() }
+    private val reconcileBackdrop = Runnable { updateDimensionBackdrop() }
+
+    private fun scheduleDimensionBackdrop() {
+        removeCallbacks(reconcileBackdrop)
+        if (isAttachedToWindow) post(reconcileBackdrop)
+    }
+
+    private fun removeDimensionBackdrop() {
+        val surface = dimensionBackdrop ?: return
+        dimensionBackdrop = null
+        (surface.parent as? FrameLayout)?.removeView(surface)
+    }
+
+    private fun updateDimensionBackdrop() {
+        val selected = reactiveBackground.dimension
+        val host = parent as? FrameLayout
+        val foregroundGpu = visualizerSlot != null && !effectiveVisualizer.usesCanvas
+        val visible = selected != null && host != null && backgroundEnabled && reactiveEffectsEnabled &&
+            reactiveIntensity > 0f && !visualizerFullscreen && !videoActive && !foregroundGpu &&
+            running && screenOn && visibleToUser && windowVisibility == VISIBLE && isShown &&
+            backdropFailed != reactiveBackground
+        if (!visible) {
+            if (dimensionBackdrop != null) { removeDimensionBackdrop(); invalidate() }
+            return
+        }
+        if (dimensionBackdrop?.scene == selected && dimensionBackdrop?.parent === host) return
+        removeDimensionBackdrop()
+        val surface = OrbitDimensionSurface(context, requireNotNull(selected), compactGraphics, true) { failed ->
+            if (dimensionBackdrop === failed) {
+                backdropFailed = reactiveBackground
+                removeDimensionBackdrop()
+                android.widget.Toast.makeText(context, "This background needs graphics support. Using the theme backdrop.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+                invalidate()
+            }
+        }
+        dimensionBackdrop = surface
+        requireNotNull(host).addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
+        tvAmbient?.releaseVividArtwork()
+        invalidate()
+    }
     private val scopeVisual by lazy(LazyThreadSafetyMode.NONE) {
         OrbitScopeVisual(resources.displayMetrics.density, compactGraphics)
     }
@@ -150,24 +248,60 @@ internal class OrbitMotionView(context: Context) : View(context) {
         val slot = visualizerSlot
         val mode = effectiveVisualizer
         if (slot == null || mode != MusicVisual.SCOPE) stopTvScope()
-        if (slot != null && !mode.usesCanvas &&
-            (visualizerError?.parent === slot && visualizerError?.tag == mode || xboxSurface?.parent === slot)) return
+        val terrainMode = mode == MusicVisual.PLASMA_TERRAIN
+        val gpu = !mode.usesCanvas
+        if (terrainFallbackSlot !== slot || !terrainMode) terrainFallbackSlot = null
+        if (slot != null && terrainMode && terrainFallbackSlot === slot) return
+        if (slot != null && gpu &&
+            (visualizerError?.parent === slot && visualizerError?.tag == mode ||
+                (mode.dimensionGpu && dimensionStage?.parent === slot && dimensionStage?.scene == mode) ||
+                (!mode.dimensionGpu && xboxSurface?.parent === slot && xboxSurface?.terrainMode == terrainMode))) return
         xboxSurface?.let { (it.parent as? FrameLayout)?.removeView(it) }
+        dimensionStage?.let { (it.parent as? FrameLayout)?.removeView(it) }
         visualizerError?.let { (it.parent as? FrameLayout)?.removeView(it) }
-        xboxSurface = null
-        visualizerError = null
-        if (slot != null && mode == MusicVisual.XBOX) {
-            val surface = WebsiteXboxSurface(context, compactGraphics) { failed ->
-                if (xboxSurface === failed) {
-                    slot.removeView(failed)
-                    xboxSurface = null
-                    showGraphicsError(slot, MusicVisual.XBOX)
+        phosphorHint?.let { (it.parent as? FrameLayout)?.removeView(it) }
+        xboxSurface = null; dimensionStage = null; visualizerError = null; phosphorHint = null
+        if (slot != null && gpu) {
+            removeDimensionBackdrop()
+            if (mode.dimensionGpu) {
+                val surface = OrbitDimensionSurface(context, mode, compactGraphics, false) { failed ->
+                    if (dimensionStage === failed) {
+                        slot.removeView(failed)
+                        dimensionStage = null
+                        phosphorHint?.let(slot::removeView)
+                        phosphorHint = null
+                        showGraphicsError(slot, mode)
+                    }
                 }
+                // A GLSurfaceView may draw before the parent receives onDraw.
+                surface.prime(dimensionMotion, visualizerOptions, dimensionSeed())
+                dimensionStage = surface
+                slot.addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
+                if (mode == MusicVisual.PHOSPHOR) phosphorHint = TextView(context).apply {
+                    text = "Play music to trace decoded audio"
+                    setTextColor(0xffc5d6d2.toInt())
+                    gravity = Gravity.CENTER
+                    textSize = 15f
+                    isFocusable = false
+                }.also { slot.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+                if (!running) surface.onPause()
+            } else {
+                val surface = WebsiteXboxSurface(context, compactGraphics, terrainMode) { failed ->
+                    if (xboxSurface === failed) {
+                        slot.removeView(failed)
+                        xboxSurface = null
+                        if (terrainMode) {
+                            terrainFallbackSlot = slot
+                            invalidate()
+                        } else showGraphicsError(slot, mode)
+                    }
+                }
+                xboxSurface = surface
+                slot.addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
+                if (!running) surface.onPause()
             }
-            xboxSurface = surface
-            slot.addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
-            if (!running) surface.onPause()
         }
+        scheduleDimensionBackdrop()
         invalidate()
     }
 
@@ -213,6 +347,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
         cancelAmbientFrame()
         removeCallbacks(pollAudio)
         lastFrame = 0L
+        scheduleDimensionBackdrop()
         if (running && screenOn && visibleToUser) invalidate()
     }
 
@@ -229,12 +364,14 @@ internal class OrbitMotionView(context: Context) : View(context) {
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         visibleToUser = isVisible
+        if (!isVisible) stopVisualAnalysis()
         refreshMotion()
     }
 
     override fun onScreenStateChanged(screenState: Int) {
         super.onScreenStateChanged(screenState)
         screenOn = screenState == SCREEN_STATE_ON
+        if (!screenOn) stopVisualAnalysis()
         refreshMotion()
     }
 
@@ -252,7 +389,10 @@ internal class OrbitMotionView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(reconcileBackdrop)
+        dimensionBackdrop = null
         visibleToUser = false
+        stopVisualAnalysis()
         cancelAmbientFrame()
         context.contentResolver.unregisterContentObserver(scaleObserver)
         removeCallbacks(pollAudio)
@@ -265,33 +405,39 @@ internal class OrbitMotionView(context: Context) : View(context) {
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (visibility != VISIBLE) {
+            removeDimensionBackdrop()
+            stopVisualAnalysis()
             tvAmbient?.releaseVividArtwork()
             stopTvScope()
-        } else invalidate()
+        } else { scheduleDimensionBackdrop(); invalidate() }
     }
 
     private val gate = VisualizerIdle()
     private val pollAudio = object : Runnable {
         override fun run() {
-            if (!running || !screenOn || !visibleToUser || !visualActive || !gate.idle || activeMode == MusicVisual.XBOX ||
+            if (!running || !screenOn || !visibleToUser || !visualActive || !gate.idle || activeMode?.usesCanvas != true || backgroundNeedsAudio ||
                 windowVisibility != VISIBLE || !isShown) return
             if (visualizerSlot?.getGlobalVisibleRect(visible) != true) {
                 invalidate()
                 return
             }
+            val now = SystemClock.elapsedRealtime()
+            lastReactivePoll = now
+            xboxSignal.wantsReactive = false
+            xboxSignal.wantsStereo = false
             sampleXbox?.invoke(xboxSignal, gate.idle) ?: xboxSignal.silence()
-            if (gate.update(SystemClock.elapsedRealtime(), xboxSignal.pcmRms)) postDelayed(this, idlePollMs)
+            if (gate.update(now, xboxSignal.pcmRms)) postDelayed(this, idlePollMs)
             else invalidate()
         }
     }
 
     private fun scheduleIdle(mode: MusicVisual) {
-        if (mode == MusicVisual.XBOX) postInvalidateDelayed(idleXboxFrameMs)
+        if (!mode.usesCanvas) postInvalidateDelayed(idleXboxFrameMs)
         else if (handler?.hasCallbacks(pollAudio) != true) postDelayed(pollAudio, idlePollMs)
     }
 
     private fun stopTvScope() {
-        if (television && visualActive && activeMode == MusicVisual.SCOPE) {
+        if (television && visualActive && activeMode == MusicVisual.SCOPE && !backgroundNeedsAudio) {
             onVisualActivity?.invoke(false, MusicVisual.SCOPE)
             visualActive = false
         }
@@ -311,15 +457,16 @@ internal class OrbitMotionView(context: Context) : View(context) {
         lastFrame = now
         val seconds = if (motion) now / 1000.0 else 0.0
         // The decorative backdrop and accent cycling hold still in battery saver and under fullscreen video.
-        val ambientMotion = motion && !powerSave && !videoActive
-        if (ambientMotion && (tvStyle == null || movingTvBackground)) backgroundPhase += wallDelta * backgroundSpeed
+        val ambientMotion = motion && !powerSave && !videoActive && reactiveEffectsEnabled
+        if (ambientMotion && (tvStyle == null || movingTvBackground || reactiveBackground != ReactiveBackground.EXISTING && reactiveEffectsEnabled))
+            backgroundPhase += wallDelta * backgroundSpeed
         val animateIntensity = ambientMotion && (tvStyle == null || movingTvBackground)
         intensity += (targetIntensity - intensity) * if (animateIntensity) (frameTime * 8f).coerceIn(0f, 1f) else 1f
         val cyclingNow = cycling && ambientMotion
         val measuredColor = when {
             cyclingNow && lastColor != 0 && now - lastStyle < 120 -> lastColor
             BuildConfig.FIRE_TV && tvAccentSource != null ->
-                tvAccentSource?.invoke(now, animationAllowed && !powerSave && !videoActive) ?: accent
+                tvAccentSource?.invoke(now, animationAllowed && !powerSave && !videoActive && reactiveEffectsEnabled) ?: accent
             cyclingNow -> OrbitStyle.cycledAccent(accent, seconds, hue)
             else -> accent
         }
@@ -330,85 +477,186 @@ internal class OrbitMotionView(context: Context) : View(context) {
             lastColor = measuredColor
         }
         val color = lastColor
-        if (!visualizerFullscreen) {
-            if (tvStyle != null) {
-                val ambient = tvAmbient ?: TvAmbientRenderer(context, onReady = { invalidate() }).also { tvAmbient = it }
-                ambient.draw(canvas, width.toFloat(), height.toFloat(), tvStyle, tvBackgroundBase,
-                    tvBackgroundPrimary ?: color, tvBackgroundSecondary, tvBackgroundPrimary == null, intensity, backgroundPhase)
-            } else if (backgroundEnabled) drawAmbient(canvas, color, if (ambientMotion) backgroundPhase else 0.0)
-        }
-        val visibleOrb = !visualizerFullscreen && drawInSlot(canvas, orbSlot) { width, height ->
-            orb.draw(canvas, width, height, color, seconds)
-        }
         val slot = visualizerSlot
         val mode = effectiveVisualizer
-        val usingTvScope = television && mode == MusicVisual.SCOPE
-        var scopeLive = false
-        val visibleVisualizer = when (mode) {
-            MusicVisual.XBOX -> {
-                val surface = xboxSurface
-                val showing = surface != null && slot?.isShown == true && slot.getGlobalVisibleRect(visible)
-                if (showing && canAnimate) {
-                    if (motion) sampleXbox?.invoke(xboxSignal, gate.idle) else xboxSignal.silence()
-                    gate.update(now, xboxSignal.pcmRms)
-                    val frame = xboxMotion.advance(xboxSignal, if (motion) wallDelta else 0f, color, visualizerOptions)
-                    frame.throttled = !xboxSignal.active || gate.idle
-                    surface.render(frame, visualizerOptions.quality)
-                }
-                showing
-            }
-            MusicVisual.LINES, MusicVisual.SCOPE -> drawInSlot(canvas, slot) { width, height ->
-                if (canAnimate) sampleXbox?.invoke(xboxSignal, gate.idle) ?: xboxSignal.silence()
-                else xboxSignal.silence()
-                val idle = gate.update(now, xboxSignal.pcmRms)
-                if (idle) signal.silence() else signal.readDesktopAudio(xboxSignal)
-                scopeLive = xboxSignal.active
-                // Once paused or silent for a while the scene is frozen and only polled for audio returning.
-                val elapsed = if (idle) 0f
-                    else if (motion) wallDelta.coerceAtMost(.1f) else if (running) .067f else 0f
-                if (mode == MusicVisual.SCOPE) {
-                    // TV and phone share the approved particle-free Oscilloscope; inline draws over the now-playing page.
-                    val options = if (television && inlineTvScope) inlineTvScopeOptions else visualizerOptions
-                    // postInvalidateDelayed runs on the next vsync after the requested delay.
-                    val target = if (!television) 1f / 60f else if (inlineTvScope) .042f else .033f
-                    scopeVisual.draw(canvas, width, height, color, signal, elapsed, options,
-                        motion && scopeLive, television && inlineTvScope, target)
-                } else visualRenderer().draw(canvas, width, height, color, mode, signal, elapsed, visualizerOptions, motion, idle = idle)
-            }
-        }
-        val active = canAnimate && visibleVisualizer &&
-            (mode != MusicVisual.XBOX || motion)
+        val terrainSelected = mode == MusicVisual.PLASMA_TERRAIN
+        val stageVisible = !videoActive && slot?.isShown == true && slot.getGlobalVisibleRect(visible) &&
+            (mode.usesCanvas || xboxSurface != null || dimensionStage != null || terrainFallbackSlot === slot)
+        val canvasStage = mode == MusicVisual.SCOPE || mode == MusicVisual.LINES
+        val stageMotion = motion && (!mode.dimensionFamily || reactiveEffectsEnabled)
+        val backdrop = dimensionBackdrop
+        val stageAudio = canAnimate && stageVisible && (canvasStage || stageMotion ||
+            (mode == MusicVisual.PHOSPHOR && reactiveEffectsEnabled && musicPlaying()))
+        val reactiveStyleVisible = reactiveEffectsEnabled && backgroundEnabled && !visualizerFullscreen && !videoActive &&
+            reactiveBackground != ReactiveBackground.EXISTING && (reactiveBackground.dimension == null || backdrop != null)
+        // One PCM read for every layer. Legacy scope/lines retain their existing reduced-motion behaviour.
+        backgroundNeedsAudio = reactiveEffectsEnabled && reactiveBackgroundEnabled && backgroundEnabled && reactiveIntensity > 0f &&
+            ambientMotion && !visualizerFullscreen && (reactiveBackground.dimension == null || backdrop != null)
+        val active = stageAudio || backgroundNeedsAudio
         if (active != visualActive || (active && activeMode != mode)) {
             visualActive = active
             activeMode = mode
             onVisualActivity?.invoke(active, mode)
         }
-        // Stop once the last visible alpha step has faded. Only one ambient tick may be queued.
-        val hasLight = targetIntensity > 0f || intensity > .0001f
-        val drifting = if (tvStyle == null) backgroundEnabled && backgroundSpeed > 0f else movingTvBackground
-        val delay = if (ambientMotion && !visualizerFullscreen && !active && !visibleOrb)
-            ambientFrameDelay(drifting && hasLight, cycling, backgroundSpeed, compactGraphics || lowDecoration,
+        val wantsStereo = (stageAudio && mode == MusicVisual.PHOSPHOR) ||
+            (backgroundNeedsAudio && backdrop?.scene == MusicVisual.PHOSPHOR)
+        val wantsReactive = backgroundNeedsAudio || mode.dimensionFamily && stageAudio
+        xboxSignal.wantsStereo = wantsStereo
+        val sampleNow = active && (!wantsReactive || !gate.idle || now - lastReactivePoll >= idlePollMs)
+        if (sampleNow) {
+            xboxSignal.wantsReactive = wantsReactive
+            lastReactivePoll = now
+            sampleXbox?.invoke(xboxSignal, gate.idle) ?: xboxSignal.silence()
+        } else if (!active && (stageVisible || reactiveStyleVisible || reactiveLight > .0001f)) xboxSignal.silence()
+        val idle = if (sampleNow) gate.update(now, xboxSignal.pcmRms) else gate.idle
+        if (terrainSelected && stageVisible || reactiveStyleVisible && reactiveBackground.dimension == null) {
+            val sceneMotion = if (terrainSelected && stageVisible) stageMotion else ambientMotion
+            terrainHistory.advance(xboxSignal.reactive, System.nanoTime(), wallDelta,
+                if (terrainSelected && stageVisible) visualizerOptions.speed else backgroundSpeed,
+                if (terrainSelected && stageVisible) visualizerOptions.sensitivity else reactiveSensitivity,
+                if (terrainSelected && stageVisible) visualizerOptions.brightness else 1f,
+                terrainSelected && stageAudio || backgroundNeedsAudio, sceneMotion)
+        }
+        val audioLight = if (backgroundNeedsAudio && xboxSignal.reactive.current(System.nanoTime()))
+            ((xboxSignal.reactive.bands[0] * .45f + xboxSignal.reactive.bands[1] * .30f +
+                xboxSignal.reactive.bands[4] * .25f) * reactiveSensitivity * reactiveIntensity).coerceIn(0f, 1f) else 0f
+        reactiveLight = if (ambientMotion && reactiveEffectsEnabled) OrbitReactiveCore.reactiveFollow(reactiveLight, audioLight,
+            wallDelta, if (audioLight > reactiveLight) .065f else .28f) else 0f
+        val ambientTarget = if (tvStyle != null) 58L else if (compactGraphics || lowDecoration) 80L else 50L
+        val movingBackdropDelay = ambientFrameDelay(backgroundSpeed > 0f, cycling, backgroundSpeed, compactGraphics || lowDecoration,
+            television = tvStyle != null)
+        val audioDelay = if (backgroundNeedsAudio) if (idle) idlePollMs else ambientTarget else null
+        val sceneDelay = if (audioDelay == null) movingBackdropDelay else minOf(movingBackdropDelay ?: audioDelay, audioDelay)
+        if (!visualizerFullscreen) {
+            if (reactiveStyleVisible && backdrop != null) {
+                drawDimensionBackground(backdrop, color, wallDelta, ambientMotion)
+            } else if (reactiveStyleVisible) {
+                tvAmbient?.releaseVividArtwork()
+                val neon = reactiveBackground == ReactiveBackground.PLASMA_TERRAIN || reactiveBackground == ReactiveBackground.TERRAIN
+                val palette = if (neon) neonColors(color, reactivePalette) else null
+                reactiveBackdrop.draw(canvas, width.toFloat(), height.toFloat(), reactiveBackground,
+                    palette?.first ?: tvBackgroundPrimary ?: color, palette?.second ?: tvBackgroundSecondary, terrainHistory.frame,
+                    if (ambientMotion) backgroundPhase else 0.0,
+                    (intensity * reactiveIntensity * .44f).coerceAtMost(.54f),
+                    backdropQuality.update(reactiveQuality, wallDelta, (sceneDelay ?: ambientTarget) / 1000f, !ambientMotion))
+            } else if (tvStyle != null) {
+                val ambient = tvAmbient ?: TvAmbientRenderer(context, onReady = { invalidate() }).also { tvAmbient = it }
+                val light = if (backgroundNeedsAudio || reactiveLight > .0001f) intensity * (1f + reactiveLight * .10f) else intensity
+                ambient.draw(canvas, width.toFloat(), height.toFloat(), tvStyle, tvBackgroundBase,
+                    tvBackgroundPrimary ?: color, tvBackgroundSecondary, tvBackgroundPrimary == null, light, backgroundPhase)
+            } else if (backgroundEnabled) drawAmbient(canvas, color, if (ambientMotion) backgroundPhase else 0.0,
+                intensity * (1f + reactiveLight * .12f))
+        }
+        val visibleOrb = !visualizerFullscreen && drawInSlot(canvas, orbSlot) { width, height ->
+            orb.draw(canvas, width, height, color, seconds)
+        }
+        var scopeLive = false
+        if (stageVisible && canAnimate) {
+            when (mode) {
+                MusicVisual.OBSIDIAN, MusicVisual.PRISM, MusicVisual.PHOSPHOR -> {
+                    val frame = dimensionMotion.advance(mode, visualizerOptions, xboxSignal, wallDelta, stageMotion,
+                        stageAudio, dimensionSeed(), color, 1f, System.nanoTime())
+                    frame.targetSeconds = if (television || compactGraphics) .033f else 1f / 60f
+                    dimensionStage?.render(frame, visualizerOptions.quality)
+                    if (mode == MusicVisual.PHOSPHOR) phosphorHint?.let { hint ->
+                        val available = frame.stereo.available
+                        val monoFallback = available && frame.stereo.channels == 1 &&
+                            visualizerOptions.phosphorMode == PhosphorMode.XY
+                        hint.visibility = if (monoFallback || !available && (stageMotion || !musicPlaying()))
+                            View.VISIBLE else View.GONE
+                        if (hint.visibility == View.VISIBLE) {
+                            val message = when {
+                                monoFallback -> "Mono audio — showing Waveform"
+                                musicPlaying() -> "Decoded audio unavailable for Phosphor"
+                                else -> "Play music to trace decoded audio"
+                            }
+                            if (hint.text != message) hint.text = message
+                        }
+                    }
+                }
+                MusicVisual.XBOX, MusicVisual.TUBES, MusicVisual.PLASMA_TERRAIN -> {
+                    val surface = xboxSurface
+                    if (surface != null) {
+                        val frame = xboxMotion.advance(xboxSignal, if (stageMotion) wallDelta else 0f, color, visualizerOptions)
+                        frame.terrainMode = terrainSelected
+                        frame.terrainPalette = visualizerOptions.palette
+                        if (terrainSelected && !visualizerOptions.ambientWhenPaused && !musicPlaying()) frame.dt = 0f
+                        frame.throttled = !xboxSignal.active || idle
+                        if (terrainSelected) {
+                            frame.targetSeconds = if (!television) 1f / 60f else if (visualizerFullscreen) .033f else .042f
+                            frame.terrain.copyFrom(terrainHistory.frame)
+                            if (stageMotion) {
+                                // The terrain and plasma use the same audio snapshot with distinct response curves.
+                                val energy = frame.terrain
+                                val bass = energy.latest[0] * .38f + energy.latest[1] * .62f
+                                frame.bass = (bass * energy.decay * energy.sensitivity).coerceIn(0f, 1f)
+                                frame.level = ((energy.latest[2] * .20f + energy.latest[3] * .35f +
+                                    energy.latest[4] * .35f + energy.latest[5] * .10f) * energy.decay * energy.sensitivity)
+                                    .coerceIn(0f, 1f)
+                                frame.beat = xboxSignal.reactive.onset * .28f
+                            } else {
+                                frame.bass = 0f; frame.level = 0f; frame.beat = 0f; frame.waveLevel = 0f
+                                frame.wave.fill(128.toByte())
+                            }
+                        }
+                        surface.render(frame, visualizerOptions.quality)
+                    } else if (terrainSelected && terrainFallbackSlot === slot) drawInSlot(canvas, slot) { width, height ->
+                        xboxMotion.advance(xboxSignal, if (stageMotion) wallDelta else 0f, color, visualizerOptions)
+                        fallbackBackdrop.draw(canvas, width, height, ReactiveBackground.PLASMA_TERRAIN, color, tvBackgroundSecondary,
+                            terrainHistory.frame, if (stageMotion) xboxMotion.frame.time.toDouble() else 0.0,
+                            visualizerOptions.brightness, fallbackQuality.update(visualizerOptions.quality, wallDelta,
+                                if (television) .033f else 1f / 60f, !motion || idle), fullScreen = true)
+                    }
+                }
+                MusicVisual.SCOPE, MusicVisual.LINES -> drawInSlot(canvas, slot) { width, height ->
+                    if (idle) signal.silence() else signal.readDesktopAudio(xboxSignal)
+                    scopeLive = xboxSignal.active
+                    val elapsed = if (idle) 0f
+                        else if (motion) wallDelta.coerceAtMost(.1f) else if (running) .067f else 0f
+                    if (mode == MusicVisual.SCOPE) {
+                        val options = if (television && inlineTvScope) inlineTvScopeOptions else visualizerOptions
+                        val target = if (!television) 1f / 60f else if (inlineTvScope) .042f else .033f
+                        scopeVisual.draw(canvas, width, height, color, signal, elapsed, options,
+                            motion && scopeLive, television && inlineTvScope, target)
+                    } else visualRenderer().draw(canvas, width, height, color, mode, signal, elapsed, visualizerOptions,
+                        motion, idle = idle)
+                }
+            }
+        }
+        // The background remains on the single existing ambient clock, even when it requests PCM.
+        val hasLight = (targetIntensity > 0f || intensity > .0001f) && (!reactiveStyleVisible || reactiveIntensity > 0f)
+        val drifting = if (reactiveStyleVisible) backgroundSpeed > 0f
+            else if (tvStyle == null) backgroundEnabled && backgroundSpeed > 0f else movingTvBackground
+        val delay = if (ambientMotion && !visualizerFullscreen && !stageAudio && !visibleOrb) {
+            val decorationDelay = ambientFrameDelay(drifting && hasLight, cycling, backgroundSpeed, compactGraphics || lowDecoration,
                 television = tvStyle != null)
-        else null
+            if (audioDelay == null) decorationDelay else minOf(decorationDelay ?: audioDelay, audioDelay)
+        } else null
         if (delay == null) cancelAmbientFrame()
-        val idle = gate.idle
-        if (active) {
-            // Scope shares this draw with the TV background. Keep the live music page
-            // from driving that whole surface at display refresh rate.
-            if (idle && (motion || mode != MusicVisual.XBOX)) {
-                // Paused or silent: Xbox keeps its slow ambient drift at about 30 fps, 2D scenes just poll for audio.
-                scheduleIdle(mode)
-            } else if (usingTvScope) {
+        if (stageAudio && mode.dimensionGpu) {
+            val playing = musicPlaying()
+            if (playing) dimensionQuietSince = 0L
+            else if (dimensionQuietSince == 0L) dimensionQuietSince = now
+            val settling = !playing && now - dimensionQuietSince < 1000L
+            val ambient = mode != MusicVisual.PHOSPHOR && visualizerOptions.ambientWhenPaused
+            // Delays are paid before the next ViewRoot vsync; one refresh of headroom targets two-refresh pacing.
+            val target = 16L
+            if (motion && (playing || ambient || settling)) {
+                postInvalidateDelayed(if (idle && !settling) 80L else target)
+            } else if (playing) postInvalidateDelayed(idlePollMs)
+        } else if (stageAudio) {
+            if (idle && (motion || canvasStage)) {
+                if (backgroundNeedsAudio && canvasStage) postInvalidateDelayed(idlePollMs) else scheduleIdle(mode)
+            } else if (television && mode == MusicVisual.SCOPE) {
                 postInvalidateDelayed(when {
                     !scopeLive || !motion -> 90L
                     inlineTvScope -> 42L
                     else -> 33L
                 })
-            } else if (motion) {
-                postInvalidateOnAnimation()
-            } else if (mode != MusicVisual.XBOX) {
-                postInvalidateDelayed(80)
-            }
+            } else if (television && terrainSelected && motion) {
+                postInvalidateDelayed(if (visualizerFullscreen) 16L else 25L)
+            } else if (motion) postInvalidateOnAnimation()
+            else if (canvasStage) postInvalidateDelayed(80)
         } else if (motion && visibleOrb && (compactGraphics || lowDecoration)) {
             postInvalidateDelayed(decorativeFrameDelay)
         } else if (motion && visibleOrb) {
@@ -416,6 +664,29 @@ internal class OrbitMotionView(context: Context) : View(context) {
         } else if (delay != null && !ambientPending) {
             ambientPending = postDelayed(ambientFrame, delay)
         }
+    }
+
+    private var backgroundOptions = MusicVisualOptions()
+    private fun drawDimensionBackground(surface: OrbitDimensionSurface, color: Int, elapsed: Float, moving: Boolean) {
+        val world = reactiveBackground.world
+        val speed = backgroundSpeed
+        val sensitivity = reactiveSensitivity * reactiveIntensity
+        val options = backgroundOptions
+        if (options.world != world || options.palette != reactivePalette || options.speed != speed ||
+            options.sensitivity != sensitivity || options.phosphorMode != visualizerOptions.phosphorMode) {
+            backgroundOptions = options.copy(world = world, palette = reactivePalette, speed = speed,
+                sensitivity = sensitivity, phosphorMode = visualizerOptions.phosphorMode)
+        }
+        val frame = dimensionBackgroundMotion.advance(surface.scene, backgroundOptions, xboxSignal, elapsed,
+            moving, backgroundNeedsAudio, dimensionSeed(), color, (.12f + reactiveIntensity * .25f), System.nanoTime())
+        frame.targetSeconds = .058f
+        surface.render(frame, reactiveQuality)
+    }
+
+    private fun neonColors(color: Int, palette: DimensionPalette): Pair<Int, Int> = when (palette) {
+        DimensionPalette.ORIGINAL, DimensionPalette.SPECTRUM -> 0xff19ceff.toInt() to 0xffff39d0.toInt()
+        DimensionPalette.WARM -> 0xff817bff.toInt() to 0xffff924d.toInt()
+        DimensionPalette.THEME -> color to color
     }
 
     private inline fun drawInSlot(canvas: Canvas, slot: View?, render: (Float, Float) -> Unit): Boolean {
@@ -439,7 +710,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
     private var ambientRadius = 0f
     private var ambientGlow: RadialGradient? = null
 
-    private fun drawAmbient(canvas: Canvas, accent: Int, seconds: Double) {
+    private fun drawAmbient(canvas: Canvas, accent: Int, seconds: Double, light: Float = intensity) {
         val w = width.toFloat()
         val h = height.toFloat()
         val radius = maxOf(w, h) * .78f
@@ -458,7 +729,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
         canvas.translate(centerX, centerY)
         paint.color = Color.WHITE
         paint.shader = ambientGlow
-        paint.alpha = (86 * intensity).toInt().coerceIn(0, 180)
+        paint.alpha = (86 * light).toInt().coerceIn(0, 180)
         canvas.drawRect(-centerX, -centerY, w - centerX, h - centerY, paint)
         paint.shader = null
         canvas.restore()
@@ -470,7 +741,7 @@ internal class OrbitMotionView(context: Context) : View(context) {
         val ringWidth = maxOf(w, h) * .46f
         for (ring in 0..if (lowDecoration) 3 else 6) {
             val offset = ring * ringWidth * .19f
-            paint.color = ink(accent, ((23 - ring * 2) * intensity).toInt().coerceIn(0, 64))
+            paint.color = ink(accent, ((23 - ring * 2) * light).toInt().coerceIn(0, 64))
             canvas.drawOval(w * .63f - ringWidth - offset, h * .92f - ringWidth * 1.36f - offset,
                 w * .63f + ringWidth + offset, h * .92f + ringWidth * 1.36f + offset, paint)
         }

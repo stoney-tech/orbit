@@ -11,6 +11,8 @@ internal class PlaybackTrace(target: VideoIdentity? = null) {
     private val id = UUID.randomUUID().toString().take(8)
     @Volatile var fireTvRangeMetrics: FireTvRangeMetrics? = null
     @Volatile private var failedRangeStart: Long? = null
+    @Volatile var rangeFailure: OpenFailure? = null
+        private set
     val unresolvedRangeReadFailure get() = failedRangeStart != null
 
     init {
@@ -32,13 +34,17 @@ internal class PlaybackTrace(target: VideoIdentity? = null) {
 
     @Synchronized fun report() = "Orbit playback $id\n" + lines.joinToString("\n")
 
-    @Synchronized fun rangeReadFailed(start: Long) {
+    @Synchronized fun rangeReadFailed(start: Long, reason: OpenFailure = OpenFailure.TRANSPORT) {
+        rangeFailure = reason
         if (failedRangeStart == null) stage("Media descriptor read failed after recovery")
         failedRangeStart = start
     }
 
     @Synchronized fun rangeReadRecovered(start: Long) {
-        if (failedRangeStart == start) failedRangeStart = null
+        if (failedRangeStart == start) {
+            failedRangeStart = null
+            rangeFailure = null
+        }
     }
 }
 

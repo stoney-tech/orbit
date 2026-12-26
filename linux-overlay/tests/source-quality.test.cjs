@@ -20,7 +20,7 @@ const row=(id,...names)=>({id,name:subject.title,download_finished:true,download
 const inputCases=[
  {label:'account SD, later playable 1080p',releases:[tag(201,'1080p')],expect:201,posts:[201]},
  {label:'account SD, later playable 1080p and 4K',releases:[tag(201,'1080p'),tag(202,'2160p')],expect:202,posts:[202]},
- {label:'4K fails validation, 1080p plays',releases:[tag(201,'1080p'),tag(202,'2160p',{fail:true})],expect:201,posts:[202,201]},
+ {label:'4K link fails, verified 1080p plays without another association',readyHD:true,releases:[tag(201,'1080p'),tag(202,'2160p',{fail:true})],expect:201,posts:[202]},
  {label:'known SD remains when the higher file is wrong',releases:[tag(202,'2160p',{fileEpisode:3})],expect:44,posts:[202]},
  {label:'SD-only',releases:[],expect:44,posts:[]},
  {label:'exclude a higher wrong-episode cache entry',releases:[tag(202,'2160p',{episode:3,fileEpisode:3})],expect:44,posts:[]},
@@ -106,7 +106,7 @@ def multipart(values):
    return Response.json({success:true,data:row(id,filename(release.fileEpisode,release.quality))});
   }
   return Response.json({success:true,data:address.pathname.includes('/torrents/')?
-   [row(44,scenario.accountName??filename(2,'SD'))]:[]});
+   [row(44,scenario.accountName??filename(2,'SD')),...(scenario.readyHD?[row(201,filename(2,'1080p'))]:[])]:[]});
  }
  const events=[];
  let playback;
@@ -123,7 +123,7 @@ def multipart(values):
    files:(id,lookup,key,signal)=>readQualityFiles(id,lookup,key,api,signal),
    sign:async reference=>{
     await log(['sign',reference.torrentId,reference.fileId]);
-    if(scenario.releases.some(entry=>entry.id===reference.torrentId&&entry.fail))throw Error('Fixture file unavailable');
+    if(scenario.releases.some(entry=>entry.id===reference.torrentId&&entry.fail))throw Object.assign(Error('Fixture file unavailable'),{reason:'source',problem:'unavailable'});
     return 'https://fixture.invalid/video/'+reference.torrentId+'/'+reference.fileId;
    },
    match:torBoxPlaybackMatch,
@@ -173,10 +173,11 @@ test('bounded discovery distinguishes empty, unavailable, unconfigured, and cach
 test('an exhausted media link budget emits a verification limit without retrying links',async()=>{
  const tried=[],stages=[];
  const session=createQualitySession({lookup:subject,maximum:0,signal:new AbortController().signal,
-  owned:async()=>Array.from({length:9},(_,i)=>({reference:{kind:'torrent',torrentId:i+1,fileId:0},quality:'1080p',confidence:3})),
+  owned:async()=>Array.from({length:9},(_,i)=>({reference:{kind:'torrent',torrentId:i+1,fileId:0},quality:'1080p',confidence:3,edition:'',fileKey:'fixture-'+i})),
   discover:async()=>({candidates:[]}),stage:({stage})=>stages.push(stage),
-  sign:async reference=>{tried.push(reference.torrentId);throw Error('fixture link expired');}});
- await assert.rejects(session.next(),/No matching cached TorBox release/);
+  sign:async reference=>{tried.push(reference.torrentId);throw Object.assign(Error('expired'),{reason:'source',problem:'unavailable'});},
+  reopen:async item=>{tried.push(item.reference.torrentId);throw Object.assign(Error('expired'),{reason:'source',problem:'unavailable'});}});
+ await assert.rejects(session.next(),/No more playable releases/);
  assert.deepEqual(tried,[1,2,3,4,5,6,7,8]);
  assert.ok(stages.includes('verification-limit'));
 });

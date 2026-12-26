@@ -24,10 +24,19 @@ val xboxWebsite = rootProject.file(providers.gradleProperty("orbitWebsite").orNu
 val generateWebsiteXbox = tasks.register<GenerateWebsiteXbox>("generateWebsiteXbox") {
     generator.set(rootProject.file("scripts/generate-website-xbox.cjs"))
     websitePath.set(xboxWebsite)
-    websiteSources.from(xboxWebsite.resolve("app/xbox-math.ts"), xboxWebsite.resolve("public/visuals/xbox-scene.js"))
+    websiteSources.from(xboxWebsite.resolve("app/xbox-math.ts"), xboxWebsite.resolve("public/visuals/xbox-scene.js"),
+        xboxWebsite.resolve("public/visuals/dimension-scenes.glsl"))
     kotlinOut.set(layout.buildDirectory.dir("generated/websiteXbox/kotlin"))
     assetOut.set(layout.buildDirectory.dir("generated/websiteXbox/assets"))
 }
+
+// Private forward updates retain the separate green H101 lab identity.
+val privateH112 = providers.gradleProperty("orbitH112").orNull == "true"
+val privateH109 = privateH112 || providers.gradleProperty("orbitH109").orNull == "true"
+val privateH108 = providers.gradleProperty("orbitH108").orNull == "true"
+val privateH107 = providers.gradleProperty("orbitH107").orNull == "true"
+val privateH106 = providers.gradleProperty("orbitH106").orNull == "true"
+val privateH101 = privateH109 || privateH108 || privateH107 || privateH106 || providers.gradleProperty("orbitH101").orNull == "true"
 
 android {
     namespace = "com.example.orbittv"
@@ -39,6 +48,8 @@ android {
         applicationId = "com.example.orbittv"
         minSdk = 34
         targetSdk = 37
+        buildConfigField("boolean", "PILOT_REVIEW", (privateH109 || privateH108).toString())
+        buildConfigField("boolean", "MEMBER_REVIEW", privateH109.toString())
         versionCode = 27
         versionName = "1.9.17"
         testInstrumentationRunner = "com.example.orbittv.DirectProviderDeviceTest"
@@ -62,7 +73,7 @@ android {
         create("fireTv") {
             dimension = "screen"
             minSdk = 30
-            applicationIdSuffix = ".firetv"
+            applicationIdSuffix = if (privateH101) ".firetv.h101" else ".firetv"
             versionNameSuffix = "-firetv-preview.50"
             ndk.abiFilters.add("armeabi-v7a")
             buildConfigField("boolean", "FIRE_TV", "true")
@@ -85,7 +96,10 @@ android {
             buildConfigField("boolean", "PUBLIC_BETA", "true")
         }
     }
-    sourceSets.maybeCreate("fireTvRelease").manifest.srcFile("src/publicBeta/AndroidManifest.xml")
+    sourceSets.maybeCreate("fireTvRelease").apply {
+        manifest.srcFile(if (privateH101) "src/h101/AndroidManifest.xml" else "src/publicBeta/AndroidManifest.xml")
+        if (privateH101) res.srcDir("src/h101/res")
+    }
     lint {
         // This module uses Glide image targets, and its own media-session notification is exempt.
         disable += "NotificationPermission"
@@ -107,8 +121,16 @@ androidComponents.beforeVariants(androidComponents.selector().withFlavor("screen
 androidComponents.onVariants(androidComponents.selector().withFlavor("screen" to "fireTv").withBuildType("release")) { variant ->
     variant.buildConfigFields?.put("PUBLIC_BETA", BuildConfigField("boolean", "true", "Show third-party license notices."))
     for (output in variant.outputs) {
-        output.versionCode.set(28)
-        output.versionName.set("1.9.17-firetv-preview.51")
+        output.versionCode.set(if (privateH112) 34 else if (privateH109) 33 else if (privateH108) 32 else if (privateH107) 31 else if (privateH106) 30 else 29)
+        output.versionName.set(when {
+            privateH112 -> "1.9.17-firetv-preview.52-h112"
+            privateH109 -> "1.9.17-firetv-preview.52-h109"
+            privateH108 -> "1.9.17-firetv-preview.52-h108"
+            privateH107 -> "1.9.17-firetv-preview.52-h107"
+            privateH106 -> "1.9.17-firetv-preview.52-h106"
+            privateH101 -> "1.9.17-firetv-preview.52-h101"
+            else -> "1.9.17-firetv-preview.52"
+        })
     }
 }
 

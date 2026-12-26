@@ -22,6 +22,8 @@ internal class RequestScope(
     private val openConnection: ((URI) -> HttpURLConnection)? = null,
 ) {
     var playbackTrace: PlaybackTrace? = null
+    var discovery: DiscoveryEvidence? = null
+    var verifyPlaybackFile: ((TorBoxFile) -> Boolean)? = null
     @Volatile private var cancelled = false
     @Volatile private var timedOut = false
     private val connections = mutableSetOf<HttpURLConnection>()
@@ -42,7 +44,11 @@ internal class RequestScope(
         if (timedOut) throw ProviderFailure("The search reached its time limit.", problem = ProviderProblem.TIMEOUT)
     }
 
-    fun child() = RequestScope(network, openConnection).also { it.playbackTrace = playbackTrace }
+    fun child() = RequestScope(network, openConnection).also {
+        it.playbackTrace = playbackTrace
+        it.discovery = discovery
+        it.verifyPlaybackFile = verifyPlaybackFile
+    }
 
     fun cancel() = stop(timedOut = false)
 
@@ -130,7 +136,7 @@ private fun JSONObject.infectionIssue(field: String): String? {
     }
 }
 
-private fun JSONObject.fileId() = sequenceOf("id", "file_id").map { optLong(it, -1) }.firstOrNull { it >= 0 }
+internal fun JSONObject.fileId() = sequenceOf("id", "file_id").map { optLong(it, -1) }.firstOrNull { it >= 0 }
 
 internal data class TorBoxVideos(
     val files: List<TorBoxFile>,
@@ -194,6 +200,21 @@ private fun torData(reply: TorBoxReply): JSONObject {
     return result
 }
 
+internal fun DiscoveryReply.torBoxData(stage: DiscoveryStage, reply: TorBoxReply): JSONObject {
+    code = reply.code
+    val result = torData(reply)
+    if (stage == DiscoveryStage.ITEM) {
+        kind = when {
+            result.optJSONObject("data") != null -> ReplyKind.ITEM
+            result.has("data") && result.isNull("data") -> ReplyKind.MISS
+            else -> ReplyKind.MALFORMED
+        }
+    } else {
+        page(result.optJSONArray("data")?.length())
+    }
+    return result
+}
+
 // Submission concerns the entire download, even if a flagged member is not a video.
 internal fun savedTorBoxFiles(item: JSONObject?, group: TorBoxGroup, account: TorBoxAccount): List<TorBoxFile> {
     if (item == null) return emptyList()
@@ -203,13 +224,17 @@ internal fun savedTorBoxFiles(item: JSONObject?, group: TorBoxGroup, account: To
     return DirectProviders.torBoxVideos(listOf(item), group, account).available()
 }
 
-internal fun TorBoxRef.requireAvailable(account: TorBoxAccount, read: (String, Map<String, Any>) -> JSONObject) {
+internal fun TorBoxRef.requireAvailable(account: TorBoxAccount, verifyFile: ((TorBoxFile) -> Boolean)? = null,
+                                       read: (String, Map<String, Any>) -> JSONObject) {
     if (account.id != this.account) throw ProviderFailure("This file belongs to another TorBox account.")
     val item = TorBoxDownload(group, download).readItem(true, read)
     if (item != null) {
         val videos = DirectProviders.torBoxVideos(listOf(item), group, account)
         (videos.downloadIssue ?: videos.issues[this])?.let { throw flaggedFailure(it) }
-        if (videos.files.any { it.ref == this }) return
+        val matches = videos.files.filter { it.ref == this }
+        if (verifyFile == null && matches.isNotEmpty()) return
+        // A matching numeric ID cannot override a changed episode, pack member, or conflicting duplicate.
+        if (verifyFile != null && matches.singleOrNull()?.let(verifyFile) == true) return
     }
     throw ProviderFailure("This file is no longer available in your TorBox library.", problem = ProviderProblem.FILE)
 }
@@ -225,8 +250,9 @@ internal fun RequestScope.withLinkDeadline(limit: Int, action: (RequestScope) ->
     }
 }
 
-internal fun TorBoxRef.checkedLink(account: TorBoxAccount, request: (String, Map<String, Any>) -> TorBoxReply): CdnAddress {
-    requireAvailable(account) { endpoint, query -> torData(request(endpoint, query)) }
+internal fun TorBoxRef.checkedLink(account: TorBoxAccount, verifyFile: ((TorBoxFile) -> Boolean)? = null,
+                                  request: (String, Map<String, Any>) -> TorBoxReply): CdnAddress {
+    requireAvailable(account, verifyFile) { endpoint, query -> torData(request(endpoint, query)) }
     val values = mapOf(group.idField to download, "file_id" to file)
     val reply = request("${group.path}/requestdl", values)
     val value = if (reply.code in setOf(302, 303, 307, 308)) reply.location else torData(reply).optString("data")
@@ -234,16 +260,75 @@ internal fun TorBoxRef.checkedLink(account: TorBoxAccount, request: (String, Map
         ?: throw ProviderFailure("TorBox did not return a trusted download link.")
 }
 
+@JvmOverloads
 internal fun torBoxStatus(item: JSONObject, group: TorBoxGroup, account: TorBoxAccount,
-                          target: TitleIdentity?): TorBoxFileStatus {
-    item.infectionIssue("is_infected")?.let { throw flaggedFailure(it) }
-    if (item.optBoolean("airlocked")) return TorBoxFileStatus.Unavailable
-    if (!item.has("download_finished")) throw ProviderFailure("TorBox did not report whether the file was ready.",
-        problem = ProviderProblem.INCOMPATIBLE)
-    if (!item.optBoolean("download_finished")) return TorBoxFileStatus.Pending
-    if (!item.optBoolean("download_present", true)) return TorBoxFileStatus.Unavailable
-    val ready = DirectProviders.torBoxVideos(listOf(item), group, account).available(target)
-    return if (ready.isEmpty()) TorBoxFileStatus.Unavailable else TorBoxFileStatus.Ready(ready)
+                          target: TitleIdentity?, evidence: DiscoveryEvidence? = null): TorBoxFileStatus {
+    fun incomplete(reason: ItemEvidence): Nothing {
+        evidence?.item(reason)
+        throw ProviderFailure("TorBox · ${reason.label}. Exact file verification is incomplete.",
+            problem = ProviderProblem.INCOMPATIBLE)
+    }
+    fun unavailable(reason: ItemEvidence): TorBoxFileStatus {
+        evidence?.item(reason)
+        return TorBoxFileStatus.Unavailable
+    }
+    fun safety(issue: String?) {
+        evidence?.item(if (issue == invalidFlagMessage) ItemEvidence.INVALID_FLAGS else ItemEvidence.FLAGS)
+    }
+    item.infectionIssue("is_infected")?.let {
+        safety(it)
+        throw flaggedFailure(it)
+    }
+    if (item.optBoolean("airlocked")) return unavailable(ItemEvidence.LOCKED)
+    if (!item.has("download_finished")) incomplete(ItemEvidence.UNKNOWN_READY)
+    if (!item.optBoolean("download_finished")) {
+        evidence?.item(ItemEvidence.PENDING)
+        return TorBoxFileStatus.Pending
+    }
+    if (!item.optBoolean("download_present", true)) return unavailable(ItemEvidence.NOT_PRESENT)
+    // Never infer a definitive miss from absent or structurally unreadable member metadata.
+    // This runs after the bounded read, outside the retry path, and does not trigger another request.
+    if (item.isNull("files")) incomplete(ItemEvidence.MISSING_FILES)
+    val children = item.optJSONArray("files") ?: incomplete(ItemEvidence.INVALID_FILES)
+    if (children.length() == 0) return unavailable(ItemEvidence.EMPTY_FILES)
+    val videos = DirectProviders.torBoxVideos(listOf(item), group, account)
+    val ready = try {
+        videos.available(target)
+    } catch (failure: ProviderFailure) {
+        safety(failure.message)
+        throw failure
+    }
+    val malformed = (0 until children.length()).any { index ->
+        val child = children.optJSONObject(index)
+        child == null || child.fileId() == null ||
+            child.hasInvalidLabel() || fileLabels.all { (child.opt(it) as? String).isNullOrBlank() }
+    }
+    if (malformed) {
+        if (ready.isEmpty() || target != null && ready.none { it.identity?.let(target::playMatch) == PlayMatch.VERIFIED })
+            incomplete(ItemEvidence.INVALID_FILES)
+        evidence?.item(ItemEvidence.INVALID_FILES)
+    }
+    if (videos.issues.isNotEmpty()) safety(videos.issues.values.first())
+    if (ready.isEmpty()) {
+        if (videos.issues.isNotEmpty()) return TorBoxFileStatus.Unavailable
+        return unavailable(ItemEvidence.UNSUPPORTED)
+    }
+    evidence?.item(ItemEvidence.VIDEO)
+    return TorBoxFileStatus.Ready(ready)
+}
+
+private val fileLabels = listOf("short_name", "name", "absolute_path")
+private fun JSONObject.hasInvalidLabel() = fileLabels.any { !isNull(it) && opt(it) !is String }
+
+// TMDB can include an empty external_ids object alongside a valid top-level identifier.
+internal fun resolvedCatalogueImdbId(result: JSONObject): String? {
+    fun valid(source: JSONObject?) = (source?.opt("imdb_id") as? String)
+        ?.takeIf(imdbPattern::matches)?.lowercase(Locale.ROOT)
+    val nested = valid(result.optJSONObject("external_ids"))
+    val direct = valid(result)
+    if (nested != null && direct != null && nested != direct)
+        throw ProviderFailure("TMDB returned conflicting title identifiers.", problem = ProviderProblem.INCOMPATIBLE)
+    return nested ?: direct
 }
 
 internal fun missingTorBoxItem(newlySubmitted: Boolean): TorBoxFileStatus =
@@ -365,6 +450,7 @@ internal class DirectProviders(
     fun connectOrion(app: String, user: String, save: Boolean = true) {
         val account = OrionAccount(requireKey(app), requireKey(user))
         orionRequest(account, mapOf("mode" to "user", "action" to "retrieve"))
+        scope.check()
         if (save) credentials.save(account)
     }
 
@@ -442,8 +528,8 @@ internal class DirectProviders(
         if (save) credentials.saveTmdb(token)
     }
 
-    fun importOrbitKeys(keys: Map<Provider, String>): List<String> {
-        return keys.map { (provider, key) ->
+    fun importOrbitKeys(keys: ImportedProviderKeys): ProviderImportResult {
+        val messages = keys.standard.map { (provider, key) ->
             scope.check()
             if (credentials.configured(provider)) return@map "${provider.label} · existing credentials kept"
             try {
@@ -451,7 +537,7 @@ internal class DirectProviders(
                     Provider.TORBOX -> connectTorBox(key)
                     Provider.TMDB -> connectTmdb(key)
                     Provider.IMDB -> credentials.saveImdbImportedKey(key)
-                    Provider.ORION -> error("Unexpected account transfer provider")
+                    Provider.ORION -> return@map "Orion requires the native application key."
                 }
                 if (provider == Provider.IMDB) "IMDb API key imported · AWS credentials still needed"
                 else "${provider.label} · connected"
@@ -459,6 +545,8 @@ internal class DirectProviders(
                 "${provider.label} · ${failure.message}"
             }
         }
+        scope.check()
+        return keys.finish(messages, credentials.configured(Provider.ORION))
     }
 
     fun catalogue(term: String): List<CatalogueItem> {
@@ -642,12 +730,8 @@ internal class DirectProviders(
         val token = credentials.tmdb() ?: throw ProviderFailure("Connect TMDB in Settings.")
         val result = tmdbRequest(item.route, token, mapOf("append_to_response" to "external_ids"))
         if (result.optLong("id", -1) != item.id) throw ProviderFailure("TMDB returned a different title.")
-        return catalogueImdbId(result)
+        return resolvedCatalogueImdbId(result)
     }
-
-    private fun catalogueImdbId(result: JSONObject) =
-        (result.optJSONObject("external_ids")?.optString("imdb_id") ?: result.optString("imdb_id"))
-            .takeIf(imdbPattern::matches)
 
     fun catalogueDetails(item: CatalogueItem): CatalogueDetails {
         val token = credentials.tmdb() ?: throw ProviderFailure("Connect TMDB in Settings.")
@@ -666,7 +750,7 @@ internal class DirectProviders(
 
     private fun titleDetails(result: JSONObject, series: Boolean, token: String): CatalogueDetails {
         val certification = if (series) "content_ratings" else "release_dates"
-        val imdb = catalogueImdbId(result)
+        val imdb = resolvedCatalogueImdbId(result)
         val seasons = result.objects("seasons").mapNotNull { row ->
             val number = row.optInt("season_number", -1).takeIf { it >= 0 } ?: return@mapNotNull null
             number to safeText(row.optString("name").takeUnless { row.isNull("name") }.orEmpty(), token, 100)
@@ -756,7 +840,7 @@ internal class DirectProviders(
     }
 
     fun searchDownloads(identity: TitleIdentity, page: Int, policy: TorBoxSearchPolicy, deadline: Long): TorBoxSearchPage {
-        val query = normalizeTitle(identity.title).split(' ').take(10).joinToString(" ").take(200).trim()
+        val query = accountSearchQuery(identity)
         if (query.isEmpty()) return TorBoxSearchPage(emptyList(), false)
         val limit = 30
         val account = torBox()
@@ -785,10 +869,13 @@ internal class DirectProviders(
             // Keep missing, partial and pending metadata eligible for an authoritative per-ID check.
             // Known attachments such as subtitles do not make an otherwise complete file list ambiguous.
             val mayMatch = fileHints.isEmpty() || listed == null ||
-                fileHints.any { file -> file.identity?.let { identity.playMatch(it) != null } ?: true } ||
+                fileHints.any { file -> file.identity?.let {
+                    identity.season != null && it.season == null || identity.playMatch(it) != null
+                } ?: true } ||
                 (fileHints.size < listed.length() && fileHints.size + listed.objects().count(::torBoxSidecar) != listed.length())
             TorBoxSearchHit(TorBoxDownload(group, id), hash, mayMatch)
         }
+        scope.discovery?.accountHints(hits.count { !it.mayMatch })
         return TorBoxSearchPage(hits, rows.length() >= limit, incomplete = hits.size != rows.length())
     }
 
@@ -800,8 +887,13 @@ internal class DirectProviders(
             download.readItem(fresh = true) { endpoint, query ->
                 torRequest(endpoint, account.key, query, requestTimeout = connect, readTimeout = read)
             }
-        } ?: return missingTorBoxItem(newlySubmitted)
-        return torBoxStatus(item, group, account, target)
+        } ?: return missingTorBoxItem(newlySubmitted).also {
+            scope.discovery?.item(if (newlySubmitted) ItemEvidence.PENDING else ItemEvidence.MISSING_ITEM)
+        }
+        return torBoxStatus(item, group, account, target, scope.discovery).also { status ->
+            if (BuildConfig.MEMBER_REVIEW && target != null && status is TorBoxFileStatus.Ready)
+                FireTvReview.members(target, item, status.files)
+        }
     }
 
     fun orionSources(identity: TitleIdentity?): ProviderResults {
@@ -1070,7 +1162,13 @@ internal class DirectProviders(
                     continue
                 }
                 flaggedMatch = flaggedMatch ?: page.videos.issueFor(match)
-                val matches = page.files.filter { match(it) && files.putIfAbsent(it.ref, it) == null }
+                var rejected = 0
+                val matches = page.files.filter { file ->
+                    val eligible = match(file)
+                    if (!eligible) rejected++
+                    eligible && files.putIfAbsent(file.ref, file) == null
+                }
+                scope.discovery?.libraryRejected(rejected)
                 if (!page.hasMore || (stopWhen != null && matches.any(stopWhen))) continue
                 if (result.index < 19) next(result.group, result.index + 1) else warnings += partial(result.group)
             }
@@ -1122,25 +1220,13 @@ internal class DirectProviders(
     private fun searchOrion(identity: TitleIdentity): OrionSearch {
         val account = credentials.orion() ?: throw ProviderFailure("Orion credentials are missing.",
             problem = ProviderProblem.CONFIGURATION)
-        val params = mutableMapOf<String, Any>(
-            "mode" to "stream", "action" to "retrieve",
-            "type" to if (identity.season != null) "show" else "movie",
-            "streamtype" to "torrent", "protocoltorrent" to "magnet", "limitcount" to orionResultLimit,
-            "sortvalue" to "videoquality", "sortorder" to "descending",
-        )
-        if (identity.imdb != null) params["idimdb"] = identity.imdb.removePrefix("tt")
-        else params["query"] = identity.title + (identity.year?.let { " $it" } ?: "")
-        identity.season?.let { params["numberseason"] = it }
-        identity.episode?.let { params["numberepisode"] = it }
+        val params = orionSearchParameters(identity)
         val started = System.nanoTime()
-        val data = orionRequest(account, params)
+        val (data, kind) = orionRequest(account, params)
         val apiElapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
-        val rows = data.objects("streams")
-        val search = OrionPageEvidence.read(data, data.optJSONArray("streams")?.length() ?: 0)
+        val (rows, search) = orionPage(data)
         val details = search.details + "Orion API response · $apiElapsed ms"
-        if (data.length() == 0) return OrionSearch(emptyList(), details, search.incomplete)
-        if (data.optJSONArray("streams") == null) throw ProviderFailure("Orion did not return a stream list.",
-            problem = ProviderProblem.INCOMPATIBLE)
+        if (rows.isEmpty()) return OrionSearch(emptyList(), details, search.incomplete || kind == ReplyKind.UNKNOWN)
         val item = data.optJSONObject(if (identity.season != null) "show" else "movie")
             ?: throw ProviderFailure("Orion did not identify the requested title.", problem = ProviderProblem.INCOMPATIBLE)
         val meta = item.optJSONObject("meta") ?: JSONObject()
@@ -1153,26 +1239,13 @@ internal class DirectProviders(
         val season = number?.optInt("season", -1)?.takeIf { it >= 0 }
         val index = number?.optInt("episode", -1)?.takeIf { it > 0 }
         val candidate = TitleIdentity(title, year, season, index, imdb)
-        if (!identity.copy(season = null, episode = null).matches(candidate.copy(season = null, episode = null)) ||
-            (season != null && season != identity.season) || (index != null && index != identity.episode)) {
-            throw ProviderFailure("Orion returned a different title or episode. Search with its IMDb ID and episode number.")
+        if (!identity.matchesOrionItem(candidate)) {
+            throw ProviderFailure("Orion · ${boundedCount(rows.size)} rows rejected by identity. Check the title and episode.")
         }
         val verified = candidate.copy(season = identity.season, episode = identity.episode)
-        val sources = rows.take(orionResultLimit).mapNotNull { row ->
-            if (row.optJSONObject("stream")?.optString("type") != "torrent") return@mapNotNull null
+        val selection = selectOrionRows(identity, rows, season != null && index != null)
+        val sources = selection.matches.map { (row, hash) ->
             val file = row.optJSONObject("file")
-            val filename = file?.optString("name").orEmpty()
-            if (identity.season != null) {
-                val fileIdentity = TitleIdentity.parse(filename)
-                if (fileIdentity?.season != null && (fileIdentity.season != identity.season || fileIdentity.episode != identity.episode))
-                    return@mapNotNull null
-                if ((season == null || index == null) && fileIdentity?.season == null) return@mapNotNull null
-            }
-            val links = row.optJSONArray("links")
-            val magnet = (0 until (links?.length() ?: 0)).firstNotNullOfOrNull { magnetHash(links?.optString(it).orEmpty()) }
-            val declared = magnetHash("magnet:?xt=urn:btih:" + file?.optString("hash").orEmpty())
-            if (declared != null && magnet != null && declared != magnet) return@mapNotNull null
-            val hash = magnet ?: declared ?: return@mapNotNull null
             DiscoveredSource(hash, safeLabel(verified.display, account.appKey, account.userKey),
                 orionQualityLabel(row.optJSONObject("video")?.optString("quality").orEmpty()).orEmpty(),
                 safeLabel(row.optJSONObject("video")?.optString("codec").orEmpty(), account.appKey, account.userKey),
@@ -1181,7 +1254,7 @@ internal class DirectProviders(
                 safeLabel(file?.optString("container").orEmpty(), account.appKey, account.userKey),
                 provider = Provider.ORION, identity = verified, listing = OrionListingEvidence.read(row))
         }
-        return OrionSearch(sources, details, search.incomplete)
+        return OrionSearch(sources, details + selection.details, search.incomplete || selection.malformed > 0)
     }
 
     private fun cachedHashes(hashes: List<String>, policy: TorBoxSearchPolicy? = null): Set<String> {
@@ -1232,7 +1305,7 @@ internal class DirectProviders(
             // The fresh item and signature share one timeout, including on link renewal.
             val limit = timeout
             requestScope.withLinkDeadline(limit) { linkScope ->
-                ref.checkedLink(account) { endpoint, query ->
+                ref.checkedLink(account, linkScope.verifyPlaybackFile) { endpoint, query ->
                     linkScope.check()
                     torReply(endpoint, account.key, query, null, null, false, linkScope, limit, limit)
                 }
@@ -1260,7 +1333,17 @@ internal class DirectProviders(
         hashes: List<String>? = null, magnet: String? = null, cachedOnly: Boolean = false, requestTimeout: Int = timeout,
         requestScope: RequestScope = scope, diagnostic: String = Provider.TORBOX.name, readTimeout: Int = requestTimeout,
     ): JSONObject = tracked(diagnostic, Provider.TORBOX.label, requestScope) {
-        torData(torReply(endpoint, key, values, hashes, magnet, cachedOnly, requestScope, requestTimeout, readTimeout))
+        fun request() = torReply(endpoint, key, values, hashes, magnet, cachedOnly, requestScope, requestTimeout, readTimeout)
+        val stage = when {
+            requestScope.discovery == null -> null
+            endpoint == "downloads/search" -> DiscoveryStage.ACCOUNT
+            endpoint.endsWith("/mylist") -> DiscoveryStage.LIBRARY
+            endpoint.endsWith("/myitem") -> DiscoveryStage.ITEM
+            else -> null
+        }
+        if (stage == null) torData(request()) else requestScope.observeDiscovery(stage) { sample ->
+            sample.torBoxData(stage, request())
+        }
     }
 
     private fun torReply(
@@ -1320,28 +1403,21 @@ internal class DirectProviders(
         }
     }
 
-    private fun orionRequest(account: OrionAccount, values: Map<String, Any>): JSONObject = tracked(Provider.ORION) {
-        scope.open(URI("https://api.orionoid.com/"), timeout) { connection ->
-            writeBody(connection, form(values + mapOf("keyapp" to account.appKey, "keyuser" to account.userKey)),
-                "application/x-www-form-urlencoded")
-            checkStatus(Provider.ORION, connection.responseCode)
-            val response = JSONObject(connection.inputStream.bounded())
-            val result = response.optJSONObject("result")
-            val status = result?.optString("status")
-            val type = result?.optString("type").orEmpty()
-            if (status != "success") {
-                if (type in setOf("streammissing", "streamnone", "streamempty")) return@open JSONObject()
-                throw when {
-                    type == "subscriptionstreams" || type.contains("limit", true) ->
-                        ProviderFailure("Orion search rate limit reached.", true, ProviderProblem.RATE_LIMIT)
-                    type.contains("auth", true) || type.contains("key", true) ->
-                        ProviderFailure("Orion rejected the application or user key.", problem = ProviderProblem.AUTHENTICATION)
-                    else -> ProviderFailure("Orion could not complete the request. Test your connection in Settings.")
+    private fun orionRequest(account: OrionAccount, values: Map<String, Any>): Pair<JSONObject, ReplyKind> =
+        tracked(Provider.ORION) {
+            scope.observeDiscovery(DiscoveryStage.ORION) { sample ->
+                scope.open(URI("https://api.orionoid.com/"), timeout) { connection ->
+                    writeBody(connection, form(values + mapOf("keyapp" to account.appKey, "keyuser" to account.userKey)),
+                        "application/x-www-form-urlencoded")
+                    val code = connection.responseCode
+                    val delay = if (code == 429 || code in 500..599) retryAfterMillis(connection.getHeaderField("Retry-After")) else null
+                    val data = sample.orionData(code, values["mode"] as? String, delay) {
+                        connection.inputStream.bounded()
+                    }
+                    data to sample.kind
                 }
             }
-            response.optJSONObject("data") ?: JSONObject()
         }
-    }
 
     private fun writeBody(conn: HttpURLConnection, body: String?, type: String) {
         if (body == null) return
@@ -1454,13 +1530,16 @@ internal class DirectProviders(
             return TorBoxVideos(files, flagged, issues, downloadIssue)
         }
 
-        private fun downloadNames(file: JSONObject) = listOf("short_name", "name", "absolute_path").map(file::optString)
+        private fun downloadNames(file: JSONObject) = fileLabels.mapNotNull { file.opt(it) as? String }
 
         private fun downloadVideos(item: JSONObject, group: TorBoxGroup, account: TorBoxAccount,
                                    parentIssue: String?, ready: Boolean, issues: MutableMap<TorBoxRef, String>): List<TorBoxFile> {
             val id = downloadId(item, group)
             if (id <= 0) return emptyList()
-            val folder = safeLabel(item.optString("name"), account.key)
+            val pack = item.optString("name").replace('\\', '/')
+            val folder = safeLabel(pack, account.key)
+            // Keep the visible folder label short. A nested pack can also supply or contradict the series and season.
+            val packPath = if ('/' in pack) pack.split('/').map { safeLabel(it, account.key) } else emptyList()
             return item.objects("files").mapNotNull { file ->
                 val fileId = file.fileId() ?: return@mapNotNull null
                 val ref = TorBoxRef(account.id, group, id, fileId)
@@ -1468,12 +1547,17 @@ internal class DirectProviders(
                     ?: flaggedMessage.takeIf { file.optBoolean("zipped") }
                 if (issue != null) issues[ref] = issue
                 if (!ready && issue == null) return@mapNotNull null
-                val names = downloadNames(file)
-                val name = names.asSequence().map { safeLabel(it, account.key) }.firstOrNull(::mediaFile)
-                    ?: return@mapNotNull null
-                val parent = names.asSequence().map { it.replace('\\', '/') }.filter { '/' in it }
-                    .map { safeLabel(it.substringBeforeLast('/'), account.key) }.firstOrNull(String::isNotBlank)
-                TorBoxFile(ref, name, folder, file.optLong("size", -1).takeIf { it > 0 }, parent)
+                if (file.hasInvalidLabel()) return@mapNotNull null
+                val names = downloadNames(file).filter(String::isNotBlank)
+                val labels = names.map { safeLabel(it, account.key) }.filter(String::isNotBlank).distinct()
+                val name = labels.firstOrNull(::mediaFile) ?: return@mapNotNull null
+                if (names.any { it.substringAfterLast('.', "").lowercase(Locale.ROOT) in torBoxSidecarExtensions })
+                    return@mapNotNull null
+                val parents = (packPath + names.flatMap { path ->
+                    path.replace('\\', '/').split('/').dropLast(1).map { safeLabel(it, account.key) }
+                }).filter(String::isNotBlank).distinct()
+                TorBoxFile(ref, name, folder, file.optLong("size", -1).takeIf { it > 0 },
+                    parents.joinToString("/").ifBlank { null }, labels - name)
             }
         }
 
@@ -1481,4 +1565,45 @@ internal class DirectProviders(
             cleanName(value).takeUnless { label -> keys.any { it.isNotEmpty() && label.contains(it) } }.orEmpty()
         private fun checkStatus(provider: Provider, code: Int) = verifyProviderHttp(provider.label, code)
     }
+}
+
+// Run inside tracked(), before a successful connection can be recorded.
+internal fun orionResponseData(response: JSONObject, mode: String?): JSONObject {
+    val result = response.optJSONObject("result")
+    val status = result?.opt("status") as? String
+    val type = (result?.opt("type") as? String).orEmpty()
+    if (status != "success") {
+        if (status.isNullOrBlank()) throw ProviderFailure("Orion returned an incomplete response.",
+            problem = ProviderProblem.INCOMPATIBLE)
+        if (mode == "stream" && type in setOf("streammissing", "streamnone", "streamempty"))
+            return JSONObject()
+        throw when {
+            type == "subscriptionstreams" || type.contains("limit", true) ->
+                ProviderFailure("Orion search rate limit reached.", true, ProviderProblem.RATE_LIMIT)
+            type.contains("auth", true) || type.contains("key", true) ->
+                ProviderFailure("Orion rejected the application or user key.", problem = ProviderProblem.AUTHENTICATION)
+            else -> ProviderFailure("Orion could not complete the request. Test your connection in Settings.")
+        }
+    }
+    // A malformed success envelope is not an empty, completed search.
+    val data = response.optJSONObject("data") ?: throw ProviderFailure(
+        "Orion returned an incomplete response. Retry the connection.", problem = ProviderProblem.INCOMPATIBLE)
+    if (mode == "stream" && data.length() > 0 && data.optJSONArray("streams") == null)
+        throw ProviderFailure("Orion did not return a stream list.", problem = ProviderProblem.INCOMPATIBLE)
+    if (mode == "user" && (data.length() == 0 || data.has("streams") && data.isNull("id")))
+        throw ProviderFailure("Orion did not verify this account.", problem = ProviderProblem.INCOMPATIBLE)
+    return data
+}
+
+internal fun orionPage(data: JSONObject): Pair<List<JSONObject>, OrionPageEvidence> {
+    val streams = data.optJSONArray("streams")
+    val count = streams?.length() ?: 0
+    val page = OrionPageEvidence.read(data, count)
+    val checked = minOf(count, orionResultLimit)
+    val rows = (0 until checked).mapNotNull { index ->
+        streams?.optJSONObject(index)?.takeIf { !(it.optJSONObject("stream")?.opt("type") as? String).isNullOrBlank() }
+    }
+    if (rows.size == checked) return rows to page
+    return rows to page.copy(incomplete = true,
+        details = page.details + "Orion · Some results could not be read. Retry the search.")
 }

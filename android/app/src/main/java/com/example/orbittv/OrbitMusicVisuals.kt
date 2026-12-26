@@ -10,13 +10,21 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class MusicVisual(val label: String) {
-    XBOX("Xbox"), SCOPE("Oscilloscope"), LINES("Falling Lines");
+    XBOX("Xbox"), SCOPE("Oscilloscope"), LINES("Falling Lines"), PLASMA_TERRAIN("Neon Rift"), OBSIDIAN("Obsidian"), PRISM("Prism"), PHOSPHOR("Phosphor");
+
+    val usesCanvas get() = this == LINES || this == SCOPE
+    val dimensionGpu get() = this == OBSIDIAN || this == PRISM || this == PHOSPHOR
+    val dimensionFamily get() = dimensionGpu || this == PLASMA_TERRAIN
 
     companion object {
         fun saved(value: String?) = when (value?.trim()?.lowercase()) {
             // Nebula was removed; anyone who had it selected moves to the restored Oscilloscope.
             "nebula", "oscilloscope", "scope" -> SCOPE
             "lines", "flowing lines", "falling lines" -> LINES
+            "plasma-terrain", "plasma_terrain", "plasma terrain", "neon rift", "neon-rift", "neon_rift" -> PLASMA_TERRAIN
+            "obsidian" -> OBSIDIAN
+            "prism" -> PRISM
+            "phosphor" -> PHOSPHOR
             else -> XBOX
         }
     }
@@ -55,7 +63,8 @@ internal enum class VisualAdjustment(val label: String, val min: Int, val max: I
     companion object {
         /** Adjustments each visualizer actually reads, matching the web and Linux settings for the same style. */
         fun available(mode: MusicVisual): List<VisualAdjustment> = when (mode) {
-            MusicVisual.XBOX -> listOf(SPEED, SENSITIVITY, BRIGHTNESS)
+            MusicVisual.XBOX, MusicVisual.PLASMA_TERRAIN, MusicVisual.OBSIDIAN, MusicVisual.PRISM -> listOf(SPEED, SENSITIVITY, BRIGHTNESS)
+            MusicVisual.PHOSPHOR -> listOf(SENSITIVITY, BRIGHTNESS)
             MusicVisual.SCOPE -> entries.filterNot { it == SPEED || it == BASS }
             MusicVisual.LINES -> entries
         }
@@ -108,17 +117,47 @@ internal class VisualPreferences(private val preferences: SharedPreferences) {
         preferences.edit().putString(key(mode, "quality"), quality.name).apply()
     }
 
+    fun world() = PrismWorld.saved(preferences.getString(key(MusicVisual.PRISM, "world"), null))
+    fun setWorld(world: PrismWorld) {
+        preferences.edit().putString(key(MusicVisual.PRISM, "world"), world.name).apply()
+    }
+
+    fun palette(mode: MusicVisual) = DimensionPalette.saved(preferences.getString(key(mode, "palette"), null))
+    fun setPalette(mode: MusicVisual, palette: DimensionPalette) {
+        preferences.edit().putString(key(mode, "palette"), palette.name).apply()
+    }
+
+    fun phosphorMode(): PhosphorMode {
+        val value = preferences.getString(key(MusicVisual.PHOSPHOR, "trace"), null)
+        return PhosphorMode.entries.firstOrNull { it.name == value } ?: PhosphorMode.XY
+    }
+
+    fun setPhosphorMode(mode: PhosphorMode) {
+        preferences.edit().putString(key(MusicVisual.PHOSPHOR, "trace"), mode.name).apply()
+    }
+
+    fun ambientWhenPaused(mode: MusicVisual) = preferences.getBoolean(key(mode, "ambient-when-paused"), true)
+    fun setAmbientWhenPaused(mode: MusicVisual, value: Boolean) {
+        preferences.edit().putBoolean(key(mode, "ambient-when-paused"), value).apply()
+    }
+
     fun options(mode: MusicVisual) = MusicVisualOptions(
         value(mode, VisualAdjustment.SPEED) / 100f, value(mode, VisualAdjustment.SENSITIVITY) / 100f,
         value(mode, VisualAdjustment.SMOOTHING) / 100f, value(mode, VisualAdjustment.BASS) / 100f,
         value(mode, VisualAdjustment.THICKNESS) / 100f, value(mode, VisualAdjustment.BRIGHTNESS) / 100f,
-        value(mode, VisualAdjustment.GLOW) / 100f, quality(mode)
+        value(mode, VisualAdjustment.GLOW) / 100f, quality(mode), world(), palette(mode), phosphorMode(), ambientWhenPaused(mode)
     )
 
     fun restore(mode: MusicVisual) {
         val edit = preferences.edit()
         VisualAdjustment.entries.forEach { edit.remove(key(mode, it.name)) }
         edit.remove(key(mode, "quality"))
+        if (mode.dimensionFamily) {
+            edit.remove(key(mode, "palette"))
+            edit.remove(key(mode, "ambient-when-paused"))
+        }
+        if (mode == MusicVisual.PRISM) edit.remove(key(mode, "world"))
+        if (mode == MusicVisual.PHOSPHOR) edit.remove(key(mode, "trace"))
         if (mode == MusicVisual.LINES) edit.remove("orbit-visualizer-line-speed")
         edit.apply()
     }
@@ -127,7 +166,11 @@ internal class VisualPreferences(private val preferences: SharedPreferences) {
 internal data class MusicVisualOptions(
     val speed: Float = 1f, val sensitivity: Float = 1f, val smoothing: Float = .46f, val bass: Float = 1f,
     val thickness: Float = 1.4f, val brightness: Float = 1f, val glow: Float = .5f,
-    val quality: VisualQuality = VisualQuality.AUTO
+    val quality: VisualQuality = VisualQuality.AUTO,
+    val world: PrismWorld = PrismWorld.JOURNEY,
+    val palette: DimensionPalette = DimensionPalette.ORIGINAL,
+    val phosphorMode: PhosphorMode = PhosphorMode.XY,
+    val ambientWhenPaused: Boolean = true
 )
 
 /** The Linux Canvas scene reads the same full-rate Web Audio PCM window as Xbox. */

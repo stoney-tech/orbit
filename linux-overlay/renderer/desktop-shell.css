@@ -79,6 +79,19 @@ body[data-platform=linux] .orbit-shell-backdrop {
   radial-gradient(ellipse at 20% 72%,color-mix(in srgb,var(--liquid-background2,#1d2638) 82%,transparent),transparent 55%);
 }
 .orbit-shell-backdrop[data-preset=none] .orbit-shell-backdrop-orbit { opacity:0; }
+.orbit-shell-backdrop[data-effects=off] .orbit-shell-backdrop-orbit {opacity:0;}
+.orbit-shell-backdrop[data-rendered=true] .orbit-shell-backdrop-orbit {opacity:0;}
+.orbit-shell-backdrop .orbit-visualizer[data-visualizer-background=true] {
+ position:absolute; inset:0; width:100%; height:100%; opacity:var(--orbit-ambient-opacity,.45);
+}
+.orbit-desktop-shell:has(.embedded-mpv-player,.orbit-stream-shell:not([hidden]) .center-video,.music-desktop:not([hidden]) .now-playing.visualizing:popover-open,.orbit-shell-settings[data-section=visualizers])
+ .orbit-shell-backdrop .orbit-visualizer {display:none;}
+html[data-orbit-background-reactive=true] .orbit-shell-backdrop-motion {
+ --orbit-native-stroke:color-mix(in srgb,var(--orbit-shell-tint) calc(16% * var(--orbit-ambient-glow,.65) + 7% * var(--orbit-audio-treble,0)),transparent);
+ --orbit-native-wash:radial-gradient(ellipse at 76% 24%,color-mix(in srgb,var(--orbit-shell-tint) calc(var(--orbit-quality-scale) * (var(--orbit-ambient-glow,.65) * 40% + var(--orbit-audio-bass,0) * 12%)),transparent),transparent 43%),
+ radial-gradient(ellipse at 18% 68%,color-mix(in srgb,var(--liquid-secondary,#927af5) calc(7% + var(--orbit-audio-mids,0) * 9%),transparent),transparent 55%);
+}
+
 html[data-orbit-background-reactive=true] .orbit-shell-backdrop-motion {
  --orbit-energy:clamp(0,var(--orbit-audio-energy,0),1);
 }

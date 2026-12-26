@@ -80,7 +80,7 @@ class OrbitMediaProvider : ContentProvider() {
                     } else if (extended == null) extended = VideoRangeFiles.open(context, budget)
                 }
                 if (ahead != null) {
-                    return ahead.read(offset, size, data, extended)
+                    return ahead.read(offset, size, data, extended).also { session.trace?.rangeFailure = null }
                 }
                 // Non-TorBox providers retain their own range and cancellation policy.
                 var written = 0
@@ -112,6 +112,8 @@ class OrbitMediaProvider : ContentProvider() {
             } catch (_: CancellationException) {
                 throw ErrnoException("Orbit video seek", OsConstants.EINTR)
             } catch (failure: Exception) {
+                val cause = if (failure is TorBoxPrefetchFailure) failure.cause else failure
+                if (cause is java.io.IOException) session.trace?.rangeFailure = openFailure(cause)
                 if (failure is TorBoxPrefetchFailure) {
                     session.trace?.stage("TorBox prefetch failed · ${(failure.cause as? ProviderFailure)?.problem ?: failure.cause?.javaClass?.simpleName}")
                     throw ErrnoException("TorBox prefetch failed", OsConstants.EIO)

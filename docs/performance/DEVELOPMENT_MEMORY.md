@@ -54,3 +54,9 @@ Timing samples on this VM stayed in the same band as the audit's single sample. 
 ## Recommended next actions
 
 Trace `OrbitMotionView` and `render()` on a Fire Stick or a low-RAM Android device before editing them. Do not rewrite catalogue spelling or remove glass, dash/hls splitting, or the liquid-glass quality drop.
+
+## Cross-platform review · 2026-12-26
+
+This source update covers episode identity and discovery diagnostics, verified-source recovery and cancellation, TV focus and transport, native Android progress labels, shared visualizer inputs, desktop packaging checks and platform-specific fullscreen handling. The local workflow is documented in [Local Orbit checks](../DEV_WORKFLOW.md).
+
+Controlled TV playback verified a switch to another eligible source without an additional selection, plus pause, seek and cold restoration. The isolated Android run verified the returning Resume label. Desktop fixture checks cover exact matching and ready-file startup recovery. These scopes do not establish live provider availability, speaker audibility, physical handset latency, sustained graphics performance or native Windows operation. The branch contains source and tests only. Release qualification remains open.

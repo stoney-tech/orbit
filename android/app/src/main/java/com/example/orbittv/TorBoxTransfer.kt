@@ -18,7 +18,7 @@ internal class TorBoxTransfer(
     prepared: TorBoxTransfer? = null,
 ) {
     private var address: CdnAddress = prepared?.address ?: run {
-        scope.playbackTrace?.stage("Resolving file · ${ref.group.path} item=${ref.download} file=${ref.file}")
+        scope.playbackTrace?.stage("Resolving exact TorBox file")
         status("Resolving the TorBox file link…")
         providers.source(ref, scope)
     }
@@ -55,6 +55,10 @@ internal class TorBoxTransfer(
             request(offset, offset + count - 1, coalescing = large) { input, _ ->
                 streamChunks(input, count, emit)
             }
+        } catch (failure: javax.net.ssl.SSLException) {
+            if (scope.verifyPlaybackFile == null) throw failure
+            // A rejected TLS stream is never a transient read-ahead retry.
+            throw providerNetworkError("TorBox media storage", failure)
         } catch (_: LargerRangeRejected) {
             // Only a 416 with the original size and strong ETag permits this fallback.
             child.check()
@@ -79,7 +83,7 @@ internal class TorBoxTransfer(
                 }
                 else -> providerNetworkError("TorBox media storage", failure)
             }
-            throw ProviderFailure(problem.message.orEmpty(), problem = problem.problem)
+            throw ProviderFailure(problem.message.orEmpty(), problem = problem.problem, retryAfterMs = problem.retryAfterMs)
         }
     }
 
@@ -138,6 +142,12 @@ internal class TorBoxTransfer(
                 if (coalescing && code == 416 && previousTag != null &&
                     connection.getHeaderField("ETag") == previousTag &&
                     connection.getHeaderField("Content-Range") == "bytes */$previousSize") throw LargerRangeRejected()
+                if (scope.verifyPlaybackFile != null && (code == 429 || code in 500..599)) {
+                    val delay = retryAfterMillis(connection.getHeaderField("Retry-After"))
+                    if (code == 429 || (delay ?: 0) > 0)
+                        throw ProviderFailure("Media storage requested backoff.", problem = ProviderProblem.RATE_LIMIT,
+                            retryAfterMs = delay)
+                }
                 validateStatus(code)
                 val window = ByteWindow.parse(connection.getHeaderField("Content-Range"))
                 if (window == null || window.first != offset || window.last != minOf(end, window.total - 1) ||
@@ -184,6 +194,15 @@ internal class TorBoxTransfer(
 
     // A known strong validator protects resumable downloads against changes at the same path.
     val validator get() = previousTag
+}
+
+internal fun retryAfterMillis(header: String?, now: Long = System.currentTimeMillis()): Long? {
+    val value = header?.takeIf { it.length <= 128 }?.trim() ?: return null
+    value.toLongOrNull()?.takeIf { it >= 0 }?.let { return it.coerceAtMost(Long.MAX_VALUE / 1_000) * 1_000 }
+    return runCatching {
+        val date = java.time.ZonedDateTime.parse(value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+        (date.toInstant().toEpochMilli() - now).coerceAtLeast(0L)
+    }.getOrNull()
 }
 
 /** Detect JSON, HTML, XML and playlists even when a server labels them as binary. */

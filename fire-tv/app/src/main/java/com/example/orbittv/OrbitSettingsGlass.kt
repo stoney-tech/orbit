@@ -108,7 +108,7 @@ internal class SettingsGlass(
             background = pressedSurface(selected, outlined)
             if (television) showOrbitTvFocus(12)
             setPadding(dp(10), dp(7), dp(10), dp(7))
-            val selectedTone = OrbitGlass.readableAccent(accent)
+            val selectedTone = if (television) TvPillColors.ink else OrbitGlass.readableAccent(accent)
             val titleView = label(title, 14, true, if (selected) selectedTone else OrbitStyle.text)
             val accents = mutableListOf<OrbitIcon>()
             if (swatch != null) {
@@ -147,7 +147,7 @@ internal class SettingsGlass(
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(7) })
             }
-            if (selected) observeAccent?.invoke { color ->
+            if (selected && !television) observeAccent?.invoke { color ->
                 if (isAttachedToWindow) {
                     val tone = OrbitGlass.readableAccent(color)
                     titleView.setTextColor(tone)
@@ -157,6 +157,10 @@ internal class SettingsGlass(
             setOnClickListener { action(it) }
         }
 
+    private fun paintTvPress(pressed: GradientDrawable, selected: Boolean) {
+        TvGlassSurfaces.trackPress(context, pressed, selected, 0x5449838b)
+    }
+
     private fun pressedSurface(selected: Boolean, outlined: Boolean = false): StateListDrawable {
         fun state() = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
@@ -164,13 +168,15 @@ internal class SettingsGlass(
         val pressed = state()
         val rest = state()
         if (television) {
-            pressed.setColor(0x5449838b)
+            paintTvPress(pressed, selected)
             val quietOrGlass = if (selected || outlined) {
                 glassMaterial.fallbackSurface(context, GlassRole.CONTROL, accent, emphasized = selected,
                     liveTint = selected).apply { cornerRadius = dp(12).toFloat() }
             } else rest.apply { setColor(Color.TRANSPARENT) }
             return StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_pressed, android.R.attr.state_enabled), pressed)
+                if (selected) addState(intArrayOf(android.R.attr.state_enabled),
+                    TvGlassSurfaces.activePill(context, 12, glassMaterial, accent))
                 addState(intArrayOf(), quietOrGlass)
             }
         }

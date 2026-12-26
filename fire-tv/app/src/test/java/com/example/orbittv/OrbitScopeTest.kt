@@ -12,6 +12,7 @@ class OrbitScopeTest {
             "Line thickness", "Brightness", "Glow intensity")
         for (tv in listOf(false, true)) {
             assertEquals(xbox, VisualAdjustment.available(MusicVisual.XBOX, tv).map { it.label })
+            assertEquals(xbox, VisualAdjustment.available(MusicVisual.TUBES, tv).map { it.label })
             assertEquals(lines, VisualAdjustment.available(MusicVisual.LINES, tv).map { it.label })
         }
     }
@@ -27,8 +28,8 @@ class OrbitScopeTest {
     }
 
     @Test fun nebulaIsGoneAndSavedChoicesMoveToTheOscilloscope() {
-        assertEquals(listOf(MusicVisual.XBOX, MusicVisual.SCOPE, MusicVisual.LINES), MusicVisual.available(television = false))
-        assertEquals(listOf(MusicVisual.XBOX, MusicVisual.LINES, MusicVisual.SCOPE), MusicVisual.available(television = true))
+        assertEquals(listOf(MusicVisual.XBOX, MusicVisual.SCOPE, MusicVisual.LINES, MusicVisual.TUBES, MusicVisual.PLASMA_TERRAIN, MusicVisual.OBSIDIAN, MusicVisual.PRISM, MusicVisual.PHOSPHOR), MusicVisual.available(television = false))
+        assertEquals(listOf(MusicVisual.XBOX, MusicVisual.LINES, MusicVisual.SCOPE, MusicVisual.TUBES, MusicVisual.PLASMA_TERRAIN, MusicVisual.OBSIDIAN, MusicVisual.PRISM, MusicVisual.PHOSPHOR), MusicVisual.available(television = true))
         for (television in listOf(false, true)) for (saved in listOf("Nebula", "nebula", "NEBULA", "Oscilloscope", "scope")) {
             assertEquals(MusicVisual.SCOPE, MusicVisual.saved(saved, television))
         }

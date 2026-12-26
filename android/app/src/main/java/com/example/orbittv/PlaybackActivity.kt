@@ -105,7 +105,14 @@ class PlaybackActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // A process-local claim and its private descriptor cannot be recovered
+        // from a saved Fragment. Do not inflate it or start an implicit retry.
+        val staleEpisode = savedInstanceState != null && media?.episodeFiles?.isNotEmpty() == true
+        super.onCreate(if (staleEpisode) null else savedInstanceState)
+        if (staleEpisode) {
+            finish()
+            return
+        }
         pluginHistory = intent.getSerializableExtra(playbackMovieExtra, Movie::class.java)?.pluginPlayback?.let {
             OrbitPluginHistory(applicationContext, it)
         }
@@ -290,7 +297,10 @@ class PlaybackActivity : FragmentActivity() {
         setContentView(root)
         root.requestApplyInsets()
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { exitOrFinish() }
-        if (savedInstanceState == null) {
+        val initial = requireNotNull(media)
+        if (initial.episodeFiles.isNotEmpty()) {
+            beginEpisode(initial)
+        } else if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction().replace(R.id.video_container, PlaybackVideoFragment()).commit()
         }
         mediaControlsBound = bindService(Intent(this, OrbitAudioService::class.java), mediaConnection, Context.BIND_AUTO_CREATE)
@@ -309,7 +319,7 @@ class PlaybackActivity : FragmentActivity() {
         window.hideOrbitSystemBars()
         if (isFinishing) return
         root.post(ticker)
-        revealControls()
+        if (attemptStatus?.visibility != View.VISIBLE) revealControls()
     }
 
     override fun onPause() {
@@ -320,12 +330,20 @@ class PlaybackActivity : FragmentActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        // No delayed player launch from a backgrounded loading surface.
+        if (episodeSession != null && resolvingEpisode && !isFinishing) finish()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         if (::subtitles.isInitialized) subtitles.destroy()
         if (::markers.isInitialized) markers.close()
         if (::panels.isInitialized) panels.destroy()
         pluginHistory?.close()
-        episodeRequest?.cancel()
+        episodeSession?.cycle?.cancel()
+        cancelEpisodeRequest()
+        streamRequest?.cancel()
         episodeWorker.shutdownNow()
         mediaControls?.releaseVideo(this)
         if (mediaControlsBound) unbindService(mediaConnection)
@@ -339,6 +357,12 @@ class PlaybackActivity : FragmentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (episodeSession != null && keyCode == KeyEvent.KEYCODE_MEDIA_STOP) {
+            stopFromMediaSession()
+            return true
+        }
+        if (attemptStatus?.visibility == View.VISIBLE && keyCode !in setOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK))
+            return super.onKeyDown(keyCode, event)
         return when (keyCode) {
             KeyEvent.KEYCODE_SPACE -> { fragment?.togglePlayback(); revealControls(); true }
             KeyEvent.KEYCODE_ESCAPE -> { exitOrFinish(); true }
@@ -419,9 +443,14 @@ class PlaybackActivity : FragmentActivity() {
     internal fun abandonVideoAudioFocus() { mediaControls?.abandonVideoFocus(this) }
     internal fun publishVideoTransport() { mediaControls?.videoChanged(this) }
     internal fun requestsVideoAudio() = fragment?.videoAudioRequested == true
-    internal fun resumeFromMediaSession() { fragment?.resumePlayback() }
-    internal fun pauseFromMediaSession() { fragment?.pausePlayback() }
-    internal fun pauseFromAudioFocus() { fragment?.pauseForAudioFocus() }
+    private fun setPendingPause(paused: Boolean) {
+        val session = episodeSession ?: return
+        if (resolvingEpisode && fragment == null)
+            session.handoff = session.handoff?.copy(paused = paused) ?: VideoHandoff(0L, 0L, paused, 1.0)
+    }
+    internal fun resumeFromMediaSession() { fragment?.resumePlayback() ?: setPendingPause(false) }
+    internal fun pauseFromMediaSession() { fragment?.pausePlayback() ?: setPendingPause(true) }
+    internal fun pauseFromAudioFocus() { fragment?.pauseForAudioFocus() ?: setPendingPause(true) }
     internal fun stopFromMediaSession() {
         fragment?.pausePlayback()
         finish()
@@ -519,6 +548,7 @@ class PlaybackActivity : FragmentActivity() {
             return null
         }
         scope.check()
+        opened.episodeRequest?.let { return it }
         OrbitLibrary(applicationContext).let { library ->
             library.add(listOf(opened.entry))
             library.played(opened.entry)
@@ -529,11 +559,35 @@ class PlaybackActivity : FragmentActivity() {
 
     internal fun switchSource(source: PlayerSource) {
         val current = media ?: return
+        val session = episodeSession
+        if (session != null && !source.cachedReference) {
+            val target = session.target
+            val id = source.entry.playbackIdentity() ?: return
+            val match = target.playMatch(id) ?: return
+            val file = session.request.episodeFiles.firstOrNull { it.locator == source.entry.uri }
+                ?: EpisodeFile(source.entry.uri, source.entry.originalName, id, match == PlayMatch.VERIFIED)
+            val select = {
+                fragment?.let(session::retain)
+                beginEpisode(current.copy(rememberedEpisodeFile = null, episodeFiles = listOf(file) + session.request.episodeFiles.filter { it.key != file.key },
+                    sourceKey = file.locator, handoff = session.handoff))
+            }
+            if (file.verified) select()
+            else AlertDialog.Builder(this).setTitle("Confirm playback source")
+                .setMessage("Does this file match ${target.match.display}?\n\n${file.name}")
+                .setPositiveButton("Play this file") { _, _ -> select() }.setNegativeButton("Cancel", null).showOrbitDialog()
+            return
+        }
+        if (session != null) fragment?.let(session::retain)
         openResolved("Opening source…", preservePlaybackSettings = true) { scope ->
             val opened = if (source.cachedReference) {
                 val identity = playerMedia.identity ?: throw ProviderFailure("This cached reference needs a verified title.")
                 PlaybackLookup(applicationContext, scope).openCachedMagnet(identity, source.entry.uri)
             } else OpenedVideo(source.entry, playerMedia.resolve(source.entry, scope))
+            opened.episodeRequest?.let { selected ->
+                val other = current.episodeFiles.filterNot { file -> selected.episodeFiles.any { it.key == file.key } }
+                return@openResolved selected.copy(episodeFiles = selected.episodeFiles + other,
+                    resumeSource = current.resumeSource, handoff = session?.handoff)
+            }
             val previous = playerMedia.currentSource
             val alternatives = listOf(PlaybackSourceOption(previous, current.releaseName.orEmpty(),
                 resolutionTag(current.releaseName.orEmpty()))) + current.sourceOptions.filter { it.locator != source.entry.uri }
@@ -566,6 +620,11 @@ class PlaybackActivity : FragmentActivity() {
                 episodeRequest = null
                 result.onSuccess { movie ->
                     if (movie != null) {
+                        if (movie.episodeFiles.isNotEmpty() && preservePlaybackSettings && episodeSession != null) {
+                            fragment?.let { episodeSession?.retain(it) }
+                            beginEpisode(movie.copy(handoff = episodeSession?.handoff))
+                            return@runOnUiThread
+                        }
                         val video = fragment
                         val handoff = video?.takeIf { preservePlaybackSettings }?.let {
                             val sameFile = movie.sourceKey == playerMedia.currentSource
@@ -580,8 +639,9 @@ class PlaybackActivity : FragmentActivity() {
                         AlertDialog.Builder(this).setTitle("Choose a file")
                             .setItems(choice.files.map { file -> file.entry.originalName.ifBlank { file.entry.title } }.toTypedArray()) { _, index ->
                                 openResolved("Opening source…") { request ->
-                                    val file = PlaybackLookup(applicationContext, request).open(choice.target, choice.files[index])
-                                    Movie(title = choice.target.title, videoUrl = file.uri, resumeSource = file.entry.uri,
+                                    val file = PlaybackLookup(applicationContext, request)
+                                        .selected(choice.target, choice.files[index], choice.files)
+                                    file.episodeRequest ?: Movie(title = choice.target.title, videoUrl = file.uri, resumeSource = file.entry.uri,
                                         identity = choice.target, releaseName = file.entry.originalName)
                                 }
                             }.setNegativeButton("Cancel", null).showOrbitDialog()
@@ -596,6 +656,7 @@ class PlaybackActivity : FragmentActivity() {
     }
 
     private fun revealControls() {
+        if (attemptStatus?.visibility == View.VISIBLE) return
         if (chrome.visibility != View.VISIBLE) {
             chrome.visibility = View.VISIBLE
             fragment?.placeSubtitlesAboveControls(true)
@@ -630,7 +691,153 @@ class PlaybackActivity : FragmentActivity() {
         revealControls()
     }
 
+    // The Activity, transport owner and loading surface survive every attempt. Only
+    // its released mpv fragment and per-file subtitle/marker state are replaced.
+    private var episodeSession: AndroidEpisodeSession? = null
+    private var episodeWatch: WatchPlayback? = null
+
+    // A replacement fragment must share the sequence and last checkpoint of the
+    // original episode. A sign-out or account change must never reuse the old owner.
+    internal fun episodeWatchPlayback(started: WatchPlayback?): WatchPlayback? {
+        if (episodeSession == null) return started
+        return continuingEpisodeWatch(episodeWatch, started).also { episodeWatch = it }
+    }
+    private var streamRequest: RequestScope? = null
+    private var attemptStatus: LinearLayout? = null
+
+    private fun cancelEpisodeRequest() {
+        val scope = episodeRequest ?: return
+        episodeRequest = null
+        scope.cancel()
+    }
+
+    private fun beginEpisode(movie: Movie) {
+        cancelEpisodeRequest()
+        episodeSession?.cycle?.cancel()
+        val session = AndroidEpisodeSession(applicationContext, movie)
+        episodeSession = session
+        openNextFile(session)
+    }
+
+    private fun releaseEpisodeStream() {
+        seeking = false
+        skipMarkerButton.visibility = View.GONE
+        val player = fragment
+        if (player != null) {
+            player.releasePlayback()
+            supportFragmentManager.beginTransaction().remove(player).commitNow()
+        }
+        streamRequest?.cancel()
+        streamRequest = null
+    }
+
+    private fun openNextFile(session: AndroidEpisodeSession) {
+        if (isDestroyed || isFinishing || episodeSession !== session) return
+        if (supportFragmentManager.isStateSaved) { finish(); return }
+        releaseEpisodeStream()
+        val attempt = session.next()
+        if (attempt == null) {
+            resolvingEpisode = false
+            attemptStatus?.visibility = View.GONE
+            showEpisodeFailure(session)
+            return
+        }
+        val scope = RequestScope()
+        episodeRequest = scope
+        resolvingEpisode = true
+        askedToRetry = false
+        openingMessage = if (attempt.first) "Opening video…" else "Trying next source…"
+        panels.close()
+        volumeOpen = false
+        volumeBar.visibility = View.GONE
+        chrome.visibility = View.INVISIBLE
+        val strip = attemptStatus ?: row().also { box ->
+            box.addView(label("", 16))
+            box.addView(Button(this).apply {
+                text = "Cancel"
+                setOnClickListener { finish() }
+            }, LinearLayout.LayoutParams(-2, dp(48)).apply { marginStart = dp(16) })
+            root.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { topMargin = dp(70) })
+            attemptStatus = box
+        }
+        (strip.getChildAt(0) as TextView).text = openingMessage
+        strip.visibility = View.VISIBLE
+        strip.getChildAt(1).requestFocus()
+        val trace = PlaybackDiagnostics.begin(session.target)
+        scope.playbackTrace = trace
+        trace.stage("Episode source ${attempt.ordinal} · ${session.cycle.reasons}")
+        episodeWorker.execute {
+            val result = runCatching { scope.limitSearch(40_000) { session.resolve(scope, attempt).also { scope.check() } } }
+            runOnUiThread {
+                if (episodeRequest !== scope || session !== episodeSession || !session.cycle.owns(attempt) ||
+                    isFinishing || isDestroyed || supportFragmentManager.isStateSaved) {
+                    scope.cancel()
+                    return@runOnUiThread
+                }
+                episodeRequest = null
+                result.onSuccess { uri ->
+                    streamRequest = scope
+                    val opened = session.opened(attempt, uri)
+                    intent.putExtra(playbackMovieExtra, opened)
+                    playerMedia.movie = opened
+                    markers.close()
+                    subtitles.destroy()
+                    extrasContext = PlaybackExtrasContext(opened)
+                    markers = PlaybackMarkers(this, extrasContext)
+                    subtitles = PlaybackSubtitles(this, extrasContext, { fragment }) { panels.subtitleResultsChanged() }
+                    resolvingEpisode = false
+                    strip.visibility = View.GONE
+                    revealControls()
+                    supportFragmentManager.beginTransaction().replace(R.id.video_container, PlaybackVideoFragment()).commitNow()
+                }.onFailure { failure ->
+                    scope.cancel()
+                    if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) {
+                        finish()
+                        return@onFailure
+                    }
+                    val reason = openFailure(failure)
+                    trace.stage("Source rejected · ${reason.label}")
+                    if (session.cycle.fail(attempt, reason)) openNextFile(session)
+                }
+            }
+        }
+    }
+
+    private fun showEpisodeFailure(session: AndroidEpisodeSession) {
+        val reason = session.cycle.reasons.ifBlank { "No eligible files remain." }
+        AlertDialog.Builder(this).setTitle("No source could play this episode").setMessage(reason)
+            .setPositiveButton("Retry") { _, _ ->
+                beginEpisode(session.request.copy(handoff = session.handoff, resumeSource = media?.resumeSource))
+            }
+            .setNeutralButton("Choose source") { _, _ ->
+                val files = session.request.episodeFiles
+                AlertDialog.Builder(this).setTitle("Choose source")
+                    .setItems(files.map { it.name.ifBlank { "Saved file" } }.toTypedArray()) { _, index ->
+                        val file = files[index]
+                        val choose = {
+                            beginEpisode(session.request.copy(episodeFiles = listOf(file), rememberedEpisodeFile = null,
+                                sourceKey = file.locator, resumeSource = media?.resumeSource, handoff = session.handoff))
+                        }
+                        if (file.verified) choose()
+                        else AlertDialog.Builder(this).setTitle("Confirm playback source")
+                            .setMessage("Does this file match ${session.target.match.display}?\n\n${file.name}")
+                            .setPositiveButton("Play this file") { _, _ -> choose() }
+                            .setNegativeButton("Back") { _, _ -> finish() }.setOnCancelListener { finish() }.showOrbitDialog()
+                    }.setNegativeButton("Back") { _, _ -> finish() }.setOnCancelListener { finish() }.showOrbitDialog()
+            }
+            .setNegativeButton("Back") { _, _ -> finish() }
+            .setOnCancelListener { finish() }.showOrbitDialog()
+    }
+
+    override fun finish() {
+        episodeSession?.cycle?.cancel()
+        cancelEpisodeRequest()
+        streamRequest?.cancel()
+        super.finish()
+    }
+
     private fun exitOrFinish() {
+        if (episodeSession != null && resolvingEpisode) { finish(); return }
         if (panels.open) {
             panels.close()
         } else if (volumeOpen) {
@@ -647,11 +854,25 @@ class PlaybackActivity : FragmentActivity() {
         val player = fragment ?: return
         val error = player.playbackError ?: return
         askedToRetry = true
+        episodeSession?.let { session ->
+            val attempt = session.attempt ?: return
+            if (!session.cycle.fail(attempt, player.episodeFailure)) return
+            session.retain(player)
+            resolvingEpisode = true
+            openingMessage = "Trying next source…"
+            // A failure can arrive during a fragment transaction. Wait for it to exit.
+            root.post {
+                if (episodeSession === session && fragment === player && episodeRequest == null && !isFinishing)
+                    openNextFile(session)
+            }
+            return
+        }
         panels.close()
         revealControls()
         val current = media
         val target = playerMedia.identity
-        if (!player.playbackStarted && current != null && target != null && !current.startupFallbackTried) {
+        if (!player.playbackStarted && current != null && target != null && target.episode == null &&
+            !current.startupFallbackTried) {
             // A ready alternative was already verified by source selection. Never add a new reference here.
             val alternative = playerMedia.savedSourceOptions(target).firstOrNull {
                 !it.cachedReference && it.entry.uri != playerMedia.currentSource
@@ -693,8 +914,11 @@ class PlaybackActivity : FragmentActivity() {
         episodeRequest = scope
         resolvingEpisode = true
         revealControls()
+        // Retry the current member through the same offline, metered and fresh identity checks as Play.
+        val entry = MediaEntry(ref.toString(), movie.title.orEmpty(), false,
+            originalName = movie.releaseName.orEmpty(), videoIdentity = playerMedia.identity)
         episodeWorker.execute {
-            val result = runCatching { OrbitMediaProvider.prepare(applicationContext, scope, ref) }
+            val result = runCatching { resolveVideo(applicationContext, entry, scope) }
             runOnUiThread {
                 if (isDestroyed || isFinishing || episodeRequest !== scope) return@runOnUiThread
                 resolvingEpisode = false

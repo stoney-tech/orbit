@@ -1,6 +1,9 @@
 function DesktopShellBackdrop({motion}) {
  const layer = v.useRef(null);
  const drift = v.useRef(null);
+ const [settings,setSettings]=v.useState(()=>OrbitVisual.readDisplayedAppearance());
+ const [sceneMotion,setSceneMotion]=v.useState(false);
+ const [covered,setCovered]=v.useState(false);
  v.useEffect(() => {
   const backdrop = layer.current;
   const orbit = drift.current;
@@ -23,14 +26,16 @@ function DesktopShellBackdrop({motion}) {
    update();
   }
   function refresh() {
-   const settings = typeof OrbitVisual==='undefined' ? {} : OrbitVisual.readAppearance();
+   const settings=OrbitVisual.readDisplayedAppearance();setSettings(settings);
    const preset = settings.background ?? 'orbit';
-   const quality = settings.backgroundQuality ?? 'enhanced';
-   moving = motion && settings.motion!==false && preset!=='none' &&
+   const quality=settings.backgroundQuality==='efficient'||settings.backgroundQuality==='low'?'efficient':'enhanced';
+   moving = motion && settings.motion!==false && settings.effectsEnabled && preset!=='none' &&
     !reduced.matches && !document.hidden;
    backdrop.dataset.preset = preset;
    backdrop.dataset.quality = quality;
    backdrop.dataset.motion = moving ? 'on' : 'off';
+   setSceneMotion(moving);
+   backdrop.dataset.effects=settings.effectsEnabled?'on':'off';
    backdrop.style.setProperty('--orbit-ambient-glow',String((settings.glow ?? 65)/100));
    if (moving && settings.audioReactive) root.dataset.orbitBackgroundReactive = 'true';
    else delete root.dataset.orbitBackgroundReactive;
@@ -45,10 +50,14 @@ function DesktopShellBackdrop({motion}) {
    y = (event.clientY / Math.max(1,window.innerHeight)-.5)*18;
    if (!frame) frame = requestAnimationFrame(update);
   }
-  refresh();
+  const sceneCovered=()=>setCovered(Boolean(document.querySelector('.embedded-mpv-player,.orbit-stream-shell:not([hidden]) .center-video,.music-desktop:not([hidden]) .now-playing.visualizing:popover-open,.orbit-shell-settings[data-section="visualizers"]')));
+  const observer=new MutationObserver(sceneCovered);
+  observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','open','popover','data-section']});
+  refresh();sceneCovered();
   window.addEventListener('pointermove',track,{passive:true});
   window.addEventListener('blur',settle);
   window.addEventListener('orbit-appearance-change',refresh);
+  window.addEventListener('orbit-appearance-preview',refresh);
   document.addEventListener('visibilitychange',refresh);
   reduced.addEventListener('change',refresh);
   pointer.addEventListener('change',refresh);
@@ -56,6 +65,7 @@ function DesktopShellBackdrop({motion}) {
    window.removeEventListener('pointermove',track);
    window.removeEventListener('blur',settle);
    window.removeEventListener('orbit-appearance-change',refresh);
+   window.removeEventListener('orbit-appearance-preview',refresh);observer.disconnect();
    document.removeEventListener('visibilitychange',refresh);
    reduced.removeEventListener('change',refresh);
    pointer.removeEventListener('change',refresh);
@@ -63,9 +73,20 @@ function DesktopShellBackdrop({motion}) {
    settle();
   };
  },[motion]);
- return F.jsx('div',{ref:layer,className:'orbit-shell-backdrop','aria-hidden':true,
-  children:F.jsx('span',{className:'orbit-shell-backdrop-orbit',
-   children:F.jsx('span',{ref:drift,className:'orbit-shell-backdrop-motion'})})});
+ const scenes={plasma:'xbox',terrain:'terrain','falling-lines':'lines','liquid-glass':'liquid-glass','neon-rift':'neon-rift',obsidian:'obsidian','dimension-prism':'prism',phosphor:'phosphor'};
+ const scene=scenes[settings.background];
+ const sceneQuality=settings.backgroundQuality==='efficient'?'low':settings.backgroundQuality==='enhanced'?'high':settings.backgroundQuality;
+ const renderScene=scene&&settings.effectsEnabled&&!covered;
+ v.useEffect(()=>{
+  const root=document.documentElement;
+  if(renderScene&&settings.audioReactive&&sceneMotion)root.dataset.orbitSceneReactive='true';else delete root.dataset.orbitSceneReactive;
+  return ()=>{delete root.dataset.orbitSceneReactive;};
+ },[renderScene,settings.audioReactive,sceneMotion]);
+ return F.jsxs('div',{ref:layer,className:'orbit-shell-backdrop','aria-hidden':true,'data-rendered':renderScene?'true':undefined,
+  children:[F.jsx('span',{className:'orbit-shell-backdrop-orbit',
+   children:F.jsx('span',{ref:drift,className:'orbit-shell-backdrop-motion'})}),renderScene&&F.jsx(OrbitVisual.Visualizer,{
+   mode:scene,background:true,reducedMotion:!sceneMotion,audioReactive:settings.audioReactive,
+   intensity:settings.glow/100*.72,sensitivity:settings.audioSensitivity,speed:settings.backgroundSpeed,quality:sceneQuality,palette:settings.backgroundPalette,world:settings.backgroundWorld,trace:settings.backgroundTrace})]});
 }
 
 function DesktopStreamModeSwitch({onNavigate,onHome}) {

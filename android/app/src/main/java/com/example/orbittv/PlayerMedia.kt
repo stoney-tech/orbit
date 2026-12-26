@@ -53,10 +53,10 @@ internal data class PlayerEpisode(
 internal data class PlayerSource(val entry: MediaEntry, val label: String, val detail: String = "",
                                  val cachedReference: Boolean = false)
 
-internal class PlayerMedia(private val context: Context, private val movie: Movie) {
+internal class PlayerMedia(private val context: Context, var movie: Movie) {
     private val library = OrbitLibrary(context)
     private val downloads = OrbitDownloads(context)
-    val currentSource = movie.sourceKey ?: movie.resumeSource ?: movie.videoUrl.orEmpty()
+    val currentSource get() = movie.sourceKey ?: movie.resumeSource ?: movie.videoUrl.orEmpty()
     val identity = movie.identity ?: library.entries().firstOrNull { it.uri == currentSource }?.playbackIdentity()
     private val catalogue get() = identity?.takeIf { it.season != null }?.let { show ->
         show.tmdb?.let { CatalogueItem(it, true, show.title, "", show.year, null) }
@@ -153,18 +153,40 @@ internal class PlayerMedia(private val context: Context, private val movie: Movi
     fun watched(entry: MediaEntry) = library.watched(entry)
 }
 
+// A fresh listing can reuse an ID for a changed file. Keep the same proof for every link renewal.
+internal fun episodeFileCheck(entry: MediaEntry, candidate: PlaybackCandidate?): ((TorBoxFile) -> Boolean)? {
+    val ref = TorBoxRef.parse(entry.uri) ?: return null
+    val target = entry.playbackIdentity()?.takeIf { it.season != null && it.episode != null }?.match ?: return null
+    val bytes = candidate?.bytes
+    val name = entry.originalName
+    // Possible candidates reach open only via explicit confirmation. A directly browsed
+    // undated member can also be opened by name without promoting it to a dated edition.
+    val confirmed = candidate?.match == PlayMatch.POSSIBLE ||
+        (candidate == null && target.year == null && target.imdb == null && target.tmdb == null && name.isNotBlank())
+    return { fresh ->
+        val match = fresh.identity?.let(target::playMatch)
+        fresh.ref == ref && (name.isBlank() || name == fresh.name) && (bytes == null || bytes == fresh.bytes) &&
+            (match == PlayMatch.VERIFIED || confirmed && match == PlayMatch.POSSIBLE)
+    }
+}
+
 internal fun resolveVideo(context: Context, entry: MediaEntry, scope: RequestScope,
-                          status: (String) -> Unit = {}): String {
+                          candidate: PlaybackCandidate? = null, status: (String) -> Unit = {}): String {
     val downloads = OrbitDownloads(context)
     val settings = OrbitLibrary(context).preferences
     val saved = downloads.savedUri(entry.id)
     val ref = TorBoxRef.parse(entry.uri)
-    if (saved != null) return saved
+    if (saved != null) {
+        if (candidate?.verifySaved == true && !candidate.matchesSaved(downloads.get(entry.id)))
+            throw ProviderFailure("The saved file no longer matches this episode.", problem = ProviderProblem.FILE)
+        return saved
+    }
     if (ref != null) {
         if (!settings.getBoolean("mobile-streaming", true) &&
             context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) {
             throw ProviderFailure("Mobile-data streaming is disabled. Connect through Wi-Fi or change Connections settings.")
         }
+        scope.verifyPlaybackFile = episodeFileCheck(entry, candidate)
         return OrbitMediaProvider.prepare(context, scope, ref, status = status)
     }
     val uri = Uri.parse(entry.uri)
@@ -183,4 +205,3 @@ internal fun resolveVideo(context: Context, entry: MediaEntry, scope: RequestSco
     } else if (uri.scheme != "https") throw ProviderFailure("This source is no longer available.")
     return entry.uri
 }
-
